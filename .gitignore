@@ -1,0 +1,41 @@
+.env
+.env.*
+!.env.example
+
+# Rust
+target/
+**/target/
+
+# JavaScript
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+.vite/
+
+# Local application data
+storage/
+.data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Docker and local overrides
+docker-compose.override.yml
+docker-compose.local.yml
+
+# IDE and operating-system files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Logs and temporary files
+*.log
+tmp/
+temp/

@@ -1,0 +1,7 @@
+target
+storage
+.env
+.git
+*.db
+*.sqlite
+*.sqlite3

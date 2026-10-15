@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO upload_sessions (\n            id, user_id, object_key, s3_upload_id, content_type,\n            file_size, part_size, part_count, status, created_at, expires_at\n        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "99b92487608c1fd7aa26a743d1fb9aebb5f6e524abe61d7a6d1f5c62041d55d4"
+}

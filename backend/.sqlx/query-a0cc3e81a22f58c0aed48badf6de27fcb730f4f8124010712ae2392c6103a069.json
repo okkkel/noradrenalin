@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            INSERT INTO telemetry_events (id, user_id, video_id, event_type, watch_time_ms)\n            SELECT ?, ?, ?, ?, ?\n            WHERE EXISTS (SELECT 1 FROM videos WHERE id = ?)\n              AND EXISTS (SELECT 1 FROM users WHERE id = ?)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "a0cc3e81a22f58c0aed48badf6de27fcb730f4f8124010712ae2392c6103a069"
+}

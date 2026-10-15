@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO videos (\n            id, creator_id, title, description, hashtags, visibility,\n            allow_comments, language, category, tags, status, raw_file_key,\n            hls_playlist_url, thumbnail_url, views_count, likes_count,\n            duration_seconds, error_message,\n            created_at, updated_at\n        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 20
+    },
+    "nullable": []
+  },
+  "hash": "db3cdc14eab5e80d562c0e8214885c279ffc4b49515133dae9e4775d3269c883"
+}

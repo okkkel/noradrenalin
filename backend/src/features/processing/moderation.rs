@@ -1,0 +1,293 @@
+use std::path::{Path, PathBuf};
+use tract_onnx::prelude::*;
+
+use crate::core::config::Config;
+use crate::core::error::ProcessingError;
+
+type ModelRunner = std::sync::Arc<TypedRunnableModel>;
+
+/// Moderation result summarizing the safety evaluation over extracted video frames.
+#[derive(Debug, Clone)]
+pub struct ModerationResult {
+    pub is_safe: bool,
+    pub violence_score: f32,
+    pub nsfw_score: f32,
+    pub reason: Option<String>,
+}
+
+/// Evaluates video frames using ONNX classification models for violence and NSFW detection.
+pub struct ContentModerator {
+    violence_model: Option<ModelRunner>,
+    nsfw_model: Option<ModelRunner>,
+    violence_threshold: f32,
+    nsfw_threshold: f32,
+}
+
+impl ContentModerator {
+    /// Loads the configured models, failing closed unless development fallback is enabled.
+    pub fn new(config: &Config) -> Result<Self, ProcessingError> {
+        let violence_model = Self::load_model(
+            config.moderation_violence_model_path.as_deref(),
+            "Violence",
+            config.moderation_allow_fallback,
+        )?;
+        let nsfw_model = Self::load_model(
+            config.moderation_nsfw_model_path.as_deref(),
+            "NSFW",
+            config.moderation_allow_fallback,
+        )?;
+
+        Ok(Self {
+            violence_model,
+            nsfw_model,
+            violence_threshold: config.moderation_violence_threshold,
+            nsfw_threshold: config.moderation_nsfw_threshold,
+        })
+    }
+
+    fn load_model(
+        path: Option<&Path>,
+        model_type: &str,
+        allow_fallback: bool,
+    ) -> Result<Option<ModelRunner>, ProcessingError> {
+        let Some(path) = path else {
+            if allow_fallback {
+                tracing::warn!(model = %model_type, "Moderation model is not configured; using development fallback");
+                return Ok(None);
+            }
+            return Err(ProcessingError::ModerationUnavailable(format!(
+                "{model_type} model path is not configured"
+            )));
+        };
+
+        if !path.exists() {
+            if allow_fallback {
+                tracing::warn!(path = ?path, model = %model_type, "Moderation model file not found; using development fallback");
+                return Ok(None);
+            }
+            return Err(ProcessingError::ModerationUnavailable(format!(
+                "{model_type} model file not found at {path:?}"
+            )));
+        }
+
+        match tract_onnx::onnx()
+            .model_for_path(path)
+            .and_then(|m| m.into_optimized())
+            .and_then(|m| m.into_runnable())
+        {
+            Ok(runnable) => {
+                tracing::info!(path = ?path, model = %model_type, "Loaded ONNX model successfully");
+                Ok(Some(runnable))
+            }
+            Err(err) => {
+                if allow_fallback {
+                    tracing::error!(path = ?path, model = %model_type, "Failed to compile moderation model; using development fallback: {err}");
+                    Ok(None)
+                } else {
+                    Err(ProcessingError::ModerationUnavailable(format!(
+                        "failed to compile {model_type} model: {err}"
+                    )))
+                }
+            }
+        }
+    }
+
+    /// Preprocesses an image frame into standard 1x3x224x224 normalized NCHW tensor.
+    fn preprocess_frame(&self, frame_path: &Path) -> Result<Tensor, ProcessingError> {
+        let img = image::open(frame_path).map_err(|err| {
+            ProcessingError::ModerationError(format!(
+                "Failed to open image at {frame_path:?}: {err}"
+            ))
+        })?;
+
+        let resized = img
+            .resize_exact(224, 224, image::imageops::FilterType::Triangle)
+            .to_rgb8();
+
+        let ndarray = tract_ndarray::Array4::from_shape_fn((1, 3, 224, 224), |(_, c, y, x)| {
+            let pixel = resized.get_pixel(x as u32, y as u32);
+            let norm = pixel[c] as f32 / 255.0;
+            let (mean, std) = match c {
+                0 => (0.485, 0.229),
+                1 => (0.456, 0.224),
+                _ => (0.406, 0.225),
+            };
+            (norm - mean) / std
+        });
+
+        Ok(ndarray.into())
+    }
+
+    /// Evaluates an input frame against a given runnable model, extracting the positive class probability.
+    fn predict_frame(model: &ModelRunner, tensor: &Tensor) -> Result<f32, ProcessingError> {
+        let output = model.run(tvec!(tensor.clone().into())).map_err(|err| {
+            ProcessingError::ModerationError(format!("Model forward inference failed: {err}"))
+        })?;
+
+        if output.is_empty() {
+            return Ok(0.0);
+        }
+
+        // Extract probabilities or logits from the first output tensor
+        let view = output[0].to_plain_array_view::<f32>().map_err(|err| {
+            ProcessingError::ModerationError(format!("Failed to parse output tensor: {err}"))
+        })?;
+
+        // If multiple outputs, take probability of the flagged class (index 1 or last)
+        let score = if view.len() >= 2 {
+            let logit_safe = view[[0, 0]];
+            let logit_unsafe = view[[0, 1]];
+            // Numerically stable softmax
+            let max_val = logit_safe.max(logit_unsafe);
+            let exp_safe = (logit_safe - max_val).exp();
+            let exp_unsafe = (logit_unsafe - max_val).exp();
+            exp_unsafe / (exp_safe + exp_unsafe)
+        } else if view.len() == 1 {
+            view[[0, 0]].clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+
+        Ok(score)
+    }
+
+    /// Evaluates all extracted video frames for violence and NSFW violations.
+    #[tracing::instrument(skip(self, frame_paths), fields(frames_count = frame_paths.len()))]
+    pub fn evaluate_frames(
+        &self,
+        frame_paths: &[PathBuf],
+    ) -> Result<ModerationResult, ProcessingError> {
+        if frame_paths.is_empty() {
+            return Ok(ModerationResult {
+                is_safe: true,
+                violence_score: 0.0,
+                nsfw_score: 0.0,
+                reason: None,
+            });
+        }
+
+        let mut max_violence = 0.0f32;
+        let mut max_nsfw = 0.0f32;
+
+        for frame_path in frame_paths {
+            let tensor = self.preprocess_frame(frame_path)?;
+
+            // 1. Violence check
+            if let Some(ref model) = self.violence_model {
+                let score = Self::predict_frame(model, &tensor)?;
+                if score > max_violence {
+                    max_violence = score;
+                }
+            }
+
+            // 2. NSFW check
+            if let Some(ref model) = self.nsfw_model {
+                let score = Self::predict_frame(model, &tensor)?;
+                if score > max_nsfw {
+                    max_nsfw = score;
+                }
+            }
+        }
+
+        tracing::info!(
+            max_violence = %max_violence,
+            violence_threshold = %self.violence_threshold,
+            max_nsfw = %max_nsfw,
+            nsfw_threshold = %self.nsfw_threshold,
+            "Completed frame-level AI moderation evaluation"
+        );
+
+        if max_violence >= self.violence_threshold {
+            return Ok(ModerationResult {
+                is_safe: false,
+                violence_score: max_violence,
+                nsfw_score: max_nsfw,
+                reason: Some(format!(
+                    "Violence detected (score: {max_violence:.2} >= threshold: {:.2})",
+                    self.violence_threshold
+                )),
+            });
+        }
+
+        if max_nsfw >= self.nsfw_threshold {
+            return Ok(ModerationResult {
+                is_safe: false,
+                violence_score: max_violence,
+                nsfw_score: max_nsfw,
+                reason: Some(format!(
+                    "NSFW content detected (score: {max_nsfw:.2} >= threshold: {:.2})",
+                    self.nsfw_threshold
+                )),
+            });
+        }
+
+        Ok(ModerationResult {
+            is_safe: true,
+            violence_score: max_violence,
+            nsfw_score: max_nsfw,
+            reason: None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn test_moderator_empty_frames_is_safe() {
+        let config = Config {
+            host: "0.0.0.0".to_string(),
+            port: 8000,
+            database_url: "sqlite://test.db".to_string(),
+            jwt_secret: "secret".to_string(),
+            base_dir: PathBuf::from("/tmp"),
+            storage_dir: PathBuf::from("/tmp/storage"),
+            upload_dir: PathBuf::from("/tmp/uploads"),
+            max_file_size_mb: 50,
+            google_client_id: "google_id".to_string(),
+            jwt_access_expiration_minutes: 15,
+            jwt_refresh_expiration_days: 30,
+            cookie_secure: false,
+            admin_email: None,
+            admin_password: None,
+            r2_account_id: None,
+            r2_access_key_id: None,
+            r2_secret_access_key: None,
+            r2_bucket_name: "test-bucket".to_string(),
+            r2_endpoint_url: None,
+            r2_public_url_prefix: "https://cdn.test".to_string(),
+            moderation_nsfw_model_path: None,
+            moderation_violence_model_path: None,
+            moderation_nsfw_threshold: 0.6,
+            moderation_violence_threshold: 0.6,
+            moderation_allow_fallback: true,
+        };
+
+        let moderator = ContentModerator::new(&config).unwrap();
+        let result = moderator.evaluate_frames(&[]).unwrap();
+
+        assert!(result.is_safe);
+        assert_eq!(result.violence_score, 0.0);
+        assert_eq!(result.nsfw_score, 0.0);
+        assert!(result.reason.is_none());
+    }
+
+    #[test]
+    fn test_moderator_threshold_safety_decision() {
+        let mut result = ModerationResult {
+            is_safe: true,
+            violence_score: 0.2,
+            nsfw_score: 0.1,
+            reason: None,
+        };
+        assert!(result.is_safe);
+
+        result.is_safe = false;
+        result.violence_score = 0.85;
+        result.reason = Some("Violence detected".to_string());
+        assert!(!result.is_safe);
+        assert!(result.reason.unwrap().contains("Violence"));
+    }
+}

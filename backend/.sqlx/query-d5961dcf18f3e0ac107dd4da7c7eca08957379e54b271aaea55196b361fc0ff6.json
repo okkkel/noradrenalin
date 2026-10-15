@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE upload_sessions SET status = ? WHERE id = ?\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d5961dcf18f3e0ac107dd4da7c7eca08957379e54b271aaea55196b361fc0ff6"
+}

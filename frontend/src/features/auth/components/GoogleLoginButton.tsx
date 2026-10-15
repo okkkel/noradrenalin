@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { config } from '../../../config';
+
+interface GoogleCredentialResponse {
+  credential: string;
+}
+
+interface GoogleAccountsId {
+  initialize(options: {
+    client_id: string;
+    callback: (response: GoogleCredentialResponse) => void;
+  }): void;
+  renderButton(element: HTMLElement, options: Record<string, string | number>): void;
+}
+
+interface GoogleIdentityServices {
+  accounts: {
+    id: GoogleAccountsId;
+  };
+}
+
+declare global {
+  interface Window {
+    google?: GoogleIdentityServices;
+  }
+}
+
+const GOOGLE_SCRIPT_ID = 'google-identity-services';
+const GOOGLE_CLIENT_ID = config.auth.googleClientId;
+
+export function GoogleLoginButton() {
+  const buttonRef = useRef<HTMLDivElement>(null);
+  const { loginWithGoogle } = useAuth();
+  const [error, setError] = useState<string | null>(
+    GOOGLE_CLIENT_ID ? null : 'Google login is not configured. Set VITE_GOOGLE_CLIENT_ID.',
+  );
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const renderGoogleButton = () => {
+      if (cancelled || !buttonRef.current || !window.google) return;
+
+      buttonRef.current.replaceChildren();
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: async ({ credential }) => {
+          const result = await loginWithGoogle({ id_token: credential });
+          if (!result.ok) {
+            setError(result.error.message || 'Google login failed.');
+          }
+        },
+      });
+      window.google.accounts.id.renderButton(buttonRef.current, {
+        theme: 'filled_black',
+        size: 'large',
+        text: 'signin_with',
+        shape: 'rectangular',
+        width: 320,
+      });
+    };
+
+    const existingScript = document.getElementById(GOOGLE_SCRIPT_ID);
+    if (existingScript) {
+      existingScript.addEventListener('load', renderGoogleButton);
+      renderGoogleButton();
+      return () => {
+        cancelled = true;
+        existingScript.removeEventListener('load', renderGoogleButton);
+      };
+    }
+
+    const script = document.createElement('script');
+    script.id = GOOGLE_SCRIPT_ID;
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.addEventListener('load', renderGoogleButton);
+    document.head.appendChild(script);
+
+    return () => {
+      cancelled = true;
+      script.removeEventListener('load', renderGoogleButton);
+    };
+  }, [loginWithGoogle]);
+
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <div ref={buttonRef} className="min-h-10" />
+      {error && <p className="max-w-xs text-center text-caption-md text-error">{error}</p>}
+    </div>
+  );
+}

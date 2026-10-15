@@ -1,0 +1,31 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      BASE_DIR: /app
+      DATABASE_URL: sqlite:///app/storage/app.db
+      HOST: 0.0.0.0
+      PORT: 8000
+      R2_PUBLIC_URL_PREFIX: ${R2_PUBLIC_URL_PREFIX:-http://localhost:8000/media}
+    volumes:
+      - swipe_storage:/app/storage
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+
+volumes:
+  swipe_storage:

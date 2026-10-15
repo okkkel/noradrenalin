@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE videos SET likes_count = likes_count - 1 WHERE id = ? AND likes_count > 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d817e7542c3a6d24ecfd9e463d4fef63081fef5bd670b23da675710fc9dd819c"
+}
