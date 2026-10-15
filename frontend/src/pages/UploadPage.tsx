@@ -1,8 +1,14 @@
 import { useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Input, Textarea, Chip, Modal } from '../components/ui';
-import { useUpload } from '../hooks/useUpload';
-import { uploadService } from '../services/uploadService';
+import { UploadStatusPanel } from '../features/upload/components/UploadStatusPanel';
+import {
+  defaultTitleFromFilename,
+  normalizeHashtags,
+  validateVideoFile,
+} from '../features/upload/fileUtils';
+import { useUpload } from '../features/upload/useUpload';
+import { isSubmitDisabled } from '../features/upload/uploadStatus';
 import { formatFileSize } from '../utils/format';
 
 const CATEGORIES = ['Pets', 'Tech', 'Food', 'Skate', 'Music', 'DIY', 'Style', 'Travel', 'Comedy', 'Gaming'];
@@ -83,24 +89,29 @@ export function UploadPage() {
   const [visibility, setVisibility] = useState<VisibilityLabel>(VISIBILITY_OPTIONS[0].label);
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   const {
-    status,
+    phase,
     progress,
-    error,
-    isUploading,
+    uploadedPart,
+    totalParts,
+    errorMessage,
+    isBusy,
     startUpload,
-    cancelUpload,
+    retry,
+    cancel,
     reset,
   } = useUpload();
 
   function chooseFile(nextFile: File | undefined) {
     if (!nextFile) return;
-    const validation = uploadService.validateFile(nextFile);
+    const validation = validateVideoFile(nextFile);
     if (!validation.valid) {
-      alert(validation.error);
+      setFileError(validation.error ?? 'Invalid file.');
       return;
     }
+    setFileError(null);
     setFile(nextFile);
   }
 
@@ -116,12 +127,12 @@ export function UploadPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file) {
-      alert('Choose a video file first.');
+      setFileError('Choose a video file first.');
       return;
     }
 
-    const finalTitle = title.trim() || uploadService.generateTitle(file.name);
-    const hashtags = uploadService.normalizeHashtags(tags.split(',').map((t) => t.trim()).filter(Boolean));
+    const finalTitle = title.trim() || defaultTitleFromFilename(file.name);
+    const hashtags = normalizeHashtags(tags.split(',').map((t) => t.trim()).filter(Boolean));
     const visibilityValue = VISIBILITY_OPTIONS.find((v) => v.label === visibility)?.value || 'public';
 
     try {
@@ -133,12 +144,12 @@ export function UploadPage() {
         allowComments: true,
       });
     } catch {
-      // Error is handled by the hook
+      // Failures are surfaced through the hook state.
     }
   }
 
   const handleClose = () => {
-    if (isUploading) {
+    if (isBusy) {
       setShowCloseConfirm(true);
     } else {
       navigate('/for-you');
@@ -146,32 +157,24 @@ export function UploadPage() {
   };
 
   const handleConfirmClose = () => {
-    cancelUpload();
+    cancel();
     setShowCloseConfirm(false);
     navigate('/for-you');
   };
 
-  const getStatusMessage = () => {
-    switch (status) {
-      case 'preparing':
-        return 'Preparing upload session…';
-      case 'uploading':
-        if (progress.uploadedPart && progress.totalParts) {
-          return `Uploading part ${progress.uploadedPart} of ${progress.totalParts} · ${progress.progress}%`;
-        }
-        return 'Uploading…';
-      case 'processing':
-        return 'Upload complete. Video is being processed by the server. This may take a few minutes…';
-      case 'published':
-        return 'Your video has been published! ✓';
-      case 'error':
-        return 'Upload failed.';
-      default:
-        return '';
-    }
-  };
+  const submitDisabled = isSubmitDisabled(phase);
+  const canRetry = (phase === 'rejected' || phase === 'failed' || phase === 'error') && file !== null;
 
-  const isSubmitDisabled = ['preparing', 'uploading', 'processing', 'published'].includes(status);
+  const submitLabel =
+    phase === 'preparing'
+      ? 'Preparing…'
+      : phase === 'uploading'
+        ? 'Uploading…'
+        : phase === 'queued' || phase === 'processing'
+          ? 'Processing…'
+          : phase === 'ready'
+            ? 'Published'
+            : 'Publish';
 
   return (
     <div className="relative min-h-page bg-surface overflow-hidden">
@@ -221,7 +224,7 @@ export function UploadPage() {
               <span className="text-body-md text-text-primary text-center">
                 {file ? file.name : <>Drop your video here, or <em className="underline decoration-primary">browse files</em></>}
               </span>
-              <span className="text-caption-sm text-text-secondary">MP4, WebM, MOV, MKV · up to 4K · 3GB max</span>
+              <span className="text-caption-sm text-text-secondary">MP4, WebM, MOV, MKV · portrait orientation (reels) · 3GB max</span>
               {file && (
                 <div className="w-full flex items-center justify-between gap-4 p-3 bg-surface bg-surface-high rounded-lg">
                   <div className="flex items-center gap-3 min-w-0">
@@ -242,6 +245,12 @@ export function UploadPage() {
                 </div>
               )}
             </label>
+
+            {fileError && (
+              <p className="mt-2 text-body-sm text-error" role="alert">
+                {fileError}
+              </p>
+            )}
 
             {/* Title */}
             <Input
@@ -310,26 +319,23 @@ export function UploadPage() {
               </div>
             </div>
 
-            {/* Status */}
-            {status !== 'idle' && (
-              <div className="mb-4 flex items-center gap-3 p-3 bg-surface-high rounded-xl" role="status" aria-live="polite">
-                {status === 'processing' && <span className="material-symbols-outlined text-primary animate-spin">progress_activity</span>}
-                <span className="text-body-sm text-text-primary">{getStatusMessage()}</span>
-              </div>
-            )}
-
-            {error && <p className="mb-4 text-body-sm text-error" role="alert">{error}</p>}
-
-            {['preparing', 'uploading'].includes(status) && (
-              <progress className="w-full h-1.5 mb-4 appearance-none bg-surface-high rounded-full" value={progress.progress} max="100" aria-label="Upload progress" />
-            )}
+            {/* Live job status (SSE) */}
+            <UploadStatusPanel
+              phase={phase}
+              progress={progress}
+              uploadedPart={uploadedPart}
+              totalParts={totalParts}
+              errorMessage={errorMessage}
+              canRetry={canRetry}
+              onRetry={() => { void retry(); }}
+            />
 
             <div className="flex gap-3 pt-4 border-t border-border-subtle">
               <Button
                 type="button"
                 variant="ghost"
                 onClick={() => reset()}
-                disabled={status === 'processing' || status === 'published'}
+                disabled={isBusy || phase === 'ready'}
                 className="flex-1"
               >
                 Save draft
@@ -337,15 +343,12 @@ export function UploadPage() {
               <Button
                 type="submit"
                 variant="primary"
-                loading={isSubmitDisabled}
-                disabled={isSubmitDisabled}
+                loading={submitDisabled && phase !== 'ready' && phase !== 'rejected' && phase !== 'failed'}
+                disabled={submitDisabled}
                 className="flex-1"
               >
-                {status === 'preparing' && <span className="material-symbols-outlined">progress_activity</span>}
-                {status === 'uploading' && <span className="material-symbols-outlined">progress_activity</span>}
-                {status === 'processing' && <span className="material-symbols-outlined">progress_activity</span>}
-                {status === 'published' && <span className="material-symbols-outlined">done</span>}
-                {status === 'preparing' ? 'Preparing…' : status === 'uploading' ? 'Uploading…' : status === 'processing' ? 'Processing…' : status === 'published' ? 'Published' : 'Publish'}
+                {phase === 'ready' && <span className="material-symbols-outlined">done</span>}
+                {submitLabel}
               </Button>
             </div>
           </div>
