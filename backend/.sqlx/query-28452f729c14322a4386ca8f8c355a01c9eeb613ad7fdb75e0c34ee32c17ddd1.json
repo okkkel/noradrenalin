@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE comments SET status = 'deleted', updated_at = ? WHERE id = ? AND status = 'visible'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "28452f729c14322a4386ca8f8c355a01c9eeb613ad7fdb75e0c34ee32c17ddd1"
+}

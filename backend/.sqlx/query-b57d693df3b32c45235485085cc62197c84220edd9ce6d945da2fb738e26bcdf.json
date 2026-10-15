@@ -1,0 +1,160 @@
+{
+  "db_name": "SQLite",
+  "query": "\n                SELECT\n                    c.id as \"id!\",\n                    c.video_id,\n                    c.body,\n                    c.image_url,\n                    c.like_count,\n                    c.parent_id,\n                    c.created_at,\n                    u.id as author_id,\n                    u.name as author_name,\n                    u.username as author_username,\n                    u.picture_url as author_picture_url,\n                    EXISTS(\n                        SELECT 1 FROM comment_likes cl\n                        WHERE cl.comment_id = c.id AND cl.user_id = ?\n                    ) as \"liked!: bool\",\n                    (\n                        SELECT COUNT(*) FROM comments r\n                        WHERE r.parent_id = c.id AND r.status = 'visible'\n                    ) as \"replies_count!: i64\"\n                FROM comments c\n                JOIN users u ON u.id = c.user_id\n                WHERE c.video_id = ? AND c.status = 'visible'\n                  AND (? IS NULL OR c.created_at < ?)\n                ORDER BY c.created_at DESC, c.id DESC\n                LIMIT ?\n                ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "video_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "name": "body",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "name": "image_url",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "image_url"
+          }
+        }
+      },
+      {
+        "name": "like_count",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "like_count"
+          }
+        }
+      },
+      {
+        "name": "parent_id",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "author_id",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "author_name",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "author_username",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "author_picture_url",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "picture_url"
+          }
+        }
+      },
+      {
+        "name": "liked!: bool",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "replies_count!: i64",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "b57d693df3b32c45235485085cc62197c84220edd9ce6d945da2fb738e26bcdf"
+}

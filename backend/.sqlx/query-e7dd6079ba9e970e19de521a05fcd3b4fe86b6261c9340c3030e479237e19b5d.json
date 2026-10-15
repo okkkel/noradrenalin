@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO shares (id, video_id, user_id, created_at) VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e7dd6079ba9e970e19de521a05fcd3b4fe86b6261c9340c3030e479237e19b5d"
+}

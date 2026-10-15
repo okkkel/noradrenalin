@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO comments (id, video_id, user_id, parent_id, body, image_url, created_at, updated_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "024eeeadee12477ce9cbcef0c1f526b50c1ba388b9efd9ae06cede339201bc2e"
+}

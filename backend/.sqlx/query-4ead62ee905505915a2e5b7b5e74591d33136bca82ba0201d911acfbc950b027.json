@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT COALESCE(vs.view_count, 0) as view_count\n        FROM videos v\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE v.id = ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "view_count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4ead62ee905505915a2e5b7b5e74591d33136bca82ba0201d911acfbc950b027"
+}

@@ -1,0 +1,63 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            COALESCE(vs.view_count, 0) as view_count,\n            COALESCE(vs.like_count, 0) as like_count,\n            COALESCE(vs.dislike_count, 0) as dislike_count,\n            COALESCE(vs.share_count, 0) as share_count,\n            COALESCE(vs.comment_count, 0) as comment_count,\n            EXISTS(SELECT 1 FROM likes l WHERE l.video_id = v.id AND l.user_id = ?) as \"liked!: bool\",\n            EXISTS(SELECT 1 FROM dislikes d WHERE d.video_id = v.id AND d.user_id = ?) as \"disliked!: bool\"\n        FROM videos v\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE v.id = ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "view_count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "like_count",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "dislike_count",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "share_count",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "comment_count",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "liked!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "disliked!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2688d1a2db24fdf50aac4b693e99f73eb334e9005637024495af9c29ec33af60"
+}

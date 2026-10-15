@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT share_count FROM video_stats WHERE video_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "share_count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "video_stats",
+            "name": "share_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "45b54fa2af14b8924c09d35fc6942f7c3d7c07ee3e9da585c22075487977bd5b"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE comments SET like_count = MAX(like_count - 1, 0) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b68f1e455f61b443e431da94bf5f0caa94294205c668e7dd4aeee7966376bdc2"
+}

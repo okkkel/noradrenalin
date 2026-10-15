@@ -1,0 +1,94 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+/// Response shape for like/dislike toggles.
+///
+/// Frozen contract, see `CONTRACTS.md`: `{ likeCount, dislikeCount, liked, disliked }`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReactionResponse {
+    pub like_count: i64,
+    pub dislike_count: i64,
+    pub liked: bool,
+    pub disliked: bool,
+}
+
+/// Response shape for `POST /api/videos/{id}/share`.
+///
+/// `share_url` is absolute when `config.public_app_url` is configured and a
+/// relative `/video/{id}` path otherwise (fallback logged as a warning).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareResponse {
+    pub share_count: i64,
+    pub share_url: String,
+}
+
+/// Response shape for `POST /api/videos/{id}/view`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewCountResponse {
+    pub view_count: i64,
+}
+
+/// The current viewer's own reaction, serialized as `"like" | "dislike" | null`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MyReaction {
+    Like,
+    Dislike,
+}
+
+/// Reaction slot addressed by the toggle endpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reaction {
+    Like,
+    Dislike,
+}
+
+/// Response shape for `GET /api/videos/{id}/stats`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoStatsResponse {
+    pub view_count: i64,
+    pub like_count: i64,
+    pub dislike_count: i64,
+    pub share_count: i64,
+    pub comment_count: i64,
+    pub my_reaction: Option<MyReaction>,
+}
+
+/// Internal counter snapshot row returned by the repository.
+#[derive(Debug, Clone)]
+pub struct StatsRow {
+    pub view_count: i64,
+    pub like_count: i64,
+    pub dislike_count: i64,
+    pub share_count: i64,
+    pub comment_count: i64,
+    pub liked: bool,
+    pub disliked: bool,
+}
+
+impl StatsRow {
+    /// Collapses the mutually exclusive reaction flags into the contract value.
+    pub fn my_reaction(&self) -> Option<MyReaction> {
+        if self.liked {
+            Some(MyReaction::Like)
+        } else if self.disliked {
+            Some(MyReaction::Dislike)
+        } else {
+            None
+        }
+    }
+
+    /// Serializes the snapshot for the like/dislike toggle responses.
+    pub fn reaction_response(&self) -> ReactionResponse {
+        ReactionResponse {
+            like_count: self.like_count,
+            dislike_count: self.dislike_count,
+            liked: self.liked,
+            disliked: self.disliked,
+        }
+    }
+}

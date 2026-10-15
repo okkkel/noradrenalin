@@ -1,0 +1,118 @@
+use uuid::Uuid;
+
+use crate::core::config::{AppState, Config};
+use crate::core::error::AppError;
+use crate::features::content::types::FeedVideo;
+use crate::features::interactions::types::{
+    Reaction, ReactionResponse, ShareResponse, VideoStatsResponse, ViewCountResponse,
+};
+use crate::features::interactions::{repository, view_dedup};
+
+/// Builds the share URL used by links and deep links.
+///
+/// Absolute URLs (`{public_app_url}/video/{id}`) are preferred so a share is
+/// directly usable outside the app.  When `public_app_url` is not configured
+/// the fallback is the existing relative `/video/{id}` path plus a warning
+/// (the frontend then prefixes `window.location.origin`).
+pub fn public_share_url(config: &Config, video_id: &str) -> String {
+    match config
+        .public_app_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(base) => format!("{}/video/{}", base.trim_end_matches('/'), video_id),
+        None => {
+            tracing::warn!(
+                video_id = %video_id,
+                "public_app_url is not configured; falling back to a relative share URL"
+            );
+            format!("/video/{video_id}")
+        }
+    }
+}
+
+/// Idempotent like/dislike toggle for one user and video.
+///
+/// `active=true` activates the slot (and clears the opposite reaction),
+/// `active=false` deactivates it.  Returns the authoritative counter snapshot.
+pub async fn toggle_reaction(
+    state: &AppState,
+    user_id: Uuid,
+    video_id: &str,
+    reaction: Reaction,
+    active: bool,
+) -> Result<ReactionResponse, AppError> {
+    let stats =
+        repository::set_reaction(&state.db, video_id, &user_id.to_string(), reaction, active)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    Ok(stats.reaction_response())
+}
+
+/// Records a share and returns the new count plus the share URL.
+pub async fn share_video(
+    state: &AppState,
+    user_id: Uuid,
+    video_id: &str,
+) -> Result<ShareResponse, AppError> {
+    let share_count = repository::insert_share(&state.db, video_id, &user_id.to_string())
+        .await?
+        .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    Ok(ShareResponse {
+        share_count,
+        share_url: public_share_url(&state.config, video_id),
+    })
+}
+
+/// Registers a view, de-duplicated per `(video, user)` inside a 30 min window
+/// (see [`view_dedup`]).  Duplicates still return the current count so the
+/// client can reconcile its optimistic display.
+pub async fn register_view(
+    state: &AppState,
+    user_id: Uuid,
+    video_id: &str,
+) -> Result<ViewCountResponse, AppError> {
+    let now = chrono::Utc::now().timestamp();
+
+    let view_count = if view_dedup::should_count_view(video_id, &user_id.to_string(), now) {
+        repository::record_view(&state.db, video_id).await?
+    } else {
+        repository::read_view_count(&state.db, video_id).await?
+    }
+    .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    Ok(ViewCountResponse { view_count })
+}
+
+/// Full interaction snapshot for the current viewer (drives the rail badges).
+pub async fn video_stats(
+    state: &AppState,
+    user_id: Uuid,
+    video_id: &str,
+) -> Result<VideoStatsResponse, AppError> {
+    let stats = repository::get_stats(&state.db, video_id, &user_id.to_string())
+        .await?
+        .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    Ok(VideoStatsResponse {
+        view_count: stats.view_count,
+        like_count: stats.like_count,
+        dislike_count: stats.dislike_count,
+        share_count: stats.share_count,
+        comment_count: stats.comment_count,
+        my_reaction: stats.my_reaction(),
+    })
+}
+
+/// Public video metadata for deep links (share target of `/video/{id}`).
+pub async fn video_detail(state: &AppState, video_id: &str) -> Result<FeedVideo, AppError> {
+    let mut video = repository::get_video_detail(&state.db, video_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    video.share_url = public_share_url(&state.config, video_id);
+    Ok(video)
+}
