@@ -4,4 +4,4 @@ pub mod routes;
 pub mod service;
 pub mod session_repository;
 pub mod types;
-pub use routes::router;
+pub use routes::{jobs_router, router};
