@@ -1,7 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { useNavigation } from '../context/NavigationContext';
-import type { UserProfile } from '../features/auth/types/auth.types';
-import { Avatar } from './ui';
+import { useNavigation } from '../navigation/NavigationContext';
+import type { UserProfile } from '../auth/types/auth.types';
+import { Avatar } from '../ui';
 
 interface SidebarProps {
   user: UserProfile;

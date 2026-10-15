@@ -1,5 +1,5 @@
-import { apiClient, setAccessToken } from '../../../api/client';
-import type { ApiResult } from '../../../types';
+import { apiClient, setAccessToken } from '../../api-client';
+import type { ApiResult } from '../../types';
 import type {
   AdminLoginRequest,
   GoogleLoginRequest,

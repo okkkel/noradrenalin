@@ -1,5 +1,5 @@
-import type { ApiResult } from '../types';
-import { logger } from '../utils/logger';
+import type { ApiResult } from './types';
+import { logger } from './logger';
 
 const ACCESS_TOKEN_KEY = 'swipe.access_token';
 const REFRESH_PATH = '/api/auth/refresh';

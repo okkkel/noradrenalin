@@ -1,6 +1,6 @@
-import { apiClient } from './client';
+import { apiClient } from '../api-client';
 import type { ApiResult } from '../types';
-import type { UserProfile } from '../features/auth/types/auth.types';
+import type { UserProfile } from '../auth/types/auth.types';
 import type { Video } from '../types';
 
 export const usersApi = {

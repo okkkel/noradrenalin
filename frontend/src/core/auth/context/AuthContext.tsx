@@ -1,9 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getAccessToken, setAccessToken } from '../../../api/client';
+import { getAccessToken, setAccessToken } from '../../api-client';
 import { authApi } from '../api/authApi';
-import { usersApi } from '../../../api/users';
-import { logger } from '../../../utils/logger';
+import { usersApi } from '../../api/users';
+import { logger } from '../../logger';
 import type {
   AdminLoginRequest,
   AuthState,

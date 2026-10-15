@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { feedApi } from '../api/feed';
-import type { Video, CommentData } from '../types';
-import { VideoPlayer } from '../components/feed/VideoPlayer';
+import type { Video, CommentData } from '../core/types';
+import { VideoPlayer } from '../core/hls/VideoPlayer';
 import { ActionsSidebar } from '../components/feed/ActionsSidebar';
-import { useTelemetry } from '../hooks/useTelemetry';
-import { useVideoPlayer } from '../hooks/useVideoPlayer';
+import { useTelemetry } from '../core/telemetry/useTelemetry';
+import { useVideoPlayer } from '../core/utils/hooks/useVideoPlayer';
 import { useComments } from '../hooks/useComments';
-import { formatDuration, formatTimeAgo, formatCount } from '../utils/format';
+import { formatDuration, formatTimeAgo, formatCount } from '../core/utils/format';
 
 const BASE_TIME = new Date('2026-10-14T12:00:00Z').getTime();
 

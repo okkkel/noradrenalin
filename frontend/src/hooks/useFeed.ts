@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { Video } from '../types';
+import type { Video } from '../core/types';
 import { useFeedContext } from '../context/useFeedContext';
 import { feedService } from '../services/feedService';
 import { FEED_BATCH_SIZE, FEED_PREFETCH_THRESHOLD } from '../constants/feed';

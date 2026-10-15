@@ -26,7 +26,7 @@ export interface UserProfile {
 }
 
 export interface UserVideosResponse {
-  videos: import('../../../types').Video[];
+  videos: import('../../types').Video[];
   total: number;
 }
 

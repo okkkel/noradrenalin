@@ -1,5 +1,5 @@
-import type { FeedRequest, FeedResponse } from '../types';
-import { apiClient } from './client';
+import type { FeedRequest, FeedResponse } from '../core/types';
+import { apiClient } from '../core/api-client';
 
 /** API client for feed-related endpoints. */
 export const feedApi = {

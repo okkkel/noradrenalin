@@ -1,7 +1,7 @@
-import { telemetryApi } from '../api/telemetry';
+import { telemetryApi } from './api';
 import type { TelemetryEvent, TelemetryEventType } from '../types';
-import { TELEMETRY_MAX_BATCH_SIZE, TELEMETRY_MIN_WATCH_MS } from '../constants/telemetry';
-import { logger } from '../utils/logger';
+import { TELEMETRY_MAX_BATCH_SIZE, TELEMETRY_MIN_WATCH_MS } from '../../constants/telemetry';
+import { logger } from '../logger';
 
 const STORAGE_KEY = 'swipe:telemetry:buffer';
 

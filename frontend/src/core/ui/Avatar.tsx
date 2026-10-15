@@ -1,5 +1,5 @@
 import { type ReactNode, type ReactElement, isValidElement, type ImgHTMLAttributes, cloneElement, Children } from 'react';
-import { getInitials, getAvatarColor } from '../../utils/format';
+import { getInitials, getAvatarColor } from '../utils/format';
 
 export interface AvatarProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt'> {
   /** Image source URL */

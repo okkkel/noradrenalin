@@ -1,4 +1,4 @@
-import type { Video } from '../types';
+import type { Video } from '../core/types';
 import { useFeedContext } from '../context/useFeedContext';
 
 /**

@@ -1,6 +1,6 @@
 import Hls from 'hls.js';
 import { useEffect, useRef, useState } from 'react';
-import type { Video } from '../../types';
+import type { Video } from '../types';
 import { Button } from '../ui';
 
 /** Props for the VideoPlayer component. */

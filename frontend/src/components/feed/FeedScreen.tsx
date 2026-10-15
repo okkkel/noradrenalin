@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useFeed } from '../../hooks/useFeed';
 import { useCurrentVideo } from '../../hooks/useCurrentVideo';
-import { useTelemetry } from '../../hooks/useTelemetry';
+import { useTelemetry } from '../../core/telemetry/useTelemetry';
 import { TopBar, BottomNav, type FeedTab } from '../layout';
 import { PauseIndicator } from './PauseIndicator';
 import { CreatorMetaPanel } from './CreatorMetaPanel';
 import { ActionsSidebar } from './ActionsSidebar';
-import { VideoPlayer } from './VideoPlayer';
-import { useAuth } from '../../features/auth/context/AuthContext';
+import { VideoPlayer } from '../../core/hls/VideoPlayer';
+import { useAuth } from '../../core/auth/context/AuthContext';
 
 /**
  * Full-screen feed with a mock video, creator panel, and bottom navigation.

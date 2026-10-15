@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { useAuth } from '../features/auth/context/AuthContext';
-import { logger } from '../utils/logger';
+import { useAuth } from '../core/auth/context/AuthContext';
+import { logger } from '../core/logger';
 
 export interface SettingsFormData {
   displayName: string;

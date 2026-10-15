@@ -1,6 +1,6 @@
-import { logger } from '../utils/logger';
-import { isValidEmail, isValidUsername, isValidPassword, isValidDisplayName } from '../utils/validation';
-import type { UserProfile } from '../features/auth/types/auth.types';
+import { logger } from '../core/logger';
+import { isValidEmail, isValidUsername, isValidPassword, isValidDisplayName } from '../core/utils/validation';
+import type { UserProfile } from '../core/auth/types/auth.types';
 
 export interface SettingsData {
   displayName: string;

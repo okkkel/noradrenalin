@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
-import { telemetryService } from '../services/telemetryService';
-import { logger } from '../utils/logger';
+import { telemetryService } from './telemetryService';
+import { logger } from '../logger';
 
 /**
  * Custom hook for tracking user interactions and sending them to the backend in batches.

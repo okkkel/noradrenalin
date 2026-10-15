@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { useAuth } from '../features/auth/context/AuthContext';
-import { Button, Input, Switch, Select, Avatar, Modal } from '../components/ui';
+import { useAuth } from '../core/auth/context/AuthContext';
+import { Button, Input, Switch, Select, Avatar, Modal } from '../core/ui';
 import { useSettings } from '../hooks/useSettings';
 import { settingsService } from '../services/settingsService';
 

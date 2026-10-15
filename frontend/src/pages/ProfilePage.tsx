@@ -1,9 +1,9 @@
 import { useParams } from 'react-router-dom';
-import { useAuth } from '../features/auth/context/AuthContext';
-import { VideoPlayer } from '../components/feed/VideoPlayer';
-import { Avatar } from '../components/ui';
+import { useAuth } from '../core/auth/context/AuthContext';
+import { VideoPlayer } from '../core/hls/VideoPlayer';
+import { Avatar } from '../core/ui';
 import { useProfile } from '../hooks/useProfile';
-import { formatDuration } from '../utils/format';
+import { formatDuration } from '../core/utils/format';
 
 export function ProfilePage() {
   const { userId } = useParams<{ userId: string }>();

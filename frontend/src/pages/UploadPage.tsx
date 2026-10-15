@@ -1,9 +1,9 @@
 import { useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Input, Textarea, Chip, Modal } from '../components/ui';
+import { Button, Input, Textarea, Chip, Modal } from '../core/ui';
 import { useUpload } from '../hooks/useUpload';
 import { uploadService } from '../services/uploadService';
-import { formatFileSize } from '../utils/format';
+import { formatFileSize } from '../core/utils/format';
 
 const CATEGORIES = ['Pets', 'Tech', 'Food', 'Skate', 'Music', 'DIY', 'Style', 'Travel', 'Comedy', 'Gaming'];
 

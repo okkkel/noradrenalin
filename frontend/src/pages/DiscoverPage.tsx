@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { contentApi } from '../api/content';
-import type { Video } from '../types';
-import { VideoPlayer } from '../components/feed/VideoPlayer';
-import { logger } from '../utils/logger';
-import { formatDuration, extractHashtags, formatHashtag } from '../utils/format';
+import type { Video } from '../core/types';
+import { VideoPlayer } from '../core/hls/VideoPlayer';
+import { logger } from '../core/logger';
+import { formatDuration, extractHashtags, formatHashtag } from '../core/utils/format';
 
 const FILTERS = ['For You', 'Comedy', 'Music', 'Gaming', 'Cooking', 'Sports'];
 

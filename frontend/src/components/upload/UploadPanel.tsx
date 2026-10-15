@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { uploadVideo } from '../../api/upload';
-import { logger } from '../../utils/logger';
+import { logger } from '../../core/logger';
 
 export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
   const [file, setFile] = useState<File | null>(null);

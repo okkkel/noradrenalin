@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { contentApi } from '../../api/content';
-import type { Video } from '../../types';
-import { VideoPlayer } from '../feed/VideoPlayer';
+import type { Video } from '../../core/types';
+import { VideoPlayer } from '../../core/hls/VideoPlayer';
 
 export function DiscoverPanel() {
   const [videos, setVideos] = useState<Video[]>([]);

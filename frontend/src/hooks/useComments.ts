@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import type { CommentData } from '../types';
-import { formatTimeAgo } from '../utils/format';
+import type { CommentData } from '../core/types';
+import { formatTimeAgo } from '../core/utils/format';
 
 interface UseCommentsOptions {
   /** Initial comments (e.g., from server) */

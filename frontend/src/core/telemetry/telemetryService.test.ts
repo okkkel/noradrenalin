@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { TelemetryService } from '../services/telemetryService';
-import { TELEMETRY_MIN_WATCH_MS } from '../constants/telemetry';
+import { TelemetryService } from './telemetryService';
+import { TELEMETRY_MIN_WATCH_MS } from '../../constants/telemetry';
 
 // Mock the telemetry API to avoid network calls in tests
-vi.mock('../api/telemetry', () => ({
+vi.mock('./api', () => ({
   telemetryApi: {
     sendBatch: vi.fn().mockResolvedValue(undefined),
   },

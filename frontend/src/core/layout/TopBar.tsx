@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
-import { useNavigation } from '../context/NavigationContext';
-import { Avatar } from './ui';
-import type { UserProfile } from '../features/auth/types/auth.types';
+import { useNavigation } from '../navigation/NavigationContext';
+import { Avatar } from '../ui';
+import type { UserProfile } from '../auth/types/auth.types';
 
 interface TopBarProps {
   /** Page title shown on the left. */

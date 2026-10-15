@@ -1,5 +1,5 @@
 import type { TelemetryBatch } from '../types';
-import { apiClient } from './client';
+import { apiClient } from '../api-client';
 
 /** API client for telemetry endpoints. */
 export const telemetryApi = {
