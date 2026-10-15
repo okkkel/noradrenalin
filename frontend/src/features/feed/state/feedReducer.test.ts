@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { feedReducer, initialState, type FeedState } from '../context/feedReducer';
-import { MAX_FEED_VIDEOS_IN_MEMORY } from '../constants/feed';
-import type { Video } from '../core/types';
+import { feedReducer, initialState, type FeedState } from './feedReducer';
+import { MAX_FEED_VIDEOS_IN_MEMORY } from '../../../constants/feed';
+import type { Video } from '../../../core/types';
 
 function createMockVideo(id: string): Video {
   return {

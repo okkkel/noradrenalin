@@ -7,7 +7,7 @@ import { Sidebar } from './core/layout/Sidebar';
 import { TopBar } from './core/layout/TopBar';
 import { MockPage } from './components/MockPage';
 import { UploadPage } from './pages/UploadPage';
-import { ForYouPage } from './pages/ForYouPage';
+import { FeedPage } from './pages/FeedPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -69,8 +69,8 @@ function AppShell() {
       <TopBar title={titles[location.pathname] ?? 'For You'} user={currentUser} />
       <main className="ml-sidebar pt-topbar min-h-page">
         <Routes>
-          <Route element={<ForYouPage />} path="/for-you" />
-          <Route element={<ForYouPage />} path="/following" />
+          <Route element={<FeedPage />} path="/for-you" />
+          <Route element={<FeedPage />} path="/following" />
           <Route element={<DiscoverPage />} path="/discover" />
           <Route element={<UploadPage />} path="/upload" />
           <Route element={<ProfilePage />} path="/profile" />

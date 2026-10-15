@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useReducer, useMemo, type ReactNode } from 'react';
-import type { Video } from '../core/types';
+import type { Video } from '../../../core/types';
 import { feedReducer, initialState, type FeedState } from './feedReducer';
 
 export interface FeedContextValue extends FeedState {

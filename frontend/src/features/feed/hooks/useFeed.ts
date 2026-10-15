@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { Video } from '../core/types';
-import { useFeedContext } from '../context/useFeedContext';
-import { feedService } from '../services/feedService';
-import { FEED_BATCH_SIZE, FEED_PREFETCH_THRESHOLD } from '../constants/feed';
+import type { Video } from '../../../core/types';
+import { useFeedContext } from '../state/useFeedContext';
+import { feedService } from '../api/feedService';
+import { FEED_BATCH_SIZE, FEED_PREFETCH_THRESHOLD } from '../../../constants/feed';
 
 /**
  * Custom hook for managing the video feed state and pagination.

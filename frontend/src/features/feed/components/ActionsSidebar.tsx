@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
-import type { Video } from '../../core/types';
-import { formatCount } from '../../core/utils/format';
-import { Avatar } from '../../core/ui';
+import type { Video } from '../../../core/types';
+import { formatCount } from '../../../core/utils/format';
+import { Avatar } from '../../../core/ui';
 
 /** Props for the ActionsSidebar component. */
 interface ActionsSidebarProps {

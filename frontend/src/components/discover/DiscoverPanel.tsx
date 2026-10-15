@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { contentApi } from '../../api/content';
+import { contentApi } from '../../features/discover/api/content';
 import type { Video } from '../../core/types';
 import { VideoPlayer } from '../../core/hls/VideoPlayer';
 

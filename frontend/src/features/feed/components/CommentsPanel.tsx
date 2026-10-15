@@ -1,5 +1,5 @@
-import type { CommentData } from '../../core/types';
-import { formatTimeAgo, formatCount } from '../../core/utils/format';
+import type { CommentData } from '../../../core/types';
+import { formatTimeAgo, formatCount } from '../../../core/utils/format';
 
 interface CommentProps {
   comment: CommentData;

@@ -1,5 +1,5 @@
-import type { Video } from '../core/types';
-import { useFeedContext } from '../context/useFeedContext';
+import type { Video } from '../../../core/types';
+import { useFeedContext } from '../state/useFeedContext';
 
 /**
  * Returns the currently visible video from the feed context.

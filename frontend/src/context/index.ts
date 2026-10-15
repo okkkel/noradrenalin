@@ -1,3 +1,3 @@
-export * from './feedReducer';
-export * from './FeedContext';
-export * from './useFeedContext';
+export * from '../features/feed/state/feedReducer';
+export * from '../features/feed/state/FeedContext';
+export * from '../features/feed/state/useFeedContext';

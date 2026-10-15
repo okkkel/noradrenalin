@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { uploadVideo } from '../../api/upload';
+import { uploadVideo } from '../../features/upload/api/upload';
 import { logger } from '../../core/logger';
 
 export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {

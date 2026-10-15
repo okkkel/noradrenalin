@@ -1,5 +1,5 @@
-import type { Video } from '../core/types';
-import { apiClient } from '../core/api-client';
+import type { Video } from '../../../core/types';
+import { apiClient } from '../../../core/api-client';
 
 export const contentApi = {
   async discover(): Promise<Video[]> {

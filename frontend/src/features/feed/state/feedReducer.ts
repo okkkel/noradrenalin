@@ -1,5 +1,5 @@
-import type { Video } from '../core/types';
-import { MAX_FEED_VIDEOS_IN_MEMORY } from '../constants/feed';
+import type { Video } from '../../../core/types';
+import { MAX_FEED_VIDEOS_IN_MEMORY } from '../../../constants/feed';
 
 export interface FeedState {
   videos: Video[];

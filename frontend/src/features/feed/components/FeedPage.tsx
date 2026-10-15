@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { feedApi } from '../api/feed';
-import type { Video, CommentData } from '../core/types';
-import { VideoPlayer } from '../core/hls/VideoPlayer';
-import { ActionsSidebar } from '../components/feed/ActionsSidebar';
-import { useTelemetry } from '../core/telemetry/useTelemetry';
-import { useVideoPlayer } from '../core/utils/hooks/useVideoPlayer';
-import { useComments } from '../hooks/useComments';
-import { formatDuration, formatTimeAgo, formatCount } from '../core/utils/format';
+import type { Video, CommentData } from '../../../core/types';
+import { VideoPlayer } from '../../../core/hls/VideoPlayer';
+import { ActionsSidebar } from './ActionsSidebar';
+import { useTelemetry } from '../../../core/telemetry/useTelemetry';
+import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
+import { useComments } from '../../comments/hooks/useComments';
+import { formatDuration, formatTimeAgo, formatCount } from '../../../core/utils/format';
 
 const BASE_TIME = new Date('2026-10-14T12:00:00Z').getTime();
 
@@ -85,7 +85,7 @@ const MOCK_COMMENTS: CommentData[] = [
   },
 ];
 
-export function ForYouPage() {
+export function FeedPage() {
   // Video feed state
   const [videos, setVideos] = useState<Video[]>([]);
   const [index, setIndex] = useState(0);

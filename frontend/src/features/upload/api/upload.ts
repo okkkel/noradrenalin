@@ -1,5 +1,5 @@
-import type { CompleteUploadRequest, InitiateUploadResponse, Video } from '../core/types';
-import { apiClient } from '../core/api-client';
+import type { CompleteUploadRequest, InitiateUploadResponse, Video } from '../../../core/types';
+import { apiClient } from '../../../core/api-client';
 
 /** Callbacks for tracking upload progress through different stages. */
 export interface UploadCallbacks {

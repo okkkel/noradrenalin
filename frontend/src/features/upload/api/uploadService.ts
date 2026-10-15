@@ -1,5 +1,5 @@
-import { uploadVideo } from '../api/upload';
-import type { Video } from '../core/types';
+import { uploadVideo } from './upload';
+import type { Video } from '../../../core/types';
 
 export interface UploadMetadata {
   title: string;

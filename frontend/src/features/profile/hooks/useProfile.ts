@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
-import { usersApi } from '../core/api/users';
-import type { Video } from '../core/types';
-import { logger } from '../core/logger';
+import { usersApi } from '../../../core/api/users';
+import type { Video } from '../../../core/types';
+import { logger } from '../../../core/logger';
 
 export interface ProfileData {
   id: string;

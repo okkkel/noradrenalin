@@ -1,5 +1,5 @@
-import { feedApi } from '../api/feed';
-import type { FeedResponse } from '../core/types';
+import { feedApi } from './feed';
+import type { FeedResponse } from '../../../core/types';
 
 export const feedService = {
   /**
