@@ -11,6 +11,9 @@ import { FeedPage } from './pages/FeedPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage } from './pages/SettingsPage';
+import { FriendsPage } from './pages/FriendsPage';
+import { MessagesPage } from './pages/MessagesPage';
+import { VideoDetailPage } from './pages/VideoDetailPage';
 import { NavigationProvider } from './core/navigation/NavigationContext';
 
 const titles: Record<string, string> = {
@@ -75,10 +78,12 @@ function AppShell() {
           <Route element={<UploadPage />} path="/upload" />
           <Route element={<ProfilePage />} path="/profile" />
           <Route element={<ProfilePage />} path="/profile/:userId" />
+          <Route element={<FriendsPage />} path="/friends" />
+          <Route element={<MessagesPage />} path="/messages" />
+          <Route element={<VideoDetailPage />} path="/video/:id" />
+          <Route element={<MockPage title={titles['/live']} />} path="/live" />
+          <Route element={<MockPage title={titles['/notifications']} />} path="/notifications" />
           <Route element={<SettingsPage />} path="/settings" />
-          {Object.entries(titles).filter(([path]) => !['/upload', '/for-you', '/following', '/discover', '/settings'].includes(path)).map(([path, title]) => (
-            <Route element={<MockPage title={title} />} key={path} path={path} />
-          ))}
           <Route element={<Navigate replace to="/for-you" />} path="*" />
         </Routes>
       </main>
