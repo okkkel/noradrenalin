@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TelemetryService } from './telemetryService';
-import { TELEMETRY_MIN_WATCH_MS } from '../../constants/telemetry';
+import { TELEMETRY_MIN_WATCH_MS, TELEMETRY_VIEW_FLUSH_THRESHOLD } from '../../constants/telemetry';
 
 // Mock the telemetry API to avoid network calls in tests
 vi.mock('./api', () => ({
@@ -42,6 +42,18 @@ describe('TelemetryService', () => {
     service.track('video-1', 'skip');
 
     expect(service.getBufferSize()).toBe(3);
+  });
+
+  it('should flush automatically once TELEMETRY_VIEW_FLUSH_THRESHOLD views were tracked', () => {
+    for (let i = 0; i < TELEMETRY_VIEW_FLUSH_THRESHOLD - 1; i += 1) {
+      service.track(`video-${i}`, 'view');
+    }
+    // Below the threshold: views stay buffered.
+    expect(service.getBufferSize()).toBe(TELEMETRY_VIEW_FLUSH_THRESHOLD - 1);
+
+    // The threshold-th view triggers a flush (buffer is drained synchronously).
+    service.track('video-last', 'view');
+    expect(service.getBufferSize()).toBe(0);
   });
 
   it('should empty buffer upon flush', async () => {

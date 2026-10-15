@@ -62,10 +62,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: accessToken !== null,
       currentUser,
       async loginWithAdmin(request) {
-        logger.auth('Admin login attempt', { email: request.email });
+        logger.auth('Admin login attempt');
         const result = await authApi.loginWithAdmin(request);
         if (result.ok) {
-          logger.auth('Admin login successful', { userId: result.data?.access_token?.substring(0, 10) + '...' });
+          logger.auth('Admin login successful');
           setToken(result.data.access_token);
           // Fetch user profile after successful login
           const userResult = await usersApi.getMe();
@@ -82,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         logger.auth('Google login attempt');
         const result = await authApi.loginWithGoogle(request);
         if (result.ok) {
-          logger.auth('Google login successful', { userId: result.data?.access_token?.substring(0, 10) + '...' });
+          logger.auth('Google login successful');
           setToken(result.data.access_token);
           // Fetch user profile after successful login
           const userResult = await usersApi.getMe();

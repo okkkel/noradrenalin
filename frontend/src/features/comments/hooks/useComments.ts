@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { CommentData } from '../../../core/types';
 import { formatTimeAgo } from '../../../core/utils/format';
+import { logger } from '../../../core/logger';
 
 interface UseCommentsOptions {
   /** Initial comments (e.g., from server) */
@@ -118,7 +119,7 @@ export function useComments(options: UseCommentsOptions = {}): UseCommentsReturn
 
   const replyToComment = useCallback((commentId: string) => {
     // Placeholder for reply functionality
-    console.log('Reply to comment:', commentId);
+    logger.debug('[Swipe] useComments', 'Reply to comment (placeholder)', { commentId });
   }, []);
 
   const deleteComment = useCallback((commentId: string): boolean => {

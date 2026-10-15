@@ -9,7 +9,7 @@ import { logger } from '../logger';
  * - 30-second periodic flush interval
  * - localStorage persistence for offline resilience
  * - sendBeacon on page unload/visibility change for guaranteed delivery
- * - Auto-flush when buffer exceeds 20 events
+ * - Auto-flush after TELEMETRY_VIEW_FLUSH_THRESHOLD tracked views (default: 5)
  *
  * Returns tracker functions:
  * - `trackView(videoId)`: Records a video view (sent after minimum watch time threshold).

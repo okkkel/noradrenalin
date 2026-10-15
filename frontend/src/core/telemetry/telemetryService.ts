@@ -1,6 +1,6 @@
 import { telemetryApi } from './api';
 import type { TelemetryEvent, TelemetryEventType } from '../types';
-import { TELEMETRY_MAX_BATCH_SIZE, TELEMETRY_MIN_WATCH_MS } from '../../constants/telemetry';
+import { TELEMETRY_MIN_WATCH_MS, TELEMETRY_VIEW_FLUSH_THRESHOLD } from '../../constants/telemetry';
 import { logger } from '../logger';
 
 const STORAGE_KEY = 'swipe:telemetry:buffer';
@@ -8,11 +8,12 @@ const STORAGE_KEY = 'swipe:telemetry:buffer';
 /**
  * Buffers telemetry events and sends them to the API in batches.
  * Persists buffer to localStorage for offline resilience.
- * Flushes every 30 seconds or when buffer exceeds 20 events.
+ * Flushes every 30 seconds or after TELEMETRY_VIEW_FLUSH_THRESHOLD tracked view events.
  * Uses navigator.sendBeacon on page unload for guaranteed delivery.
  */
 export class TelemetryService {
   private buffer: TelemetryEvent[] = [];
+  private viewsSinceFlush = 0;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private isInitialized = false;
 
@@ -46,7 +47,7 @@ export class TelemetryService {
 
     logger.telemetry('TelemetryService initialized', { 
       intervalMs: 30000, 
-      maxBatchSize: TELEMETRY_MAX_BATCH_SIZE,
+      viewFlushThreshold: TELEMETRY_VIEW_FLUSH_THRESHOLD,
       initialBufferSize: this.buffer.length 
     });
   }
@@ -103,7 +104,11 @@ export class TelemetryService {
     this.saveToStorage();
     logger.telemetry('Event tracked', { videoId, eventType, watchTimeMs, bufferSize: this.buffer.length });
 
-    if (this.buffer.length >= TELEMETRY_MAX_BATCH_SIZE) {
+    if (eventType === 'view') {
+      this.viewsSinceFlush += 1;
+    }
+
+    if (this.viewsSinceFlush >= TELEMETRY_VIEW_FLUSH_THRESHOLD) {
       void this.flush();
     }
   }
@@ -154,6 +159,7 @@ export class TelemetryService {
 
     const eventsToSend = [...this.buffer];
     this.buffer = [];
+    this.viewsSinceFlush = 0;
     this.saveToStorage();
 
     // timestamp is local only; the backend expects TelemetryEventPayload without it.
@@ -189,6 +195,7 @@ export class TelemetryService {
 
     const eventsToSend = [...this.buffer];
     this.buffer = [];
+    this.viewsSinceFlush = 0;
     this.saveToStorage();
 
     const payload = {
@@ -224,6 +231,7 @@ export class TelemetryService {
    */
   clearBuffer(): void {
     this.buffer = [];
+    this.viewsSinceFlush = 0;
     this.saveToStorage();
   }
 
