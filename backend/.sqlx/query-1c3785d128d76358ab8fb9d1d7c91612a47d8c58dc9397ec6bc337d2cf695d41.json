@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM follows WHERE follower_id = ? AND following_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1c3785d128d76358ab8fb9d1d7c91612a47d8c58dc9397ec6bc337d2cf695d41"
+}

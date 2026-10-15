@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT views_count FROM videos WHERE id = 'v1'",
+  "describe": {
+    "columns": [
+      {
+        "name": "views_count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "views_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5995e87a81c9e1305e5cf2228720fc78937835b7685610bbc7a40902154164da"
+}

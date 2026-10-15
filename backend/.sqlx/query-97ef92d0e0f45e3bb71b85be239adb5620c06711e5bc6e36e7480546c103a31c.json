@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE friendships\n        SET status = ?, updated_at = CAST(strftime('%s','now') AS INTEGER)\n        WHERE user_low = ? AND user_high = ?\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "97ef92d0e0f45e3bb71b85be239adb5620c06711e5bc6e36e7480546c103a31c"
+}

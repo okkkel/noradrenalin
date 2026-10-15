@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT duration_seconds FROM videos WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "duration_seconds",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "duration_seconds"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "09b2568c55d1ea9004a373599ff8f5a8b5f1f8fca299f9699e8f42ebcb306909"
+}

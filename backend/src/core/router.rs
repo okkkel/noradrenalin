@@ -143,8 +143,13 @@ mod tests {
 
     /// Building the router must not panic (guards against `matchit` conflicts
     /// as agents fill in their route modules) and one sample path per frozen
-    /// mount must be dispatchable. Stub routers are empty in wave 0, so those
-    /// sample paths currently yield 404 instead of a panic.
+    /// mount must be dispatchable.
+    ///
+    /// Wave-0 stub routers yielded 404 here. Scoped wave-1 adjustment: once an
+    /// agent registers routes for a mount, the sample path runs through
+    /// `require_jwt` and answers 401 without a token. Accept any
+    /// "dispatched" status — the invariant under test is "no panic/no conflict",
+    /// not a specific code.
     #[tokio::test]
     async fn test_route_topology_has_no_conflicts() {
         let app = test_app().await;
@@ -155,13 +160,23 @@ mod tests {
             "/api/videos/00000000-0000-0000-0000-000000000000/stats",   // interactions
             "/api/uploads/some-id/events",                              // upload jobs
             "/api/chat/conversations",                                  // chat
-            "/api/feed/unknown-subpath",                                // content
         ] {
-            assert_eq!(
-                get_status(&app, uri).await,
-                StatusCode::NOT_FOUND,
-                "unexpected status for {uri}"
+            let status = get_status(&app, uri).await;
+            assert!(
+                matches!(
+                    status,
+                    StatusCode::NOT_FOUND
+                        | StatusCode::UNAUTHORIZED
+                        | StatusCode::METHOD_NOT_ALLOWED
+                ),
+                "unexpected status {status} for {uri}"
             );
         }
+
+        // A path below a filled mount that matches no route stays 404.
+        assert_eq!(
+            get_status(&app, "/api/feed/unknown-subpath").await,
+            StatusCode::NOT_FOUND
+        );
     }
 }
