@@ -1,8 +1,30 @@
-import { formatCount } from '../../../core/utils/format';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from 'react';
+import { useAuth } from '../../../core/auth/context/AuthContext';
+import { Avatar } from '../../../core/ui';
+import type { VideoAuthor } from '../../../core/types';
+import { formatCount, formatTimeAgo } from '../../../core/utils/format';
+import { useDebounce } from '../../../core/utils/hooks/useDebounce';
+import { commentsApi } from '../api';
+import { useCommentThread } from '../hooks/useCommentThread';
+import { findMentionQuery } from '../mention';
+import {
+  ALLOWED_IMAGE_TYPES,
+  MAX_IMAGE_BYTES,
+  MENTION_MIN_QUERY_LENGTH,
+  type Comment,
+  type UserSearchResult,
+} from '../types';
 
 /**
- * Wave-0 STUB — Agent B replaces the body in Wave 1.
- * The exported types and prop names are frozen (see CONTRACTS.md).
+ * Wave-1 implementation — the exported types and prop names are frozen
+ * (see CONTRACTS.md), agent A binds this component.
  */
 export interface CommentsDrawerProps {
   videoId: string;
@@ -11,8 +33,244 @@ export interface CommentsDrawerProps {
   commentCount: number;
 }
 
+function SortButton({
+  active,
+  label,
+  ariaLabel,
+  onClick,
+}: {
+  active: boolean;
+  label: string;
+  ariaLabel: string;
+  onClick(): void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel}
+      aria-pressed={active}
+      className={`rounded-full px-3 py-1 text-caption-sm transition-colors ${
+        active
+          ? 'bg-primary text-text-inverse'
+          : 'text-text-secondary hover:text-text-primary'
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function CommentRow({
+  comment,
+  canDelete,
+  onLike,
+  onDelete,
+}: {
+  comment: Comment;
+  canDelete: boolean;
+  onLike(): void;
+  onDelete(): void;
+}) {
+  return (
+    <li className="flex gap-3" data-comment-id={comment.id}>
+      <Avatar src={comment.author.avatarUrl} name={comment.author.displayName} size="sm" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 text-caption-sm">
+          <span className="font-semibold text-text-primary">{comment.author.displayName}</span>
+          <span className="text-text-secondary">{formatTimeAgo(comment.createdAt)}</span>
+        </div>
+        <p className="whitespace-pre-wrap break-words text-body-sm text-text-primary">
+          {comment.body}
+        </p>
+        {comment.imageUrl && (
+          <img
+            src={comment.imageUrl}
+            alt="Comment attachment"
+            className="mt-2 max-h-60 rounded-lg object-cover"
+          />
+        )}
+        <div className="mt-1 flex items-center gap-3 text-caption-sm text-text-secondary">
+          <button
+            type="button"
+            onClick={onLike}
+            aria-label={comment.liked ? 'Unlike comment' : 'Like comment'}
+            aria-pressed={comment.liked}
+            className={comment.liked ? 'text-primary' : 'hover:text-text-primary'}
+          >
+            ♥ {formatCount(comment.likeCount)}
+          </button>
+          {comment.repliesCount > 0 && (
+            <span>
+              {comment.repliesCount} {comment.repliesCount === 1 ? 'reply' : 'replies'}
+            </span>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label="Delete comment"
+              className="hover:text-error"
+            >
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Right-hand comment drawer for one video.
+ *
+ * Loads the thread with cursor pagination and `new`/`top` sorting, posts with
+ * an optimistic placeholder (rollback + error banner on failure), supports
+ * author-only deletion, debounced `@`-autocomplete via agent A's user search,
+ * and an image picker (presign → PUT with progress → post).
+ */
 export function CommentsDrawer({ videoId, open, onClose, commentCount }: CommentsDrawerProps) {
+  const { currentUser } = useAuth();
+
+  const currentAuthor = useMemo<VideoAuthor>(
+    () => ({
+      id: currentUser?.id ?? 'current-user',
+      username: currentUser?.username ?? null,
+      displayName: currentUser?.displayName ?? 'You',
+      avatarUrl: currentUser?.avatarUrl ?? null,
+    }),
+    [currentUser],
+  );
+
+  const {
+    comments,
+    totalCount,
+    sort,
+    loading,
+    loadingMore,
+    posting,
+    error,
+    hasMore,
+    setSort,
+    loadMore,
+    postComment,
+    deleteComment,
+    toggleLike,
+    clearError,
+  } = useCommentThread({ videoId, open, initialCount: commentCount, currentAuthor });
+
+  const [text, setText] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [mentionResults, setMentionResults] = useState<{
+    query: string;
+    users: UserSearchResult[];
+  }>({ query: '', users: [] });
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const debouncedMention = useDebounce(mention?.query ?? '', 300);
+
+  // Debounced mention lookup against agent A's user search. Results are
+  // tagged with the query they belong to, so stale entries are never shown
+  // and no state has to be cleared synchronously in the effect body.
+  useEffect(() => {
+    if (!open || debouncedMention.length < MENTION_MIN_QUERY_LENGTH) return;
+
+    let cancelled = false;
+    void (async () => {
+      const result = await commentsApi.searchUsers(debouncedMention);
+      if (!cancelled) {
+        setMentionResults({
+          query: debouncedMention,
+          users: result.ok ? result.data.slice(0, 6) : [],
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedMention, open]);
+
+  const suggestions =
+    open &&
+    debouncedMention === mentionResults.query &&
+    debouncedMention.length >= MENTION_MIN_QUERY_LENGTH
+      ? mentionResults.users
+      : [];
+
+  const handleTextChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    const value = event.target.value;
+    setText(value);
+    const caret = event.target.selectionStart ?? value.length;
+    setMention(findMentionQuery(value, caret));
+  };
+
+  const handlePost = async () => {
+    if (!text.trim() || posting) return;
+    clearError();
+    setLocalError(null);
+
+    const posted = await postComment({
+      body: text,
+      imageFile,
+      onUploadProgress: setUploadPercent,
+    });
+    setUploadPercent(null);
+
+    if (posted) {
+      setText('');
+      setImageFile(null);
+      setMention(null);
+      setMentionResults({ query: '', users: [] });
+    }
+  };
+
+  const handleTextKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Escape' && suggestions.length > 0) {
+      setMentionResults({ query: '', users: [] });
+      setMention(null);
+      return;
+    }
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void handlePost();
+    }
+  };
+
+  const applySuggestion = (user: UserSearchResult) => {
+    if (!mention || !user.username) return;
+    const caret = mention.start + 1 + mention.query.length;
+    setText(`${text.slice(0, mention.start)}@${user.username} ${text.slice(caret)}`);
+    setMention(null);
+    setMentionResults({ query: '', users: [] });
+    textareaRef.current?.focus();
+  };
+
+  const handlePickFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = '';
+    if (!file) return;
+
+    if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type)) {
+      setLocalError('Only JPEG, PNG or WebP images are allowed.');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setLocalError('Images must be 5 MB or smaller.');
+      return;
+    }
+
+    setLocalError(null);
+    setImageFile(file);
+  };
+
   if (!open) return null;
+
+  const visibleError = localError ?? error;
 
   return (
     <aside
@@ -21,7 +279,7 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
       className="fixed right-0 top-0 bottom-14 z-50 flex w-comments-drawer max-w-screen-90 flex-col border-l border-border-subtle bg-surface-low"
     >
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-border-subtle px-4">
-        <strong className="text-body-md">Comments · {formatCount(commentCount)}</strong>
+        <strong className="text-body-md">Comments · {formatCount(totalCount)}</strong>
         <button
           type="button"
           onClick={onClose}
@@ -31,7 +289,142 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
           <span className="material-symbols-outlined">close</span>
         </button>
       </header>
-      <p className="p-4 text-body-sm text-text-secondary">Comment thread — coming soon.</p>
+
+      <div className="flex items-center gap-1 border-b border-border-subtle px-3 py-2">
+        <SortButton
+          active={sort === 'new'}
+          label="Newest"
+          ariaLabel="Sort by newest"
+          onClick={() => setSort('new')}
+        />
+        <SortButton
+          active={sort === 'top'}
+          label="Top"
+          ariaLabel="Sort by top"
+          onClick={() => setSort('top')}
+        />
+      </div>
+
+      {visibleError && (
+        <p
+          role="alert"
+          className="border-b border-border-subtle px-4 py-2 text-caption-sm text-error"
+        >
+          {visibleError}
+        </p>
+      )}
+
+      <div className="flex-1 overflow-y-auto px-4 py-3">
+        {loading ? (
+          <p className="text-body-sm text-text-secondary">Loading comments…</p>
+        ) : comments.length === 0 ? (
+          <p className="text-body-sm text-text-secondary">No comments yet — be the first!</p>
+        ) : (
+          <ul className="flex flex-col gap-4">
+            {comments.map((comment) => (
+              <CommentRow
+                key={comment.id}
+                comment={comment}
+                canDelete={comment.author.id === currentAuthor.id}
+                onLike={() => void toggleLike(comment.id)}
+                onDelete={() => void deleteComment(comment.id)}
+              />
+            ))}
+          </ul>
+        )}
+
+        {hasMore && (
+          <button
+            type="button"
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+            className="mt-4 w-full rounded-lg border border-border-subtle py-2 text-caption-sm text-text-secondary transition-colors hover:text-text-primary disabled:opacity-60"
+          >
+            {loadingMore ? 'Loading…' : 'Load more'}
+          </button>
+        )}
+      </div>
+
+      <footer className="shrink-0 border-t border-border-subtle p-3">
+        {suggestions.length > 0 && (
+          <ul
+            aria-label="Mention suggestions"
+            className="mb-2 max-h-40 overflow-y-auto rounded-lg border border-border-subtle bg-surface-elevated"
+          >
+            {suggestions.map((user) => (
+              <li key={user.id}>
+                <button
+                  type="button"
+                  onClick={() => applySuggestion(user)}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-caption-sm hover:bg-surface-hover"
+                >
+                  <Avatar src={user.avatarUrl} name={user.displayName} size="xs" />
+                  <span className="font-medium text-text-primary">{user.displayName}</span>
+                  {user.username && <span className="text-text-secondary">@{user.username}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {imageFile && (
+          <div className="mb-2 flex items-center justify-between rounded-lg bg-surface-elevated px-3 py-1.5 text-caption-sm">
+            <span className="truncate text-text-primary">{imageFile.name}</span>
+            <span className="flex items-center gap-2">
+              {uploadPercent !== null && (
+                <span className="text-text-secondary">{uploadPercent}%</span>
+              )}
+              <button
+                type="button"
+                aria-label="Remove image"
+                onClick={() => setImageFile(null)}
+                className="text-text-secondary hover:text-text-primary"
+              >
+                <span className="material-symbols-outlined text-icon-sm">close</span>
+              </button>
+            </span>
+          </div>
+        )}
+
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={handleTextChange}
+            onKeyDown={handleTextKeyDown}
+            placeholder="Add a comment… use @ to mention"
+            aria-label="Comment text"
+            rows={2}
+            maxLength={2000}
+            className="min-h-10 flex-1 resize-none rounded-lg border border-border-subtle bg-surface-elevated px-3 py-2 text-body-sm text-text-primary placeholder:text-text-secondary focus:border-primary focus:outline-none"
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={ALLOWED_IMAGE_TYPES.join(',')}
+            aria-label="Attach image"
+            className="hidden"
+            onChange={handlePickFile}
+          />
+          <button
+            type="button"
+            aria-label="Attach image"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition-colors hover:text-text-primary"
+          >
+            <span className="material-symbols-outlined text-icon-lg">image</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Post comment"
+            onClick={() => void handlePost()}
+            disabled={posting || !text.trim()}
+            className="h-10 rounded-lg bg-primary px-4 text-caption-md font-semibold text-text-inverse transition-opacity disabled:opacity-60"
+          >
+            {posting ? 'Posting…' : 'Post'}
+          </button>
+        </div>
+      </footer>
     </aside>
   );
 }
