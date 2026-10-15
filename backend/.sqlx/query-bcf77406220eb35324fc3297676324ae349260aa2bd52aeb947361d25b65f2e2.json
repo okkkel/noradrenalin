@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            u.id,\n            u.username,\n            u.name as display_name,\n            u.email,\n            u.picture_url as avatar_url,\n            u.created_at,\n            COALESCE((\n                SELECT COUNT(*)\n                FROM videos v\n                WHERE v.creator_id = u.id\n                  AND v.status = 'ready'\n                  AND v.visibility = 'public'\n            ), 0) as videos_count\n        FROM users u\n        WHERE u.id = ?\n        ",
+  "query": "\n        SELECT\n            u.id,\n            u.username,\n            u.name as display_name,\n            u.email,\n            u.picture_url as avatar_url,\n            u.created_at,\n            COALESCE((\n                SELECT COUNT(*)\n                FROM videos v\n                WHERE v.creator_id = u.id\n                  AND v.status = 'ready'\n                  AND v.visibility = 'public'\n            ), 0) as videos_count,\n            COALESCE((\n                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id\n            ), 0) as followers_count,\n            COALESCE((\n                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id\n            ), 0) as following_count,\n            EXISTS(\n                SELECT 1 FROM follows f\n                WHERE f.follower_id = ? AND f.following_id = u.id\n            ) as \"is_following: bool\"\n        FROM users u\n        WHERE u.id = ?\n        ",
   "describe": {
     "columns": [
       {
@@ -74,10 +74,28 @@
         "ordinal": 6,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "followers_count",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "following_count",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "is_following: bool",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -86,8 +104,11 @@
       false,
       true,
       false,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "336bd2e26080156720eba2ef66f91c1d4d824e2cb5448284578fe189bbd40654"
+  "hash": "bcf77406220eb35324fc3297676324ae349260aa2bd52aeb947361d25b65f2e2"
 }
