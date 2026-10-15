@@ -5,13 +5,12 @@ use axum::{
     http::{HeaderMap, StatusCode, header::ETAG},
 };
 use uuid::Uuid;
-
 use super::service;
 use super::types::{
     AbortUploadRequest, CompleteUploadRequest, InitiateUploadRequest, InitiateUploadResponse,
 };
 use crate::core::config::AppState;
-use crate::core::error::AppError;
+use crate::core::error::{AppError, UploadError};
 use crate::core::types::Video;
 
 #[utoipa::path(
@@ -79,6 +78,10 @@ pub async fn upload_local_part(
         service::store_local_upload_part(&state, user_id, &session_id, part_number, &body).await?;
 
     let mut headers = HeaderMap::new();
-    headers.insert(ETAG, etag.parse().unwrap());
+    let etag_header = etag.parse().map_err(|err| {
+        tracing::warn!(error = %err, "Storage returned a non-header-safe ETag");
+        UploadError::Storage("invalid etag returned by storage".to_string())
+    })?;
+    headers.insert(ETAG, etag_header);
     Ok((StatusCode::OK, headers))
 }

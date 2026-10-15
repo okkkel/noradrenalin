@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE videos\n        SET status = ?, error_message = ?, updated_at = ?\n        WHERE id = ? AND (? IS NULL OR status = ?)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "1d3e78ae2c23ad91bbdfb9022f86847a1dd8510bc4018675735808f5ccc11e37"
+}

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            SELECT status AS \"status!\", hls_playlist_url, thumbnail_url, duration_seconds AS \"duration_seconds!\"\n            FROM videos WHERE id = ?\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "status!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "hls_playlist_url",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "hls_playlist_url"
+          }
+        }
+      },
+      {
+        "name": "thumbnail_url",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "thumbnail_url"
+          }
+        }
+      },
+      {
+        "name": "duration_seconds!",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "duration_seconds"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "3c7a6774385cd291aa5d1fc1876f5fad6d0e25dab1143e551ee572cfd98733e7"
+}

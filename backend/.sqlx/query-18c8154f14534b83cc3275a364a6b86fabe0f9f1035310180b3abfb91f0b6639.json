@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT c.id AS \"id!\"\n        FROM conversations c\n        JOIN conversation_members a ON a.conversation_id = c.id AND a.user_id = ?\n        JOIN conversation_members b ON b.conversation_id = c.id AND b.user_id = ?\n        WHERE (\n            SELECT COUNT(*) FROM conversation_members m WHERE m.conversation_id = c.id\n        ) = 2\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "18c8154f14534b83cc3275a364a6b86fabe0f9f1035310180b3abfb91f0b6639"
+}

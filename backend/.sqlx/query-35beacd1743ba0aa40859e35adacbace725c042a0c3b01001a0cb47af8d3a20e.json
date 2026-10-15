@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO message_receipts (message_id, user_id)\n        SELECT ?, user_id\n        FROM conversation_members\n        WHERE conversation_id = ? AND user_id <> ?\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "35beacd1743ba0aa40859e35adacbace725c042a0c3b01001a0cb47af8d3a20e"
+}

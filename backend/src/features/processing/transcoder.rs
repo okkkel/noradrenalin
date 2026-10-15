@@ -43,10 +43,17 @@ impl VideoTranscoder {
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
+            tracing::warn!(
+                exit_status = %output.status,
+                stderr = %stderr.trim(),
+                "ffprobe failed"
+            );
             return Err(ProcessingError::FfmpegError(format!(
                 "ffprobe returned non-zero exit code: {stderr}"
             )));
         }
+
+        tracing::debug!(exit_status = %output.status, "ffprobe finished successfully");
 
         let json_text = String::from_utf8_lossy(&output.stdout);
         let parsed: serde_json::Value = serde_json::from_str(&json_text).map_err(|err| {
@@ -112,14 +119,26 @@ impl VideoTranscoder {
                 })?;
 
             if status.status.success() && frame_path.exists() {
+                tracing::debug!(
+                    frame = %frame_path.display(),
+                    exit_status = %status.status,
+                    "Extracted sample frame"
+                );
                 frame_paths.push(frame_path);
+            } else {
+                tracing::warn!(
+                    frame = %frame_path.display(),
+                    exit_status = %status.status,
+                    stderr = %String::from_utf8_lossy(&status.stderr).trim(),
+                    "Frame extraction failed"
+                );
             }
         }
 
         // If no frames could be extracted at timestamps (e.g. very short clip), extract frame at 0.0s
         if frame_paths.is_empty() {
             let fallback_frame = output_dir.join("frame_fallback.jpg");
-            let _ = tokio::process::Command::new("ffmpeg")
+            match tokio::process::Command::new("ffmpeg")
                 .arg("-y")
                 .arg("-i")
                 .arg(video_path)
@@ -129,7 +148,22 @@ impl VideoTranscoder {
                 .arg("2")
                 .arg(&fallback_frame)
                 .status()
-                .await;
+                .await
+            {
+                Ok(status) if status.success() => {
+                    tracing::debug!(exit_status = %status, "Extracted fallback frame at 0.0s");
+                }
+                Ok(status) => {
+                    tracing::warn!(
+                        exit_status = %status,
+                        stderr = "see ffmpeg output",
+                        "Fallback frame extraction returned non-zero exit status"
+                    );
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "Fallback frame extraction failed to execute ffmpeg");
+                }
+            }
             if fallback_frame.exists() {
                 frame_paths.push(fallback_frame);
             }
@@ -176,7 +210,13 @@ impl VideoTranscoder {
             })?;
 
         if !thumb_status.status.success() {
-            tracing::warn!("Thumbnail generation returned non-zero code, checking fallback");
+            tracing::warn!(
+                exit_status = %thumb_status.status,
+                stderr = %String::from_utf8_lossy(&thumb_status.stderr).trim(),
+                "Thumbnail generation returned non-zero code, checking fallback"
+            );
+        } else {
+            tracing::debug!(exit_status = %thumb_status.status, "Thumbnail generated");
         }
 
         // 2. Transcode to 720p fMP4 HLS segments
@@ -223,10 +263,17 @@ impl VideoTranscoder {
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
+            tracing::error!(
+                exit_status = %output.status,
+                stderr = %stderr.trim(),
+                "FFmpeg transcoding failed"
+            );
             return Err(ProcessingError::FfmpegError(format!(
                 "FFmpeg transcoding failed: {stderr}"
             )));
         }
+
+        tracing::debug!(exit_status = %output.status, "FFmpeg transcoding finished successfully");
 
         // Scan directory for all generated .m4s segments
         let mut media_segments = Vec::new();

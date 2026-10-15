@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO upload_jobs (id, video_id, user_id, status, error_message, created_at, updated_at)\n        VALUES (?, ?, ?, ?, NULL, ?, ?)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "ced19a810cd989cbc0b1c657d55dace5ac0fc72dff6b56afd6f9cbad617b3387"
+}

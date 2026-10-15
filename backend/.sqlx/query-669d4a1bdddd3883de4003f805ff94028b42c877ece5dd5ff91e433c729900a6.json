@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)\n        VALUES (?, ?, ?, ?)\n        ON CONFLICT(message_id, user_id) DO UPDATE SET\n            delivered_at = COALESCE(message_receipts.delivered_at, excluded.delivered_at),\n            read_at = COALESCE(message_receipts.read_at, excluded.read_at)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "669d4a1bdddd3883de4003f805ff94028b42c877ece5dd5ff91e433c729900a6"
+}
