@@ -1,97 +1,50 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { feedApi } from '../api/feed';
-import type { Video, CommentData } from '../../../core/types';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { FeedProvider } from '../state/FeedContext';
+import { useFeed } from '../hooks/useFeed';
+import type { FeedMode } from '../api/feed';
+import { videoApi } from '../api/videos';
+import { ShareMenu, tryNativeShare } from './ShareMenu';
 import { VideoPlayer } from '../../../core/hls/VideoPlayer';
-import { ActionsSidebar } from './ActionsSidebar';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
 import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
-import { useComments } from '../../comments/hooks/useComments';
-import { formatDuration, formatTimeAgo, formatCount } from '../../../core/utils/format';
+import { useNavigation } from '../../../core/navigation/NavigationContext';
+import { InteractionRail, type InteractionStats } from '../../interactions/components/InteractionRail';
+import { CommentsDrawer } from '../../comments/components/CommentsDrawer';
+import { FollowButton } from '../../friends/components/FollowButton';
+import { logger } from '../../../core/logger';
+import { formatDuration } from '../../../core/utils/format';
 
-const BASE_TIME = new Date('2026-10-14T12:00:00Z').getTime();
-
-const MOCK_COMMENTS: CommentData[] = [
-  {
-    id: 'comment-1',
-    author: {
-      id: 'author-1',
-      username: 'lena.moves',
-      displayName: 'Lena Moves',
-      avatarUrl: null,
-      isVerified: true,
-    },
-    text: 'POV: your dog discovered the sprinkler system 💦🐾',
-    timestamp: new Date(BASE_TIME - 1000 * 60 * 30).toISOString(),
-    likesCount: 2400,
-    isLiked: false,
-    isAuthor: true,
-    repliesCount: 42,
-  },
-  {
-    id: 'comment-2',
-    author: {
-      id: 'user-2',
-      username: 'sarah.chen',
-      displayName: 'Sarah Chen',
-      avatarUrl: null,
-    },
-    text: 'The jump at 0:14 got me 😭',
-    timestamp: new Date(BASE_TIME - 1000 * 60 * 60 * 2).toISOString(),
-    likesCount: 1234,
-    isLiked: false,
-    repliesCount: 12,
-  },
-  {
-    id: 'comment-3',
-    author: {
-      id: 'user-3',
-      username: 'marcus_t',
-      displayName: 'Marcus T.',
-      avatarUrl: null,
-    },
-    text: 'My golden retriever does this every summer. The zoomies are real! 🐕',
-    timestamp: new Date(BASE_TIME - 1000 * 60 * 60 * 5).toISOString(),
-    likesCount: 892,
-    isLiked: true,
-    repliesCount: 8,
-  },
-  {
-    id: 'comment-4',
-    author: {
-      id: 'user-4',
-      username: 'emily_rose',
-      displayName: 'Emily Rose',
-      avatarUrl: null,
-    },
-    text: 'Wait for the second splash... pure comedy gold 💀',
-    timestamp: new Date(BASE_TIME - 1000 * 60 * 60 * 12).toISOString(),
-    likesCount: 567,
-    isLiked: false,
-    repliesCount: 3,
-  },
-  {
-    id: 'comment-5',
-    author: {
-      id: 'user-5',
-      username: 'alex.fitness',
-      displayName: 'Alex Fitness',
-      avatarUrl: null,
-    },
-    text: 'Best video I\'ve seen all week. The timing is perfect.',
-    timestamp: new Date(BASE_TIME - 1000 * 60 * 60 * 24).toISOString(),
-    likesCount: 234,
-    isLiked: false,
-    repliesCount: 1,
-  },
-];
-
+/**
+ * Route entry for `/for-you` and `/following`.
+ *
+ * The feed provider is keyed by mode so switching tabs remounts the feed with
+ * a fresh cursor/state, and the ranking mode is passed down to the API.
+ */
 export function FeedPage() {
-  // Video feed state
-  const [videos, setVideos] = useState<Video[]>([]);
-  const [index, setIndex] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const location = useLocation();
+  const mode: FeedMode = location.pathname === '/following' ? 'following' : 'foryou';
 
-  // Video player state
+  return (
+    <FeedProvider key={mode}>
+      <FeedScreen mode={mode} />
+    </FeedProvider>
+  );
+}
+
+/** Vertical feed screen: tabs, player, interaction rail and comments drawer. */
+function FeedScreen({ mode }: { mode: FeedMode }) {
+  const {
+    videos,
+    currentIndex,
+    isLoading,
+    isFetchingMore,
+    error,
+    goToNext,
+    goToPrevious,
+    refresh,
+  } = useFeed(mode);
+
   const {
     paused,
     currentTime,
@@ -99,48 +52,68 @@ export function FeedPage() {
     setPaused,
     setCurrentTime,
     setDuration,
-    setLoading,
+    setLoading: setVideoLoading,
     setError: setVideoError,
     reset: resetVideoPlayer,
   } = useVideoPlayer();
 
-  // Comments state
-  const {
-    pinnedComment,
-    regularComments,
-    userComments,
-    totalCount,
-    addComment,
-    toggleLike: toggleCommentLike,
-  } = useComments({
-    initialComments: MOCK_COMMENTS,
-    currentUserId: 'current-user',
-  });
+  const { trackView } = useTelemetry();
+  const { navigateToFeed } = useNavigation();
 
+  const [stats, setStats] = useState<InteractionStats | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [likedVideos, setLikedVideos] = useState<Record<string, boolean>>({});
-  const [savedVideos, setSavedVideos] = useState<Record<string, boolean>>({});
-  const commentsEndRef = useRef<HTMLDivElement>(null);
-  const { trackLike } = useTelemetry();
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const currentVideoIdRef = useRef<string | null>(null);
 
-  const loadFeed = useCallback(async () => {
-    try {
-      const response = await feedApi.fetchBatch({ limit: 20 });
-      setVideos(response.videos);
-      setIndex(0);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not load feed');
-    }
-  }, []);
+  const video = videos[currentIndex];
+  const videoId = video?.id ?? null;
 
+  // Reset player and per-video state when the current video changes.
+  // Deferred to a microtask so the synchronous resets do not run directly
+  // inside the effect body.
   useEffect(() => {
-    void Promise.resolve().then(loadFeed);
-  }, [loadFeed]);
+    currentVideoIdRef.current = videoId;
+    if (!videoId) {
+      return;
+    }
+    void Promise.resolve().then(() => {
+      resetVideoPlayer();
+      setVideoLoading(true);
+      setVideoError(false);
+      setCommentsOpen(false);
+      setStats(null);
+      setShareUrl(null);
+      trackView(videoId);
+    });
+  }, [videoId, resetVideoPlayer, setVideoLoading, setVideoError, trackView]);
 
+  // Interaction stats come from agent B's endpoint; until it is merged the
+  // call fails and the rail falls back to the counters of the feed response.
+  useEffect(() => {
+    if (!videoId) {
+      return;
+    }
+    let cancelled = false;
+    void videoApi
+      .getStats(videoId)
+      .then((fresh) => {
+        if (!cancelled) setStats(fresh);
+      })
+      .catch((reason) => {
+        if (!cancelled) {
+          logger.warn('[Swipe] FeedPage', 'Video stats unavailable, using feed counters', reason);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [videoId]);
+
+  // Keyboard navigation: up/down moves through the feed, space toggles playback.
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowDown') setIndex((value) => Math.min(value + 1, videos.length - 1));
-      if (event.key === 'ArrowUp') setIndex((value) => Math.max(value - 1, 0));
+      if (event.key === 'ArrowDown') goToNext();
+      if (event.key === 'ArrowUp') goToPrevious();
       if (event.key === ' ') {
         event.preventDefault();
         setPaused((value) => !value);
@@ -148,101 +121,125 @@ export function FeedPage() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [videos.length, setPaused]);
+  }, [goToNext, goToPrevious, setPaused]);
 
-  // Reset video player when video changes
-  useEffect(() => {
-    const currentVideo = videos[index];
-    if (currentVideo) {
-      resetVideoPlayer();
-      setLoading(true);
-      setVideoError(false);
-    }
-  }, [index, videos, resetVideoPlayer, setLoading, setVideoError]);
-
-  const video = videos[index];
-  const isLiked = video ? Boolean(likedVideos[video.id]) : false;
-  const isSaved = video ? Boolean(savedVideos[video.id]) : false;
-
-  const handleLike = useCallback(() => {
-    if (!video) return;
-    setLikedVideos((prev) => ({ ...prev, [video.id]: !prev[video.id] }));
-    trackLike(video.id);
-  }, [video, trackLike]);
-
-  const handleSave = useCallback(() => {
-    if (!video) return;
-    setSavedVideos((prev) => ({ ...prev, [video.id]: !prev[video.id] }));
-  }, [video]);
-
-  const handleComment = useCallback(() => {
-    setCommentsOpen((prev) => !prev);
-  }, []);
-
-  const handleShare = useCallback(async () => {
-    if (!video) return;
-    try {
-      await navigator.clipboard.writeText(video.shareUrl);
-    } catch {
-      // Ignore clipboard errors
-    }
-  }, [video]);
-
-  const handleAddComment = useCallback(
-    (text: string) => {
-      if (!text.trim() || !video) return;
-      addComment(text.trim());
+  const handleTabClick = useCallback(
+    (target: FeedMode) => (event: MouseEvent<HTMLAnchorElement>) => {
+      // Let modified clicks (new tab, etc.) behave natively.
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      event.preventDefault();
+      navigateToFeed(target);
     },
-    [video, addComment]
+    [navigateToFeed]
   );
 
-  const handleLikeComment = useCallback((commentId: string) => {
-    toggleCommentLike(commentId);
-  }, [toggleCommentLike]);
+  const handleShareResolved = useCallback(
+    (resolvedUrl: string) => {
+      if (!video) {
+        return;
+      }
+      const url = resolvedUrl || video.shareUrl;
+      const sharedVideoId = video.id;
 
-  // Early return for error state
+      // Refresh the share counter after the backend persisted the share.
+      void videoApi
+        .getStats(sharedVideoId)
+        .then((fresh) => {
+          if (currentVideoIdRef.current === sharedVideoId) {
+            setStats(fresh);
+          }
+        })
+        .catch((reason) => {
+          logger.warn('[Swipe] FeedPage', 'Failed to refresh stats after share', reason);
+        });
+
+      // Native share first; the fallback sheet opens only when it fails.
+      void tryNativeShare(url, video.title).then((handled) => {
+        if (!handled && currentVideoIdRef.current === sharedVideoId) {
+          setShareUrl(url);
+        }
+      });
+    },
+    [video]
+  );
+
+  const interactionStats = useMemo<InteractionStats>(() => {
+    if (stats) {
+      return stats;
+    }
+    return {
+      likeCount: video?.likesCount ?? 0,
+      dislikeCount: 0,
+      shareCount: video?.shareCount ?? 0,
+      commentCount: video?.commentCount ?? 0,
+      myReaction: null,
+    };
+  }, [stats, video]);
+
   if (error) {
     return (
       <div className="flex min-h-page items-center justify-center gap-4 p-6 text-text-secondary">
         <p>{error}</p>
-        <button onClick={() => void loadFeed()} type="button" className="px-4 py-2 border border-primary text-primary rounded-xl hover:bg-primary-muted transition-colors">
+        <button
+          onClick={() => void refresh()}
+          type="button"
+          className="px-4 py-2 border border-primary text-primary rounded-xl hover:bg-primary-muted transition-colors"
+        >
           Retry
         </button>
       </div>
     );
   }
 
-  // Early return for loading/empty state
   if (!video) {
+    const message = isLoading
+      ? 'Loading feed…'
+      : mode === 'following'
+        ? 'No videos from people you follow yet.'
+        : 'No ready videos yet.';
     return (
       <div className="flex min-h-page items-center justify-center gap-4 p-6 text-text-secondary">
-        <p>{videos.length === 0 ? 'No ready videos yet.' : 'Loading feed…'}</p>
+        <p>{message}</p>
       </div>
     );
   }
 
-  const totalComments = totalCount;
+  const tabClass = (active: boolean) =>
+    `relative py-1 text-body-md transition-colors ${
+      active ? 'font-semibold text-primary' : 'font-medium text-text-secondary hover:text-text-primary'
+    }`;
 
   return (
     <div className="relative flex h-page flex-col bg-surface overflow-hidden">
-      {/* Header with Tabs */}
+      {/* Header with router-driven Tabs */}
       <header className="flex h-14 shrink-0 items-center justify-center border-b border-border-subtle bg-surface/80 backdrop-blur-lg">
-        <div className="flex items-center gap-6 px-4">
-          <button
-            type="button"
-            className="text-body-md font-medium text-text-secondary hover:text-text-primary transition-colors"
+        <div className="flex items-center gap-6 px-4" role="tablist" aria-label="Feed tabs">
+          <Link
+            to="/following"
+            role="tab"
+            aria-selected={mode === 'following'}
+            onClick={handleTabClick('following')}
+            className={tabClass(mode === 'following')}
           >
             Following
-          </button>
-          <div className="relative">
-            <button
-              type="button"
-              className="text-body-md font-semibold text-primary"
-            >
-              For You
-            </button>
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
-          </div>
+            {mode === 'following' && (
+              <span className="absolute -bottom-1 left-0 right-0 h-0.5 bg-primary rounded-full" />
+            )}
+          </Link>
+          <Link
+            to="/for-you"
+            role="tab"
+            aria-selected={mode === 'foryou'}
+            onClick={handleTabClick('foryou')}
+            className={tabClass(mode === 'foryou')}
+          >
+            For You
+            {mode === 'foryou' && (
+              <span className="absolute -bottom-1 left-0 right-0 h-0.5 bg-primary rounded-full" />
+            )}
+          </Link>
         </div>
       </header>
 
@@ -265,10 +262,17 @@ export function FeedPage() {
               {/* Bottom Overlay - Creator Info, Caption, Progress */}
               <div className="absolute bottom-0 left-0 right-0 p-4 pointer-events-none bg-gradient-to-b from-gradient-video-start to-gradient-video-end">
                 <div className="flex items-center gap-2 mb-2 pointer-events-auto">
-                  <strong className="text-body-md text-text-primary truncate">@{video.author.username ?? video.author.displayName}</strong>
-                  <button type="button" className="px-3 py-1 text-caption-md font-semibold text-text-inverse bg-primary rounded-full hover:bg-primary-hover transition-colors">
-                    Follow
-                  </button>
+                  <Link
+                    to={`/profile/${video.author.id}`}
+                    className="text-body-md font-semibold text-text-primary truncate hover:underline"
+                  >
+                    @{video.author.username ?? video.author.displayName}
+                  </Link>
+                  <FollowButton
+                    userId={video.author.id}
+                    initialIsFollowing={video.author.isFollowing ?? false}
+                    size="sm"
+                  />
                 </div>
                 <p className="text-body-sm text-text-primary/95 mb-3">{video.description ?? video.title}</p>
                 <div className="flex items-center gap-2 pointer-events-auto">
@@ -290,182 +294,33 @@ export function FeedPage() {
               </button>
             </div>
 
-            {/* Action Rail */}
-            <ActionsSidebar
-              video={video}
-              isLiked={isLiked}
-              onLike={handleLike}
-              isSaved={isSaved}
-              onSave={handleSave}
-              onComment={handleComment}
-              onShare={handleShare}
-              commentsCount={totalComments}
-              commentsOpen={commentsOpen}
+            {/* Interaction Rail (agent B component; stub until merged) */}
+            <InteractionRail
+              videoId={video.id}
+              stats={interactionStats}
+              onOpenComments={() => setCommentsOpen((prev) => !prev)}
+              onShareResolved={handleShareResolved}
             />
           </div>
         </main>
 
-        {/* Comments Drawer */}
-        <aside
-          className={`fixed right-0 top-0 bottom-14 z-50 w-comments-drawer max-w-screen-90 flex flex-col bg-surface-low border-l border-border-subtle transform transition-transform duration-fast ${
-            commentsOpen ? 'translate-x-0' : 'translate-x-full'
-          }`}
-          aria-label="Comments"
-        >
-          <div className="flex h-14 shrink-0 items-center justify-between px-4 border-b border-border-subtle" onClick={() => setCommentsOpen((prev) => !prev)}>
-            <div className="flex items-center gap-2">
-              <strong className="text-body-md">Comments</strong>
-              <span className="text-caption-md text-text-secondary">· {totalComments.toLocaleString()}</span>
-            </div>
-            <button
-              type="button"
-              className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
-              aria-label={commentsOpen ? 'Collapse comments' : 'Expand comments'}
-            >
-              <span className="material-symbols-outlined">{commentsOpen ? 'expand_less' : 'expand_more'}</span>
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto custom-scroll p-4" role="list">
-            {/* Pinned Author Comment */}
-            {pinnedComment && (
-              <article className="mb-4" data-comment-id={pinnedComment.id}>
-                <div className="flex gap-3">
-                  <div className="w-7 h-7 flex-shrink-0 rounded-full bg-surface-high flex items-center justify-center">
-                    <span className="material-symbols-outlined text-caption-md text-text-secondary">person</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <strong className="text-body-sm">@{pinnedComment.author.username}</strong>
-                      <span className="px-1.5 py-0.5 text-caption-xs font-medium text-text-inverse bg-primary rounded-full">Author</span>
-                      <time className="text-caption-xs text-text-secondary">{formatTimeAgo(pinnedComment.timestamp)}</time>
-                    </div>
-                    <p className="text-body-sm text-text-primary/95">{pinnedComment.text}</p>
-                    <div className="flex items-center gap-3 mt-2">
-                      <button type="button" className="text-caption-sm text-text-secondary hover:text-text-primary">Reply</button>
-                      <button
-                        type="button"
-                        className={`flex items-center gap-1 text-caption-sm ${pinnedComment.isLiked ? 'text-primary' : 'text-text-secondary hover:text-primary'}`}
-                        onClick={() => handleLikeComment(pinnedComment.id)}
-                      >
-                        <span className="material-symbols-outlined" style={{ fontVariationSettings: `'FILL' ${pinnedComment.isLiked ? 1 : 0}` }}>favorite</span>
-                        <span className="tabular-nums">{formatCount(pinnedComment.likesCount)}</span>
-                      </button>
-                      {pinnedComment.repliesCount && (
-                        <button type="button" className="text-caption-sm text-text-secondary hover:text-text-primary">
-                          View {pinnedComment.repliesCount} replies
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </article>
-            )}
-
-            {/* Regular Comments */}
-            {regularComments.map((comment) => (
-              <article key={comment.id} className="mb-4" data-comment-id={comment.id}>
-                <div className="flex gap-3">
-                  <div className="w-7 h-7 flex-shrink-0 rounded-full bg-surface-high flex items-center justify-center">
-                    <span className="material-symbols-outlined text-caption-md text-text-secondary">person</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <strong className="text-body-sm">@{comment.author.username}</strong>
-                      <time className="text-caption-xs text-text-secondary">{formatTimeAgo(comment.timestamp)}</time>
-                    </div>
-                    <p className="text-body-sm text-text-primary/95">{comment.text}</p>
-                    <div className="flex items-center gap-3 mt-2">
-                      <button type="button" className="text-caption-sm text-text-secondary hover:text-text-primary">Reply</button>
-                      <button
-                        type="button"
-                        className={`flex items-center gap-1 text-caption-sm ${comment.isLiked ? 'text-primary' : 'text-text-secondary hover:text-primary'}`}
-                        onClick={() => handleLikeComment(comment.id)}
-                      >
-                        <span className="material-symbols-outlined" style={{ fontVariationSettings: `'FILL' ${comment.isLiked ? 1 : 0}` }}>favorite</span>
-                        <span className="tabular-nums">{formatCount(comment.likesCount)}</span>
-                      </button>
-                      {comment.repliesCount && (
-                        <button type="button" className="text-caption-sm text-text-secondary hover:text-text-primary">
-                          View {comment.repliesCount} replies
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </article>
-            ))}
-
-            {/* User Added Comments */}
-            {userComments.map((comment) => (
-              <article key={comment.id} className="mb-4" data-comment-id={comment.id}>
-                <div className="flex gap-3">
-                  <div className="w-7 h-7 flex-shrink-0 rounded-full bg-surface-high flex items-center justify-center">
-                    <span className="material-symbols-outlined text-caption-md text-text-secondary">person</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <strong className="text-body-sm">@{comment.author.username}</strong>
-                      <span className="px-1.5 py-0.5 text-caption-xs font-medium text-text-inverse bg-primary rounded-full">You</span>
-                      <time className="text-caption-xs text-text-secondary">{formatTimeAgo(comment.timestamp)}</time>
-                    </div>
-                    <p className="text-body-sm text-text-primary/95">{comment.text}</p>
-                    <div className="flex items-center gap-3 mt-2">
-                      <button type="button" className="text-caption-sm text-text-secondary hover:text-text-primary">Reply</button>
-                      <button
-                        type="button"
-                        className={`flex items-center gap-1 text-caption-sm ${comment.isLiked ? 'text-primary' : 'text-text-secondary hover:text-primary'}`}
-                        onClick={() => handleLikeComment(comment.id)}
-                      >
-                        <span className="material-symbols-outlined" style={{ fontVariationSettings: `'FILL' ${comment.isLiked ? 1 : 0}` }}>favorite</span>
-                        <span className="tabular-nums">{formatCount(comment.likesCount)}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </article>
-            ))}
-
-            <div ref={commentsEndRef} />
-          </div>
-
-          {/* Comment Input Form */}
-          <form className="p-4 border-t border-border-subtle" onSubmit={(e) => { e.preventDefault(); }}>
-            <div className="flex items-center gap-2">
-              <button type="button" className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors" aria-label="Add emoji">
-                <span className="material-symbols-outlined">emoji_emotions</span>
-              </button>
-              <input
-                type="text"
-                placeholder="Add a comment…"
-                className="flex-1 px-4 py-2.5 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-xl focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-text-secondary"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    const target = e.target as HTMLInputElement;
-                    if (target.value.trim()) {
-                      handleAddComment(target.value);
-                      target.value = '';
-                    }
-                  }
-                }}
-              />
-              <button
-                type="submit"
-                className="p-2 rounded-lg text-text-inverse bg-primary hover:bg-primary-hover transition-colors"
-                aria-label="Post comment"
-              >
-                <span className="material-symbols-outlined">arrow_upward</span>
-              </button>
-            </div>
-          </form>
-        </aside>
+        {/* Comments Drawer (agent B component; stub until merged) */}
+        <CommentsDrawer
+          videoId={video.id}
+          open={commentsOpen}
+          onClose={() => setCommentsOpen(false)}
+          commentCount={interactionStats.commentCount}
+        />
       </div>
 
       {/* Feed Counter */}
       <div className="absolute bottom-20 left-4 text-caption-xs text-text-secondary pointer-events-none">
-        {index + 1} / {videos.length} · {formatDuration(video.durationSeconds)}
+        {currentIndex + 1} / {videos.length} · {formatDuration(video.durationSeconds)}
+        {isFetchingMore && ' · loading more…'}
       </div>
+
+      {/* Fallback share sheet (native share is attempted by `handleShareResolved`) */}
+      {shareUrl && <ShareMenu url={shareUrl} onClose={() => setShareUrl(null)} />}
     </div>
   );
 }

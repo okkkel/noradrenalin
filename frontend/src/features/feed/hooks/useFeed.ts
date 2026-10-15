@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { Video } from '../../../core/types';
 import { useFeedContext } from '../state/useFeedContext';
 import { feedService } from '../api/feedService';
+import type { FeedMode } from '../api/feed';
 import { FEED_BATCH_SIZE, FEED_PREFETCH_THRESHOLD } from '../../../constants/feed';
 
 /**
@@ -21,8 +22,12 @@ import { FEED_BATCH_SIZE, FEED_PREFETCH_THRESHOLD } from '../../../constants/fee
  *
  * Implements cursor-based pagination with automatic prefetching when the user
  * approaches the end of the loaded videos (threshold: FEED_PREFETCH_THRESHOLD).
+ *
+ * `mode` selects the ranking (`foryou` score feed or `following` filter).
+ * Changing the mode resets the feed and discards in-flight responses of the
+ * previous mode via a generation counter.
  */
-export function useFeed(): {
+export function useFeed(mode: FeedMode = 'foryou'): {
   videos: Video[];
   currentIndex: number;
   isLoading: boolean;
@@ -52,6 +57,8 @@ export function useFeed(): {
 
   const nextCursorRef = useRef<string | null>(null);
   const isFetchingRef = useRef(false);
+  const generationRef = useRef(0);
+  const previousModeRef = useRef(mode);
 
   const loadMore = useCallback(async (): Promise<void> => {
     if (isFetchingRef.current || !hasMore) {
@@ -59,6 +66,7 @@ export function useFeed(): {
     }
 
     isFetchingRef.current = true;
+    const generation = generationRef.current;
     const isInitial = videos.length === 0;
 
     if (isInitial) {
@@ -69,19 +77,39 @@ export function useFeed(): {
     setError(null);
 
     try {
-      const response = await feedService.loadBatch(nextCursorRef.current, FEED_BATCH_SIZE);
+      const response = await feedService.loadBatch(nextCursorRef.current, FEED_BATCH_SIZE, mode);
+      if (generation !== generationRef.current) {
+        return;
+      }
       nextCursorRef.current = response.nextCursor;
       appendVideos(response.videos);
       setHasMore(response.nextCursor !== null && response.videos.length > 0);
     } catch (err) {
+      if (generation !== generationRef.current) {
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Failed to load feed';
       setError(message);
     } finally {
-      setLoading(false);
-      setFetchingMore(false);
-      isFetchingRef.current = false;
+      if (generation === generationRef.current) {
+        setLoading(false);
+        setFetchingMore(false);
+        isFetchingRef.current = false;
+      }
     }
-  }, [hasMore, videos.length, setLoading, setFetchingMore, setError, appendVideos, setHasMore]);
+  }, [hasMore, videos.length, mode, setLoading, setFetchingMore, setError, appendVideos, setHasMore]);
+
+  // Mode switch: drop the state of the previous mode and reload from scratch.
+  useEffect(() => {
+    if (previousModeRef.current === mode) {
+      return;
+    }
+    previousModeRef.current = mode;
+    generationRef.current += 1;
+    nextCursorRef.current = null;
+    isFetchingRef.current = false;
+    reset();
+  }, [mode, reset]);
 
   // Load the initial batch when the feed is empty.
   useEffect(() => {
@@ -109,6 +137,7 @@ export function useFeed(): {
   }, [currentIndex, videos.length, setCurrentIndex]);
 
   const refresh = useCallback(async (): Promise<void> => {
+    generationRef.current += 1;
     nextCursorRef.current = null;
     reset();
     isFetchingRef.current = false;
