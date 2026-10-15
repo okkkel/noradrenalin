@@ -1,0 +1,356 @@
+/**
+ * Chat orchestration hook: conversations, active thread, WebSocket live updates
+ * and REST fallbacks.
+ *
+ * - One reconnecting ticket-authenticated socket per mount
+ *   (`/api/chat/ws-ticket` + `/api/chat/ws`), frames update the thread and the
+ *   conversation list incrementally.
+ * - Incoming messages are acknowledged: `read` when their thread is open,
+ *   `delivered` otherwise.
+ * - Sending prefers the WebSocket; when it is down the REST fallback is used
+ *   and failed attempts stay queued in the socket outbox.
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { logger } from '../../utils/logger';
+import {
+  createReconnectingSocket,
+  type ReconnectingSocket,
+  type SocketStatus,
+} from '../../core/net/ws';
+import {
+  fetchConversations,
+  fetchMessages,
+  markDelivered as restMarkDelivered,
+  markRead as restMarkRead,
+  postMessage,
+} from './api';
+import {
+  applyFrameToConversations,
+  applyFrameToThread,
+  isServerFrame,
+  markConversationRead,
+  mergeOlderMessages,
+  upsertMessage,
+} from './chatState';
+import type { ClientFrame, ConversationDto, MessageDto, MyVideo } from './types';
+
+/** State and actions returned by {@link useChat}. */
+export interface UseChatResult {
+  conversations: ConversationDto[];
+  conversationsLoading: boolean;
+  conversationsError: string | null;
+  refreshConversations: () => Promise<void>;
+  activeConversationId: string | null;
+  openConversation: (conversationId: string) => Promise<void>;
+  closeConversation: () => void;
+  messages: MessageDto[];
+  messagesLoading: boolean;
+  nextCursor: string | null;
+  loadOlder: () => Promise<void>;
+  sendText: (body: string) => Promise<void>;
+  sendVideo: (video: MyVideo) => Promise<void>;
+  socketStatus: SocketStatus;
+  lastError: string | null;
+  clearLastError: () => void;
+}
+
+function nowSec(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : 'Something went wrong.';
+}
+
+export function useChat(selfUserId: string): UseChatResult {
+  const [conversations, setConversations] = useState<ConversationDto[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(true);
+  const [conversationsError, setConversationsError] = useState<string | null>(null);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<MessageDto[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [socketStatus, setSocketStatus] = useState<SocketStatus>('connecting');
+  const [lastError, setLastError] = useState<string | null>(null);
+
+  const socketRef = useRef<ReconnectingSocket | null>(null);
+  const activeRef = useRef<string | null>(null);
+  const selfIdRef = useRef(selfUserId);
+  const openRequestRef = useRef(0);
+  const frameHandlerRef = useRef<(frame: unknown) => void>(() => {});
+
+  useEffect(() => {
+    // Synced in an effect (not during render) so frame handling always sees
+    // the latest user id without re-creating the socket.
+    selfIdRef.current = selfUserId;
+  }, [selfUserId]);
+
+  const socketSend = useCallback((frame: ClientFrame): boolean => {
+    return socketRef.current?.send(frame) ?? false;
+  }, []);
+
+  const refreshConversations = useCallback(async () => {
+    try {
+      const list = await fetchConversations();
+      setConversations(list);
+      setConversationsError(null);
+    } catch (error) {
+      setConversationsError(errorMessageOf(error));
+    } finally {
+      setConversationsLoading(false);
+    }
+  }, []);
+
+  // Frame handling uses a ref so the socket (created once) always sees the
+  // latest state closures without being torn down on every render.
+  const handleFrame = useCallback(
+    (raw: unknown) => {
+      if (!isServerFrame(raw)) {
+        logger.warn('chat: unknown server frame', raw);
+        return;
+      }
+
+      switch (raw.type) {
+        case 'message': {
+          const message = raw.message;
+          if (message.conversationId === activeRef.current) {
+            setMessages((previous) => applyFrameToThread(previous, raw, nowSec()));
+          }
+
+          setConversations((previous) => {
+            const known = previous.some((c) => c.id === message.conversationId);
+            if (!known) {
+              // New conversation started by a peer — reload the list once.
+              void refreshConversations();
+              return previous;
+            }
+            return applyFrameToConversations(
+              previous,
+              raw,
+              selfIdRef.current,
+              activeRef.current,
+              nowSec(),
+            );
+          });
+
+          if (message.senderId !== selfIdRef.current) {
+            const markRead = message.conversationId === activeRef.current;
+            const frame: ClientFrame = markRead
+              ? { type: 'read', messageId: message.id }
+              : { type: 'delivered', messageId: message.id };
+            if (!socketSend(frame)) {
+              // REST fallback while the socket is down; the reconnect catch-up
+              // re-delivers undelivered messages, so nothing is lost.
+              const receipt = markRead ? restMarkRead(message.id) : restMarkDelivered(message.id);
+              void receipt.catch((error) => {
+                logger.warn('chat: delivery receipt failed', error);
+              });
+            }
+          }
+          break;
+        }
+        case 'receipt': {
+          setMessages((previous) => applyFrameToThread(previous, raw, nowSec()));
+          setConversations((previous) =>
+            applyFrameToConversations(
+              previous,
+              raw,
+              selfIdRef.current,
+              activeRef.current,
+              nowSec(),
+            ),
+          );
+          break;
+        }
+        case 'error': {
+          logger.warn('chat: server error frame', raw.code, raw.message);
+          setLastError(raw.message);
+          break;
+        }
+        case 'pong':
+          break;
+      }
+    },
+    [refreshConversations, socketSend],
+  );
+
+  useEffect(() => {
+    frameHandlerRef.current = handleFrame;
+  }, [handleFrame]);
+
+  useEffect(() => {
+    // Deferred to a microtask so synchronous state updates inside
+    // `refreshConversations` do not run directly inside the effect body.
+    void Promise.resolve().then(() => refreshConversations());
+  }, [refreshConversations]);
+
+  useEffect(() => {
+    const socket = createReconnectingSocket({
+      ticketUrl: '/api/chat/ws-ticket',
+      url: '/api/chat/ws',
+      onFrame: (frame) => frameHandlerRef.current(frame),
+      onStatusChange: setSocketStatus,
+    });
+    socketRef.current = socket;
+
+    return () => {
+      socket.close();
+      socketRef.current = null;
+    };
+  }, []);
+
+  const openConversation = useCallback(
+    async (conversationId: string) => {
+      const requestId = openRequestRef.current + 1;
+      openRequestRef.current = requestId;
+
+      activeRef.current = conversationId;
+      setActiveConversationId(conversationId);
+      setConversations((previous) => markConversationRead(previous, conversationId));
+      setMessages([]);
+      setNextCursor(null);
+      setMessagesLoading(true);
+      setLastError(null);
+
+      try {
+        const page = await fetchMessages(conversationId);
+        if (openRequestRef.current !== requestId) return;
+        setMessages(page.messages);
+        setNextCursor(page.nextCursor);
+
+        // Mark unread incoming messages as read (WS preferred, REST fallback).
+        for (const message of page.messages) {
+          if (message.senderId === selfIdRef.current || message.receipt.readAt !== null) continue;
+          if (!socketSend({ type: 'read', messageId: message.id })) {
+            void restMarkRead(message.id).catch((error) => {
+              logger.warn('chat: read receipt failed', error);
+            });
+          }
+        }
+      } catch (error) {
+        if (openRequestRef.current !== requestId) return;
+        setLastError(errorMessageOf(error));
+      } finally {
+        if (openRequestRef.current === requestId) setMessagesLoading(false);
+      }
+    },
+    [socketSend],
+  );
+
+  const closeConversation = useCallback(() => {
+    openRequestRef.current += 1;
+    activeRef.current = null;
+    setActiveConversationId(null);
+    setMessages([]);
+    setNextCursor(null);
+    setMessagesLoading(false);
+  }, []);
+
+  const loadOlder = useCallback(async () => {
+    const conversationId = activeRef.current;
+    if (!conversationId || !nextCursor) return;
+    try {
+      const page = await fetchMessages(conversationId, nextCursor);
+      if (activeRef.current !== conversationId) return;
+      setMessages((previous) => mergeOlderMessages(previous, page.messages));
+      setNextCursor(page.nextCursor);
+    } catch (error) {
+      setLastError(errorMessageOf(error));
+    }
+  }, [nextCursor]);
+
+  /** Sends via WebSocket when open, otherwise tries REST and queues on failure. */
+  const dispatchSend = useCallback(
+    async (frame: Extract<ClientFrame, { type: 'send' }>) => {
+      if (socketRef.current?.getStatus() === 'open' && socketSend(frame)) {
+        return;
+      }
+
+      try {
+        const message = await postMessage(
+          frame.conversationId,
+          frame.kind,
+          frame.body,
+          frame.videoId,
+        );
+        setMessages((previous) =>
+          frame.conversationId === activeRef.current
+            ? upsertMessage(previous, message)
+            : previous,
+        );
+        setConversations((previous) =>
+          applyFrameToConversations(
+            previous,
+            { type: 'message', message },
+            selfIdRef.current,
+            activeRef.current,
+            nowSec(),
+          ),
+        );
+      } catch (error) {
+        logger.warn('chat: REST fallback failed, queueing frame', error);
+        socketSend(frame);
+        setLastError('Message queued — it will be sent once the connection is restored.');
+      }
+    },
+    [socketSend],
+  );
+
+  const sendText = useCallback(
+    async (body: string) => {
+      const conversationId = activeRef.current;
+      const text = body.trim();
+      if (!conversationId || !text) return;
+      await dispatchSend({ type: 'send', conversationId, kind: 'text', body: text });
+    },
+    [dispatchSend],
+  );
+
+  const sendVideo = useCallback(
+    async (video: MyVideo) => {
+      const conversationId = activeRef.current;
+      if (!conversationId) return;
+      await dispatchSend({
+        type: 'send',
+        conversationId,
+        kind: 'video',
+        videoId: video.id,
+      });
+    },
+    [dispatchSend],
+  );
+
+  const clearLastError = useCallback(() => setLastError(null), []);
+
+  // Re-mark loaded messages as read after a reconnect: messages already
+  // delivered before the drop are not re-pushed by the catch-up.
+  useEffect(() => {
+    if (socketStatus !== 'open' || !activeConversationId) return;
+    for (const message of messages) {
+      if (message.senderId === selfIdRef.current || message.receipt.readAt !== null) continue;
+      socketSend({ type: 'read', messageId: message.id });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [socketStatus, activeConversationId]);
+
+  return {
+    conversations,
+    conversationsLoading,
+    conversationsError,
+    refreshConversations,
+    activeConversationId,
+    openConversation,
+    closeConversation,
+    messages,
+    messagesLoading,
+    nextCursor,
+    loadOlder,
+    sendText,
+    sendVideo,
+    socketStatus,
+    lastError,
+    clearLastError,
+  };
+}
