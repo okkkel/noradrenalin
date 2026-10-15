@@ -14,8 +14,9 @@ dist/
 coverage/
 .vite/
 
-# Local application data
-storage/
+# Local application data (root-level only — nested source dirs like
+# backend/src/core/storage must stay trackable)
+/storage/
 .data/
 *.db
 *.db-*
