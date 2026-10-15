@@ -1,6 +1,6 @@
 use crate::features::auth::types::User;
 use sqlx::SqlitePool;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 use uuid::Uuid;
 
 #[derive(Debug)]
@@ -64,7 +64,7 @@ pub async fn find_user_by_token_hash(
     pool: &SqlitePool,
     token_hash: &str,
 ) -> Result<Option<User>, sqlx::Error> {
-    debug!(token_hash = %token_hash, "Auth repository: Finding user by refresh token hash");
+    debug!("Auth repository: Finding user by refresh token hash");
 
     let user = sqlx::query_as!(
         User,
@@ -102,7 +102,7 @@ pub async fn find_user_by_token_hash(
 
 /// Soft-deletes the refresh token by setting revoked = 1 for its hash.
 pub async fn revoke_refresh_token(pool: &SqlitePool, token_hash: &str) -> Result<(), sqlx::Error> {
-    debug!(token_hash = %token_hash, "Auth repository: Revoking refresh token");
+    debug!("Auth repository: Revoking refresh token");
 
     sqlx::query!(
         r#"
@@ -176,12 +176,14 @@ pub async fn find_admin_by_email(
     .fetch_optional(pool)
     .await;
     
-    if result.as_ref().unwrap().is_some() {
-        debug!(email = %email, "Auth repository: Admin user found");
-    } else {
-        debug!(email = %email, "Auth repository: Admin user not found");
+    match &result {
+        Ok(Some(_)) => debug!(email = %email, "Auth repository: Admin user found"),
+        Ok(None) => debug!(email = %email, "Auth repository: Admin user not found"),
+        Err(error) => {
+            debug!(email = %email, error = %error, "Auth repository: Admin user lookup failed")
+        }
     }
-    
+
     result
 }
 
@@ -212,12 +214,14 @@ pub async fn find_user_by_id(
     .fetch_optional(pool)
     .await;
     
-    if result.as_ref().unwrap().is_some() {
-        debug!(user_id = %user_id, "Auth repository: User found by ID");
-    } else {
-        debug!(user_id = %user_id, "Auth repository: User not found by ID");
+    match &result {
+        Ok(Some(_)) => debug!(user_id = %user_id, "Auth repository: User found by ID"),
+        Ok(None) => debug!(user_id = %user_id, "Auth repository: User not found by ID"),
+        Err(error) => {
+            debug!(user_id = %user_id, error = %error, "Auth repository: User lookup failed")
+        }
     }
-    
+
     result
 }
 

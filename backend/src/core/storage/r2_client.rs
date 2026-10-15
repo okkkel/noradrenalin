@@ -61,8 +61,8 @@ impl R2Client {
                 .load()
                 .await;
 
-            // S3-spezifische Config ableiten und Path-Style erzwingen,
-            // damit der Bucket im Pfad landet (Moto/MinIO-kompatibel).
+            // Derive the S3-specific config and force path-style addressing
+            // so the bucket ends up in the path (Moto/MinIO compatible).
             let s3_config = aws_sdk_s3::config::Builder::from(&base_config)
                 .force_path_style(true)
                 .build();
@@ -215,8 +215,16 @@ impl R2Client {
         } else {
             let local_candidate = self.local_storage_root.join(key);
             if local_candidate.exists() {
-                let _ = tokio::fs::remove_file(&local_candidate).await;
-                tracing::debug!(candidate = ?local_candidate, "Removed local mock raw file");
+                match tokio::fs::remove_file(&local_candidate).await {
+                    Ok(()) => {
+                        tracing::debug!(candidate = ?local_candidate, "Removed local mock raw file")
+                    }
+                    Err(err) => tracing::warn!(
+                        candidate = ?local_candidate,
+                        error = %err,
+                        "Failed to remove local mock raw file"
+                    ),
+                }
             }
         }
 
@@ -400,7 +408,13 @@ impl R2Client {
             }
             out.flush().await?;
 
-            let _ = tokio::fs::remove_dir_all(&parts_dir).await;
+            if let Err(err) = tokio::fs::remove_dir_all(&parts_dir).await {
+                tracing::warn!(
+                    dir = ?parts_dir,
+                    error = %err,
+                    "Failed to clean up local multipart parts directory"
+                );
+            }
             Ok(())
         }
     }
@@ -425,7 +439,13 @@ impl R2Client {
                 })?;
         } else {
             let parts_dir = self.local_multipart_dir(upload_id);
-            let _ = tokio::fs::remove_dir_all(&parts_dir).await;
+            if let Err(err) = tokio::fs::remove_dir_all(&parts_dir).await {
+                tracing::warn!(
+                    dir = ?parts_dir,
+                    error = %err,
+                    "Failed to remove local multipart parts directory"
+                );
+            }
         }
         Ok(())
     }

@@ -23,7 +23,7 @@ pub fn create_access_token(
 ) -> Result<String, AuthError> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .expect("Time went backwards")
+        .map_err(|err| AuthError::SystemTime(err.to_string()))?
         .as_secs() as usize;
 
     let expires_at = now + (config.jwt_access_expiration_minutes * 60) as usize;

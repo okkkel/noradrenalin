@@ -1,7 +1,7 @@
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, header::SET_COOKIE},
+    http::{HeaderMap, HeaderValue, header::SET_COOKIE},
 };
 use axum_extra::extract::cookie::{Cookie, SameSite};
 
@@ -29,17 +29,20 @@ fn token_response(
     access_token: String,
     refresh_token: String,
     config: &Config,
-) -> (HeaderMap, Json<TokenResponse>) {
+) -> Result<(HeaderMap, Json<TokenResponse>), AppError> {
     let cookie = build_refresh_cookie(refresh_token, config);
+    let cookie_header = HeaderValue::from_str(&cookie.to_string())
+        .map_err(|err| AppError::Internal(anyhow::anyhow!("invalid refresh cookie header: {err}")))?;
+
     let mut response_headers = HeaderMap::new();
-    response_headers.insert(SET_COOKIE, cookie.to_string().parse().unwrap());
-    (
+    response_headers.insert(SET_COOKIE, cookie_header);
+    Ok((
         response_headers,
         Json(TokenResponse {
             access_token,
             token_type: "Bearer",
         }),
-    )
+    ))
 }
 
 #[utoipa::path(
@@ -69,7 +72,7 @@ pub async fn google_login(
     )
     .await?;
 
-    Ok(token_response(access_token, refresh_token, &state.config))
+    token_response(access_token, refresh_token, &state.config)
 }
 
 #[utoipa::path(
@@ -99,7 +102,7 @@ pub async fn admin_login(
     )
     .await?;
 
-    Ok(token_response(access_token, refresh_token, &state.config))
+    token_response(access_token, refresh_token, &state.config)
 }
 
 #[utoipa::path(
@@ -119,11 +122,11 @@ pub async fn refresh_token(
         extract_refresh_token_from_headers(&headers).ok_or(AuthError::InvalidRefreshToken)?;
 
     let tokens = service::refresh_tokens(&state, &old_refresh_token).await?;
-    Ok(token_response(
+    token_response(
         tokens.access_token,
         tokens.refresh_token,
         &state.config,
-    ))
+    )
 }
 
 fn extract_refresh_token_from_headers(headers: &HeaderMap) -> Option<String> {

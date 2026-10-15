@@ -2,7 +2,7 @@ use axum::{
     Extension, Json,
     body::Bytes,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode, header::ETAG},
+    http::{HeaderMap, HeaderValue, StatusCode, header::ETAG},
 };
 use uuid::Uuid;
 
@@ -79,6 +79,8 @@ pub async fn upload_local_part(
         service::store_local_upload_part(&state, user_id, &session_id, part_number, &body).await?;
 
     let mut headers = HeaderMap::new();
-    headers.insert(ETAG, etag.parse().unwrap());
+    let etag_header = HeaderValue::from_str(&etag)
+        .map_err(|err| AppError::Internal(anyhow::anyhow!("invalid ETag header value: {err}")))?;
+    headers.insert(ETAG, etag_header);
     Ok((StatusCode::OK, headers))
 }
