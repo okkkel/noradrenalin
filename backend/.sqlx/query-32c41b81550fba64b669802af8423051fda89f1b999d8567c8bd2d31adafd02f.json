@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE videos SET title = 'Other' WHERE id = 'v3'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "32c41b81550fba64b669802af8423051fda89f1b999d8567c8bd2d31adafd02f"
+}

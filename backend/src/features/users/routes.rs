@@ -7,4 +7,5 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(handler::me))
         .route("/{id}", get(handler::get_user))
         .route("/me/videos", get(handler::my_videos))
+        .route("/{id}/videos", get(handler::user_videos))
 }

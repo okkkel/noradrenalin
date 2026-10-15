@@ -75,6 +75,42 @@ pub async fn my_videos(
     State(state): State<AppState>,
     axum::Extension(user_id): axum::Extension<Uuid>,
 ) -> Result<Json<UserVideosResponse>, AppError> {
-    let response = service::get_user_videos(&state.db, &user_id.to_string(), true).await?;
+    let response = service::get_user_videos(
+        &state.db,
+        &user_id.to_string(),
+        true,
+        state.config.public_app_url.as_deref(),
+    )
+    .await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/users/{id}/videos",
+    params(
+        ("id" = String, Path, description = "User ID")
+    ),
+    responses(
+        (status = 200, description = "User's public videos retrieved successfully", body = UserVideosResponse),
+        (status = 404, description = "User not found")
+    ),
+    security(
+        ("bearer_auth" = [])
+    ),
+    tag = "users"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn user_videos(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<UserVideosResponse>, AppError> {
+    let response = service::get_user_videos(
+        &state.db,
+        &id,
+        false,
+        state.config.public_app_url.as_deref(),
+    )
+    .await?;
     Ok(Json(response))
 }

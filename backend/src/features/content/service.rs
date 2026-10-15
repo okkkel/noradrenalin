@@ -1,52 +1,310 @@
 use sqlx::SqlitePool;
 
+use crate::core::config::Config;
 use crate::core::error::AppError;
-use crate::features::content::repository;
-use crate::features::content::types::{FeedQuery, FeedResponse, FeedVideo};
+use crate::features::content::repository::{self, FeedWeights, ScoreCursor};
+use crate::features::content::types::{
+    DiscoverSearchQuery, FeedMode, FeedQuery, FeedResponse, FeedVideo, TrendItem, TrendsQuery,
+    TrendsResponse,
+};
 
-/// Retrieves a paginated feed of videos for the "For You" page.
-///
-/// Uses cursor-based pagination for efficient infinite scrolling. Returns one
-/// extra video to determine if there's a next page, then pops it if needed.
-///
-/// # Arguments
-/// * `pool` - Database connection pool.
-/// * `query` - Feed query parameters (cursor, limit).
-///
-/// # Returns
-/// `FeedResponse` containing videos and optional next cursor.
-pub async fn get_feed(pool: &SqlitePool, query: FeedQuery) -> Result<FeedResponse, AppError> {
-    let limit = query.limit.unwrap_or(10).clamp(1, 50);
-    let cursor = query.cursor.as_deref().and_then(|c| c.parse::<i64>().ok());
+/// Default/maximum page size of the ranked feed.
+const DEFAULT_FEED_LIMIT: i64 = 10;
+const MAX_FEED_LIMIT: i64 = 50;
 
-    let mut videos = repository::get_feed_videos(pool, cursor, limit + 1).await?;
-    let next_cursor = if videos.len() as i64 > limit {
-        videos.pop();
-        videos.last().and_then(|v| {
-            chrono::DateTime::parse_from_rfc3339(&v.created_at)
-                .ok()
-                .map(|dt| dt.timestamp().to_string())
-        })
+/// Default/maximum page size of the discover search.
+const DEFAULT_SEARCH_LIMIT: i64 = 20;
+const MAX_SEARCH_LIMIT: i64 = 50;
+
+/// Number of trending tags returned.
+const TRENDS_LIMIT: i64 = 10;
+
+/// Default/clamped window of `GET /api/feed/discover/trends` (1h … 30d).
+const DEFAULT_WINDOW_SECS: i64 = 24 * 3600;
+const MIN_WINDOW_SECS: i64 = 3600;
+const MAX_WINDOW_SECS: i64 = 30 * 24 * 3600;
+
+/// Ranked "For You"/"Following" feed with keyset pagination.
+///
+/// The cursor is `"<ref_ts>:<score>:<video_id>"`; `ref_ts` freezes the scoring
+/// reference time for the whole scroll session (see `ScoreCursor`). Unknown or
+/// stale cursors fall back to a fresh first page instead of erroring.
+pub async fn get_feed(
+    pool: &SqlitePool,
+    config: &Config,
+    viewer_id: &str,
+    query: FeedQuery,
+) -> Result<FeedResponse, AppError> {
+    let limit = query.limit.unwrap_or(DEFAULT_FEED_LIMIT).clamp(1, MAX_FEED_LIMIT);
+    let weights = weights_from(config);
+    let share_base = share_base(config);
+
+    let now = chrono::Utc::now().timestamp();
+    let cursor = match query.cursor.as_deref().map(parse_score_cursor) {
+        Some(Some(cursor)) => Some(cursor),
+        Some(None) => {
+            tracing::warn!("Feed cursor could not be parsed – serving a fresh first page");
+            None
+        }
+        None => None,
+    };
+    let ref_ts = cursor.as_ref().map(|cursor| cursor.ref_ts).unwrap_or(now);
+    let following_only = matches!(query.mode, Some(FeedMode::Following));
+
+    let mut entries = repository::get_ranked_feed(
+        pool,
+        viewer_id,
+        following_only,
+        weights,
+        ref_ts,
+        cursor.as_ref(),
+        &share_base,
+        limit + 1,
+    )
+    .await?;
+
+    let next_cursor = if entries.len() as i64 > limit {
+        entries.pop();
+        entries
+            .last()
+            .map(|entry| encode_score_cursor(ref_ts, entry.score, &entry.video.id))
     } else {
         None
     };
 
     Ok(FeedResponse {
-        videos,
+        videos: entries.into_iter().map(|entry| entry.video).collect(),
         next_cursor,
     })
 }
 
-/// Retrieves videos for the "Discover" page.
+/// Non-personal discover grid: the same score order, first page only.
+pub async fn get_discover(
+    pool: &SqlitePool,
+    config: &Config,
+    viewer_id: &str,
+) -> Result<Vec<FeedVideo>, AppError> {
+    let ref_ts = chrono::Utc::now().timestamp();
+    let entries = repository::get_ranked_feed(
+        pool,
+        viewer_id,
+        false,
+        weights_from(config),
+        ref_ts,
+        None,
+        &share_base(config),
+        20,
+    )
+    .await?;
+
+    Ok(entries.into_iter().map(|entry| entry.video).collect())
+}
+
+/// Full-text-ish search over title, description and tags (newest first).
 ///
-/// Returns a fixed set of trending/featured videos (not personalized).
-///
-/// # Arguments
-/// * `pool` - Database connection pool.
-///
-/// # Returns
-/// Vector of `FeedVideo` items for discovery.
-pub async fn get_discover(pool: &SqlitePool) -> Result<Vec<FeedVideo>, AppError> {
-    let videos = repository::get_discover_videos(pool, 20).await?;
-    Ok(videos)
+/// An empty `q` yields an empty page; invalid cursors fall back to the first
+/// page. LIKE wildcards in the query are escaped (`ESCAPE '\'`).
+pub async fn search_videos(
+    pool: &SqlitePool,
+    config: &Config,
+    viewer_id: &str,
+    query: DiscoverSearchQuery,
+) -> Result<FeedResponse, AppError> {
+    let Some(q) = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) else {
+        return Ok(FeedResponse {
+            videos: Vec::new(),
+            next_cursor: None,
+        });
+    };
+
+    let limit = query.limit.unwrap_or(DEFAULT_SEARCH_LIMIT).clamp(1, MAX_SEARCH_LIMIT);
+    let pattern = format!("%{}%", escape_like(q));
+    let share_base = share_base(config);
+
+    let cursor = query.cursor.as_deref().and_then(parse_search_cursor);
+    if query.cursor.is_some() && cursor.is_none() {
+        tracing::warn!("Discover search cursor could not be parsed – serving a fresh first page");
+    }
+
+    let mut videos = repository::search_videos(
+        pool,
+        viewer_id,
+        &pattern,
+        cursor.as_ref().map(|(ts, id)| (*ts, id.as_str())),
+        &share_base,
+        limit + 1,
+    )
+    .await?;
+
+    let next_cursor = if videos.len() as i64 > limit {
+        videos.pop();
+        videos.last().map(|video| {
+            let created_at = created_at_epoch(&video.created_at);
+            encode_search_cursor(created_at, &video.id)
+        })
+    } else {
+        None
+    };
+
+    Ok(FeedResponse { videos, next_cursor })
+}
+
+/// Trending tags of the requested window (`24h` default, clamped 1h…30d).
+pub async fn get_trends(
+    pool: &SqlitePool,
+    query: TrendsQuery,
+) -> Result<TrendsResponse, AppError> {
+    let window_secs = parse_window_secs(query.window.as_deref());
+    let since_ts = chrono::Utc::now().timestamp() - window_secs;
+
+    let trends: Vec<TrendItem> = repository::get_trending_tags(pool, since_ts, TRENDS_LIMIT).await?;
+
+    Ok(TrendsResponse { trends })
+}
+
+/// Feed weights from config; recency/interest weights are code constants.
+fn weights_from(config: &Config) -> FeedWeights {
+    FeedWeights {
+        like: config.feed_w_like,
+        watch: config.feed_w_watch,
+        share: config.feed_w_share,
+        follow: config.follow_boost,
+    }
+}
+
+/// Absolute share-link base URL (fallback + one-time warn in the repository).
+fn share_base(config: &Config) -> String {
+    repository::resolve_public_base_url(config.public_app_url.as_deref())
+}
+
+/// `"<ref_ts>:<score>:<video_id>"`.
+fn encode_score_cursor(ref_ts: i64, score: f64, video_id: &str) -> String {
+    format!("{ref_ts}:{score}:{video_id}")
+}
+
+fn parse_score_cursor(raw: &str) -> Option<ScoreCursor> {
+    let mut parts = raw.splitn(3, ':');
+    let ref_ts = parts.next()?.parse::<i64>().ok()?;
+    let score = parts.next()?.parse::<f64>().ok()?;
+    let video_id = parts.next()?;
+
+    if video_id.is_empty() || !score.is_finite() {
+        return None;
+    }
+
+    Some(ScoreCursor {
+        ref_ts,
+        score,
+        video_id: video_id.to_string(),
+    })
+}
+
+/// `"<created_at>:<video_id>"`.
+fn encode_search_cursor(created_at: i64, video_id: &str) -> String {
+    format!("{created_at}:{video_id}")
+}
+
+fn parse_search_cursor(raw: &str) -> Option<(i64, String)> {
+    let (created_at, video_id) = raw.split_once(':')?;
+    let created_at = created_at.parse::<i64>().ok()?;
+
+    if video_id.is_empty() {
+        return None;
+    }
+
+    Some((created_at, video_id.to_string()))
+}
+
+/// Parses `window=<n>h|<n>d` (default 24h, clamped to 1h…30d).
+fn parse_window_secs(raw: Option<&str>) -> i64 {
+    let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
+        return DEFAULT_WINDOW_SECS;
+    };
+    if !raw.is_ascii() {
+        return DEFAULT_WINDOW_SECS;
+    }
+
+    let (digits, unit) = raw.split_at(raw.len() - 1);
+    let multiplier = match unit {
+        "h" => 3600,
+        "d" => 24 * 3600,
+        _ => return DEFAULT_WINDOW_SECS,
+    };
+    let Ok(value) = digits.parse::<i64>() else {
+        return DEFAULT_WINDOW_SECS;
+    };
+
+    value
+        .saturating_mul(multiplier)
+        .clamp(MIN_WINDOW_SECS, MAX_WINDOW_SECS)
+}
+
+/// Escapes LIKE wildcards so user input matches literally (`ESCAPE '\'`).
+fn escape_like(input: &str) -> String {
+    input
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+/// Parses an RFC3339 timestamp back to epoch seconds (for cursor round-trips).
+fn created_at_epoch(created_at: &str) -> i64 {
+    chrono::DateTime::parse_from_rfc3339(created_at)
+        .map(|dt| dt.timestamp())
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_score_cursor_roundtrip() {
+        let encoded = encode_score_cursor(1_760_000_000, 2.25, "video-1");
+        let decoded = parse_score_cursor(&encoded).expect("cursor parses");
+        assert_eq!(decoded.ref_ts, 1_760_000_000);
+        assert_eq!(decoded.score, 2.25);
+        assert_eq!(decoded.video_id, "video-1");
+    }
+
+    #[test]
+    fn test_score_cursor_rejects_garbage() {
+        assert!(parse_score_cursor("").is_none());
+        assert!(parse_score_cursor("123").is_none());
+        assert!(parse_score_cursor("abc:1.0:v1").is_none());
+        assert!(parse_score_cursor("123:nan:v1").is_none());
+        assert!(parse_score_cursor("123:1.0:").is_none());
+        assert!(parse_score_cursor("123:inf:v1").is_none());
+    }
+
+    #[test]
+    fn test_search_cursor_roundtrip() {
+        let encoded = encode_search_cursor(1_760_000_000, "video-1");
+        let (created_at, video_id) = parse_search_cursor(&encoded).expect("cursor parses");
+        assert_eq!(created_at, 1_760_000_000);
+        assert_eq!(video_id, "video-1");
+        assert!(parse_search_cursor("not-a-cursor").is_none());
+    }
+
+    #[test]
+    fn test_window_parsing() {
+        assert_eq!(parse_window_secs(None), 24 * 3600);
+        assert_eq!(parse_window_secs(Some("")), 24 * 3600);
+        assert_eq!(parse_window_secs(Some("2h")), 2 * 3600);
+        assert_eq!(parse_window_secs(Some("3d")), 3 * 24 * 3600);
+        // Clamps.
+        assert_eq!(parse_window_secs(Some("100000h")), MAX_WINDOW_SECS);
+        assert_eq!(parse_window_secs(Some("0d")), MIN_WINDOW_SECS);
+        // Garbage falls back to the default.
+        assert_eq!(parse_window_secs(Some("24")), 24 * 3600);
+        assert_eq!(parse_window_secs(Some("24w")), 24 * 3600);
+        assert_eq!(parse_window_secs(Some("üü")), 24 * 3600);
+    }
+
+    #[test]
+    fn test_escape_like() {
+        assert_eq!(escape_like("100%"), "100\\%");
+        assert_eq!(escape_like("under_score"), "under\\_score");
+        assert_eq!(escape_like("back\\slash"), "back\\\\slash");
+    }
 }

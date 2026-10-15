@@ -22,12 +22,15 @@ pub async fn get_my_profile(
 
 /// Retrieves all videos for a user.
 /// If `is_owner` is true, includes all video statuses. Otherwise, only public/ready videos.
+/// `public_app_url` is used to build absolute share links (with dev fallback).
 pub async fn get_user_videos(
     pool: &SqlitePool,
     user_id: &str,
     is_owner: bool,
+    public_app_url: Option<&str>,
 ) -> Result<UserVideosResponse, sqlx::Error> {
-    let videos = repository::get_user_videos(pool, user_id, is_owner).await?;
+    let share_base = crate::features::content::repository::resolve_public_base_url(public_app_url);
+    let videos = repository::get_user_videos(pool, user_id, is_owner, &share_base).await?;
     let total = videos.len();
     Ok(UserVideosResponse { videos, total })
 }

@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            vt.tag AS tag,\n            COUNT(*) AS video_count,\n            COALESCE(SUM(vs.view_count), 0) AS view_count\n        FROM video_tags vt\n        JOIN videos v ON v.id = vt.video_id\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE v.status = 'ready'\n          AND v.visibility = 'public'\n          AND v.created_at >= ?\n        GROUP BY vt.tag\n        ORDER BY view_count DESC, video_count DESC, vt.tag ASC\n        LIMIT ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "tag",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_tags",
+            "name": "tag"
+          }
+        }
+      },
+      {
+        "name": "video_count",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "view_count",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c37311c6c022877e2e20e4c06e45831407e77c0af008479cfadccda114f0d4d3"
+}
