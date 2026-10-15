@@ -8,6 +8,7 @@ function createMockVideo(id: string): Video {
     id,
     title: `Video ${id}`,
     description: null,
+    tags: [],
     durationSeconds: 15,
     thumbnailUrl: null,
     streamUrl: `/stream/${id}.m3u8`,

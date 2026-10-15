@@ -9,12 +9,14 @@ export interface VideoAuthor {
   username?: string | null;
   displayName: string;
   avatarUrl?: string | null;
+  isFollowing?: boolean;
 }
 
 export interface Video {
   id: string;
   title: string;
   description?: string | null;
+  tags: string[];
   durationSeconds: number;
   thumbnailUrl?: string | null;
   streamUrl: string;
@@ -24,6 +26,8 @@ export interface Video {
   status: string;
   viewsCount?: number;
   likesCount?: number;
+  commentCount?: number;
+  shareCount?: number;
 }
 
 export interface FeedRequest {
