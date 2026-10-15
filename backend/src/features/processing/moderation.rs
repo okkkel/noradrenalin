@@ -263,6 +263,14 @@ mod tests {
             moderation_nsfw_threshold: 0.6,
             moderation_violence_threshold: 0.6,
             moderation_allow_fallback: true,
+            feed_w_like: 1.0,
+            feed_w_watch: 1.5,
+            feed_w_share: 2.0,
+            follow_boost: 0.75,
+            public_app_url: None,
+            allow_landscape: false,
+            sse_keepalive_secs: 15,
+            ticket_secret: None,
         };
 
         let moderator = ContentModerator::new(&config).unwrap();

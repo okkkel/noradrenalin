@@ -69,3 +69,15 @@ pub enum VideoVisibility {
     Private,
     Unlisted,
 }
+
+/// Broadcast payload for upload job status changes (SSE fan-out in wave 1).
+///
+/// Frozen contract, see `CONTRACTS.md`: produced by the upload/processing
+/// pipeline, consumed by `GET /api/uploads/{id}/events`.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct UploadJobEvent {
+    pub job_id: String,
+    pub user_id: String,
+    pub status: String,
+    pub detail: Option<String>,
+}

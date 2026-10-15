@@ -19,3 +19,8 @@ pub fn router() -> Router<AppState> {
         )
         .layer(DefaultBodyLimit::max(MAX_LOCAL_PART_BYTES))
 }
+
+/// Upload job routes (status, SSE event ticket, event stream) — filled in wave 1 (agent C).
+pub fn jobs_router() -> Router<AppState> {
+    Router::new()
+}

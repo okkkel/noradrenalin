@@ -52,6 +52,30 @@ pub struct Config {
     /// Development-only escape hatch for running without moderation models.
     #[serde(default)]
     pub moderation_allow_fallback: bool,
+
+    // Feed scoring weights (consumed by the feed ranking in wave 1)
+    #[serde(default = "default_feed_w_like")]
+    pub feed_w_like: f64,
+    #[serde(default = "default_feed_w_watch")]
+    pub feed_w_watch: f64,
+    #[serde(default = "default_feed_w_share")]
+    pub feed_w_share: f64,
+    #[serde(default = "default_follow_boost")]
+    pub follow_boost: f64,
+
+    /// Public frontend base URL used for share/deep links.
+    pub public_app_url: Option<String>,
+
+    /// When true, landscape videos are accepted (default: portrait/reels only).
+    #[serde(default)]
+    pub allow_landscape: bool,
+
+    /// Keep-alive interval for SSE streams (seconds).
+    #[serde(default = "default_sse_keepalive_secs")]
+    pub sse_keepalive_secs: u64,
+
+    /// Secret for short-lived SSE/WS tickets; falls back to `jwt_secret` when unset.
+    pub ticket_secret: Option<String>,
 }
 
 fn default_r2_bucket() -> String {
@@ -66,6 +90,26 @@ fn default_threshold() -> f32 {
     0.6
 }
 
+fn default_feed_w_like() -> f64 {
+    1.0
+}
+
+fn default_feed_w_watch() -> f64 {
+    1.5
+}
+
+fn default_feed_w_share() -> f64 {
+    2.0
+}
+
+fn default_follow_boost() -> f64 {
+    0.75
+}
+
+fn default_sse_keepalive_secs() -> u64 {
+    15
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
@@ -73,9 +117,24 @@ pub struct AppState {
     pub google_client: AsyncClient,
     pub r2_client: std::sync::Arc<crate::core::storage::R2Client>,
     pub processing_queue: tokio::sync::mpsc::Sender<uuid::Uuid>,
+
+    /// Broadcast channel for upload job status events (SSE fan-out in wave 1).
+    pub job_events: tokio::sync::broadcast::Sender<crate::core::types::UploadJobEvent>,
+
+    /// In-memory fan-out hub for chat messages (consumed by wave 1).
+    pub chat_hub: std::sync::Arc<crate::features::chat::ChatHub>,
+
+    /// Optional AI moderator instance shared by request handlers (wave 1).
+    /// `None` when model initialization failed and the fallback flag allows it.
+    pub moderator: Option<std::sync::Arc<crate::features::processing::moderation::ContentModerator>>,
 }
 
 impl Config {
+    /// Secret used to sign short-lived SSE/WS tickets (falls back to the JWT secret).
+    pub fn ticket_secret(&self) -> &str {
+        self.ticket_secret.as_deref().unwrap_or(&self.jwt_secret)
+    }
+
     /// Loads application configuration from environment variables and `.env` files.
     pub fn from_env() -> Result<Self, AppError> {
         // Load environment variables from .env file if present
@@ -92,6 +151,12 @@ impl Config {
             .set_default("moderation_nsfw_threshold", 0.6)?
             .set_default("moderation_violence_threshold", 0.6)?
             .set_default("moderation_allow_fallback", false)?
+            .set_default("feed_w_like", 1.0)?
+            .set_default("feed_w_watch", 1.5)?
+            .set_default("feed_w_share", 2.0)?
+            .set_default("follow_boost", 0.75)?
+            .set_default("allow_landscape", false)?
+            .set_default("sse_keepalive_secs", 15)?
             .add_source(config::Environment::default().try_parsing(true));
 
         // Parse environment values into the Config struct

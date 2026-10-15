@@ -1,6 +1,10 @@
 pub mod auth;
+pub mod chat;
+pub mod comments;
 pub mod content;
+pub mod interactions;
 pub mod processing;
+pub mod social;
 pub mod telemetry;
 pub mod upload;
 pub mod users;

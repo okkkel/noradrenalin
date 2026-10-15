@@ -45,19 +45,33 @@ async fn main() -> anyhow::Result<()> {
     // 4. Create background processing queue channel
     let (tx, rx) = mpsc::channel(100);
 
+    // 5. Frozen wave-0 additions: upload job event bus, chat hub, optional moderator.
+    //    Moderator init failure only warns; processing keeps its own fail-closed check.
+    let (job_events, _) = tokio::sync::broadcast::channel(128);
+    let moderator = match features::processing::moderation::ContentModerator::new(&config) {
+        Ok(moderator) => Some(Arc::new(moderator)),
+        Err(err) => {
+            tracing::warn!("Content moderator unavailable at startup: {err}");
+            None
+        }
+    };
+
     let state = core::config::AppState {
         db: db_pool,
         config,
         google_client,
         r2_client,
         processing_queue: tx.clone(),
+        job_events,
+        chat_hub: Arc::new(features::chat::ChatHub::new()),
+        moderator,
     };
 
     features::auth::service::bootstrap_admin_if_needed(&state)
         .await
         .context("Failed to bootstrap admin user")?;
 
-    // 5. Start background video processing worker and recovery task
+    // 6. Start background video processing worker and recovery task
     features::processing::worker::start_processing_worker(state.clone(), rx, tx.clone());
 
     let public_media_dir = state.config.storage_dir.join("videos");
