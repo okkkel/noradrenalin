@@ -56,7 +56,7 @@ export const navigationItems = [
   { key: 'live', label: 'Live', icon: 'sensors', live: true },
   { key: 'discover', label: 'Discover', icon: 'explore' },
   { key: 'friends', label: 'Friends', icon: 'person_pin_circle' },
-  { key: 'messages', label: 'Messages', icon: 'chat_bubble', badge: '3' },
+  { key: 'messages', label: 'Messages', icon: 'chat_bubble' },
   { key: 'notifications', label: 'Notifications', icon: 'notifications' },
 ] as const;
 

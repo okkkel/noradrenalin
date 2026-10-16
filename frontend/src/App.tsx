@@ -27,7 +27,21 @@ const titles: Record<string, string> = {
   '/notifications': 'Notifications',
   '/settings': 'Settings',
   '/upload': 'Upload',
+  '/profile': 'Profile',
 };
+
+/**
+ * Resolves the top-bar title for a pathname, including dynamic routes
+ * (`/video/:id`, `/profile/:userId`, `/messages/:conversationId`).
+ */
+function resolveTitle(pathname: string): string {
+  const exact = titles[pathname];
+  if (exact) return exact;
+  if (pathname.startsWith('/video/')) return 'Video';
+  if (pathname.startsWith('/profile/')) return 'Profile';
+  if (pathname.startsWith('/messages/')) return 'Messages';
+  return 'For You';
+}
 
 function LoginScreen() {
   const [showAdminLogin, setShowAdminLogin] = useState(false);
@@ -61,7 +75,7 @@ function LoginScreen() {
 }
 
 function AppShell() {
-  const { isAuthenticated, logout, currentUser } = useAuth();
+  const { isAuthenticated, currentUser } = useAuth();
   const location = useLocation();
 
   if (!isAuthenticated) return <LoginScreen />;
@@ -75,8 +89,8 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-surface">
-      <Sidebar onLogout={logout} user={currentUser} />
-      <TopBar title={titles[location.pathname] ?? 'For You'} user={currentUser} />
+      <Sidebar />
+      <TopBar title={resolveTitle(location.pathname)} user={currentUser} />
       <main className="ml-sidebar pt-topbar min-h-page">
         <Routes>
           <Route element={<FeedPage />} path="/for-you" />
@@ -87,6 +101,7 @@ function AppShell() {
           <Route element={<ProfilePage />} path="/profile/:userId" />
           <Route element={<FriendsPage />} path="/friends" />
           <Route element={<MessagesPage />} path="/messages" />
+          <Route element={<MessagesPage />} path="/messages/:conversationId" />
           <Route element={<VideoDetailPage />} path="/video/:id" />
           <Route element={<MockPage title={titles['/live']} />} path="/live" />
           <Route element={<MockPage title={titles['/notifications']} />} path="/notifications" />

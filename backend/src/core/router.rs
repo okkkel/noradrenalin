@@ -98,6 +98,7 @@ mod tests {
             r2_bucket_name: "test-bucket".to_string(),
             r2_endpoint_url: None,
             r2_public_url_prefix: "https://cdn.test".to_string(),
+            local_media_base_url: "http://localhost:8000/media".to_string(),
             moderation_nsfw_model_path: None,
             moderation_violence_model_path: None,
             moderation_nsfw_threshold: 0.6,

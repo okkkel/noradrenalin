@@ -1,12 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { useNavigation } from '../navigation/NavigationContext';
-import type { UserProfile } from '../auth/types/auth.types';
-import { Avatar } from '../ui';
-
-interface SidebarProps {
-  user: UserProfile;
-  onLogout: () => void;
-}
+import { NavBadge } from '../../features/chat/components/NavBadge';
+import { UserMenu } from './UserMenu';
 
 const navigation = [
   { to: '/for-you', label: 'For You', icon: 'play_circle', feedTab: 'foryou' as const },
@@ -14,11 +9,11 @@ const navigation = [
   { to: '/live', label: 'Live', icon: 'sensors', live: true },
   { to: '/discover', label: 'Discover', icon: 'explore' },
   { to: '/friends', label: 'Friends', icon: 'person_pin_circle' },
-  { to: '/messages', label: 'Messages', icon: 'chat_bubble', badge: '3' },
+  { to: '/messages', label: 'Messages', icon: 'chat_bubble' },
   { to: '/notifications', label: 'Notifications', icon: 'notifications' },
 ];
 
-export function Sidebar({ user, onLogout }: SidebarProps) {
+export function Sidebar() {
   const { activeFeedTab, navigateToFeed, navigateToSidebar } = useNavigation();
   const location = useLocation();
 
@@ -74,11 +69,7 @@ export function Sidebar({ user, onLogout }: SidebarProps) {
                 {item.live && (
                   <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
                 )}
-                {item.badge && (
-                  <span className="px-1.5 py-0.5 text-caption-xs font-semibold text-text-inverse bg-primary rounded-full">
-                    {item.badge}
-                  </span>
-                )}
+                {item.to === '/messages' && <NavBadge />}
                 {isActive && (
                   <span className="w-1.5 h-1.5 rounded-full bg-primary ml-auto" aria-hidden="true" />
                 )}
@@ -96,40 +87,7 @@ export function Sidebar({ user, onLogout }: SidebarProps) {
           Upload
         </NavLink>
       </div>
-      <div className="p-3 border-t border-border-subtle">
-        <NavLink
-          className="flex items-center gap-3 p-2 rounded-lg hover:bg-surface-hover transition-colors"
-          to="/profile"
-          onClick={() => navigateToSidebar('/profile')}
-        >
-          <Avatar
-            src={user.avatarUrl}
-            name={user.displayName}
-            size="md"
-          />
-          <div className="flex-1 min-w-0 flex flex-col">
-            <strong className="text-body-sm text-text-primary truncate">{user.displayName}</strong>
-            {user.username && <small className="text-caption-sm text-text-secondary">@{user.username}</small>}
-          </div>
-        </NavLink>
-        <NavLink
-          aria-label="Settings"
-          className="mt-2 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-body-sm text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
-          to="/settings"
-          onClick={() => navigateToSidebar('/settings')}
-        >
-          <span className="material-symbols-outlined">settings</span>
-          Settings
-        </NavLink>
-        <button
-          onClick={onLogout}
-          className="mt-2 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-body-sm text-text-secondary hover:text-error hover:bg-error/10 transition-colors"
-          type="button"
-        >
-          <span className="material-symbols-outlined">logout</span>
-          Sign out
-        </button>
-      </div>
+      <UserMenu className="p-3 border-t border-border-subtle" />
     </aside>
   );
 }

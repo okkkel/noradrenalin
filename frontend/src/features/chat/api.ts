@@ -30,6 +30,22 @@ export async function createConversation(userId: string): Promise<string> {
   return response.data.id;
 }
 
+/** `GET /api/chat/conversations/{id}` — single conversation (membership checked). */
+export async function getConversation(id: string): Promise<ConversationDto> {
+  const response = await apiClient.get<ConversationDto>(
+    `/api/chat/conversations/${encodeURIComponent(id)}`,
+  );
+  if (!response.ok) fail(response.error.message || 'Could not load the conversation');
+  return response.data;
+}
+
+/** `GET /api/chat/unread` — total unread count across all conversations. */
+export async function getUnreadCount(): Promise<{ total: number }> {
+  const response = await apiClient.get<{ total: number }>('/api/chat/unread');
+  if (!response.ok) fail(response.error.message || 'Could not load the unread count');
+  return response.data;
+}
+
 /** `GET /api/chat/conversations/{id}/messages?cursor=` — one page of history. */
 export async function fetchMessages(
   conversationId: string,
@@ -56,6 +72,17 @@ export async function postMessage(
   );
   if (!response.ok) fail(response.error.message || 'Could not send the message');
   return response.data;
+}
+
+/**
+ * `POST /api/chat/conversations/{id}/messages` — frozen wave-2 payload wrapper
+ * around {@link postMessage} (no duplicated request logic).
+ */
+export async function sendMessage(
+  conversationId: string,
+  payload: { kind: 'text' | 'video'; body?: string; videoId?: string },
+): Promise<MessageDto> {
+  return postMessage(conversationId, payload.kind, payload.body, payload.videoId);
 }
 
 /** `POST /api/chat/messages/{id}/delivered` — REST fallback receipt. */

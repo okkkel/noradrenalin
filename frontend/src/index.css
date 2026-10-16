@@ -58,6 +58,25 @@ a {
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
 
+/*
+ * Shared icon helpers (rendered via `core/ui/Icon.tsx`, wave-2 freeze).
+ * `.icon` is the 20px base size; `--filled`/`--outlined` switch the
+ * active/inactive fill state.
+ */
+.icon {
+  font-size: 20px;
+  line-height: 1;
+  user-select: none;
+}
+
+.icon--filled {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.icon--outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
 /* Thin scrollbar for scrollable panels (webkit) */
 .custom-scroll::-webkit-scrollbar {
   width: theme('spacing[1.5]');
