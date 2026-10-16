@@ -81,7 +81,8 @@ pub async fn google_login(
     request_body = AdminLoginRequest,
     responses(
         (status = 200, description = "Admin authentication succeeded", body = TokenResponse),
-        (status = 401, description = "Invalid email or password")
+        (status = 401, description = "Invalid email or password"),
+        (status = 404, description = "Admin password login is disabled (ADMIN_LOGIN_ENABLED not set)")
     ),
     tag = "auth"
 )]
@@ -89,6 +90,14 @@ pub async fn admin_login(
     State(state): State<AppState>,
     Json(payload): Json<AdminLoginRequest>,
 ) -> Result<(HeaderMap, Json<TokenResponse>), AppError> {
+    // Spec deviation guard (F12-1): password login is opt-in via env flag and
+    // hidden as 404 when disabled so the endpoint is not advertised.
+    if !state.config.admin_login_enabled {
+        return Err(AppError::NotFound(
+            "Admin password login is disabled".to_string(),
+        ));
+    }
+
     let user = service::authenticate_admin_user(&state, &payload.email, &payload.password).await?;
 
     let access_token = security::create_access_token(&user.id, &user.email, &state.config)?;

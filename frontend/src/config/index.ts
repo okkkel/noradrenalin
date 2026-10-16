@@ -16,6 +16,8 @@ export const config = {
   /** Feature flags */
   features: {
     enableMockFeed: import.meta.env.VITE_USE_MOCK_FEED === 'true',
+    /** Shows the admin password login toggle (backend additionally requires ADMIN_LOGIN_ENABLED=true). */
+    enableAdminLogin: import.meta.env.VITE_ENABLE_ADMIN_LOGIN === 'true',
   },
 } as const;
 

@@ -15,6 +15,7 @@ import { FriendsPage } from './pages/FriendsPage';
 import { MessagesPage } from './pages/MessagesPage';
 import { VideoDetailPage } from './pages/VideoDetailPage';
 import { NavigationProvider } from './core/navigation/NavigationContext';
+import { config } from './config';
 
 const titles: Record<string, string> = {
   '/for-you': 'For You',
@@ -30,24 +31,30 @@ const titles: Record<string, string> = {
 
 function LoginScreen() {
   const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const adminLoginEnabled = config.features.enableAdminLogin;
+  const useAdminForm = adminLoginEnabled && showAdminLogin;
   return (
     <main className="flex min-h-screen items-center justify-center bg-surface p-6">
       <section className="flex w-full max-w-modal-sm flex-col items-center gap-3 rounded-2xl border border-border-subtle bg-surface-low p-8 text-center shadow-glass">
         <span className="font-serif text-display-md font-medium text-primary">swipe</span>
         <h1 className="text-heading-md text-text-primary">Sign in to continue</h1>
         <p className="text-body-sm text-text-secondary">
-          Sign in with Google or use the configured development admin account.
+          {adminLoginEnabled
+            ? 'Sign in with Google or use the configured development admin account.'
+            : 'Sign in with Google to continue.'}
         </p>
         <div className="mt-2 flex w-full justify-center">
-          {showAdminLogin ? <AdminLoginForm /> : <GoogleLoginButton />}
+          {useAdminForm ? <AdminLoginForm /> : <GoogleLoginButton />}
         </div>
-        <button
-          className="text-caption-md text-text-secondary transition-colors hover:text-primary"
-          onClick={() => setShowAdminLogin((value) => !value)}
-          type="button"
-        >
-          {showAdminLogin ? 'Use Google login' : 'Use development admin login'}
-        </button>
+        {adminLoginEnabled && (
+          <button
+            className="text-caption-md text-text-secondary transition-colors hover:text-primary"
+            onClick={() => setShowAdminLogin((value) => !value)}
+            type="button"
+          >
+            {showAdminLogin ? 'Use Google login' : 'Use development admin login'}
+          </button>
+        )}
       </section>
     </main>
   );

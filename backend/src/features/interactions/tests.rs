@@ -58,6 +58,7 @@ pub(crate) fn test_config() -> Config {
         cookie_secure: false,
         admin_email: None,
         admin_password: None,
+        admin_login_enabled: false,
         r2_account_id: None,
         r2_access_key_id: None,
         r2_secret_access_key: None,

@@ -83,6 +83,16 @@ The admin password is hashed with Argon2id and is never stored as plaintext. The
 `admin_users` is empty; changing `.env` later does not overwrite an existing admin. Use a unique password
 of at least 16 characters, and never use the example values outside local development.
 
+The password-based admin login (`POST /api/auth/admin/login`) is a deliberate spec deviation and is
+disabled by default. To opt in for local development, set:
+
+```dotenv
+ADMIN_LOGIN_ENABLED=true
+```
+
+When disabled, the endpoint responds with `404` and the frontend hides the admin login toggle
+(`VITE_ENABLE_ADMIN_LOGIN`, see step 3).
+
 ### 3. Configure the frontend
 
 From the project root:
@@ -95,6 +105,13 @@ Edit `frontend/.env` and set the same Google Web Client ID as in the backend:
 
 ```dotenv
 VITE_GOOGLE_CLIENT_ID=your-google-web-client-id.apps.googleusercontent.com
+```
+
+To show the admin password login toggle during local development, also set (the backend additionally
+requires `ADMIN_LOGIN_ENABLED=true`):
+
+```dotenv
+VITE_ENABLE_ADMIN_LOGIN=true
 ```
 
 The frontend uses Vite's development proxy. Requests to `/api` and `/health` are forwarded to `http://localhost:8000`.

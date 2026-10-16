@@ -91,6 +91,7 @@ mod tests {
             cookie_secure: false,
             admin_email: None,
             admin_password: None,
+            admin_login_enabled: false,
             r2_account_id: None,
             r2_access_key_id: None,
             r2_secret_access_key: None,
@@ -113,8 +114,7 @@ mod tests {
         }
     }
 
-    async fn test_app() -> Router {
-        let config = test_config();
+    async fn test_app_with(config: Config) -> Router {
         let state = AppState {
             db: sqlx::SqlitePool::connect_lazy("sqlite::memory:").expect("lazy in-memory pool"),
             config: config.clone(),
@@ -128,6 +128,21 @@ mod tests {
         build_app_router()
             .layer(axum::Extension(Arc::new(state.clone())))
             .with_state(state)
+    }
+
+    async fn test_app() -> Router {
+        test_app_with(test_config()).await
+    }
+
+    fn admin_login_request() -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri("/api/auth/admin/login")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{"email":"admin@example.com","password":"password"}"#,
+            ))
+            .unwrap()
     }
 
     async fn get_status(app: &Router, uri: &str) -> StatusCode {
@@ -190,5 +205,37 @@ mod tests {
             get_status(&app, "/api/feed/unknown-subpath").await,
             StatusCode::NOT_FOUND
         );
+    }
+
+    /// Password-based admin login (spec deviation F12-1) is opt-in: with the
+    /// default config the endpoint is hidden as 404, even for well-formed
+    /// requests.
+    #[tokio::test]
+    async fn test_admin_login_hidden_when_disabled() {
+        let app = test_app().await;
+        let status = app
+            .clone()
+            .oneshot(admin_login_request())
+            .await
+            .expect("router responds")
+            .status();
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    /// With `admin_login_enabled`, the guard no longer blocks and the request
+    /// reaches the auth service (which fails on the empty test DB — the
+    /// invariant under test is "not hidden", i.e. not 404).
+    #[tokio::test]
+    async fn test_admin_login_reachable_when_enabled() {
+        let mut config = test_config();
+        config.admin_login_enabled = true;
+        let app = test_app_with(config).await;
+        let status = app
+            .clone()
+            .oneshot(admin_login_request())
+            .await
+            .expect("router responds")
+            .status();
+        assert_ne!(status, StatusCode::NOT_FOUND);
     }
 }

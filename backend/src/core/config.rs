@@ -32,6 +32,11 @@ pub struct Config {
     pub admin_email: Option<String>,
     pub admin_password: Option<String>,
 
+    /// Enables the password-based admin login endpoint. Disabled by default;
+    /// set `ADMIN_LOGIN_ENABLED=true` to expose `/api/auth/admin/login`.
+    #[serde(default)]
+    pub admin_login_enabled: bool,
+
     // Cloudflare R2 / AWS S3 Storage
     pub r2_account_id: Option<String>,
     pub r2_access_key_id: Option<String>,
@@ -146,6 +151,7 @@ impl Config {
             .set_default("port", 8000)?
             .set_default("max_file_size_mb", 100)?
             .set_default("cookie_secure", false)?
+            .set_default("admin_login_enabled", false)?
             .set_default("r2_bucket_name", "swipe-videos")?
             .set_default("r2_public_url_prefix", "http://localhost:8000/media")?
             .set_default("moderation_nsfw_threshold", 0.6)?
