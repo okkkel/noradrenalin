@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useNavigation, type FeedTab } from '../navigation/NavigationContext';
 import { Avatar } from '../ui';
 import type { UserProfile } from '../auth/types/auth.types';
 
@@ -10,6 +10,15 @@ interface TopBarProps {
   user: UserProfile;
 }
 
+/** The feed routes that show the Following / For You tab strip. */
+const FEED_ROUTES = ['/for-you', '/following'] as const;
+
+/** Tab order in the bar (Following first, mirroring the reference design). */
+const FEED_TABS: ReadonlyArray<{ tab: FeedTab; label: string }> = [
+  { tab: 'following', label: 'Following' },
+  { tab: 'foryou', label: 'For You' },
+];
+
 /** Class names for a feed tab button. */
 function tabClass(active: boolean): string {
   return `relative flex h-full items-center px-1 text-body-sm transition-colors ${
@@ -17,42 +26,55 @@ function tabClass(active: boolean): string {
   }`;
 }
 
+/**
+ * Global top bar.
+ *
+ * The tab strip renders **only** on `/for-you` and `/following`; every other
+ * route shows the page title without tabs. The active tab is derived from the
+ * router location — never from mirrored state — so it can not desynchronise
+ * with the sidebar or the browser back button.
+ */
 export function TopBar({ title, user }: TopBarProps) {
-  const { activeFeedTab, navigateToFeed } = useNavigation();
+  const { navigateToFeed } = useNavigation();
   const location = useLocation();
 
-  const isFollowingActive = location.pathname === '/following' || activeFeedTab === 'following';
-  const isForYouActive = location.pathname === '/for-you' || activeFeedTab === 'foryou';
+  const isFeedRoute = (FEED_ROUTES as readonly string[]).includes(location.pathname);
+  const activeTab: FeedTab = location.pathname === '/following' ? 'following' : 'foryou';
 
   return (
     <header className="fixed top-0 left-sidebar right-0 z-40 flex h-topbar items-center gap-4 border-b border-border-subtle bg-surface/80 px-4 backdrop-blur-lg">
       <span className="text-body-md font-semibold text-text-primary">{title}</span>
-      <nav aria-label="Feed selection" className="flex h-full flex-1 items-center justify-center gap-6" role="tablist">
-        <button
-          aria-selected={isFollowingActive}
-          className={tabClass(isFollowingActive)}
-          onClick={() => navigateToFeed('following')}
-          role="tab"
-          type="button"
+      {isFeedRoute ? (
+        <nav
+          aria-label="Feed selection"
+          className="flex h-full flex-1 items-center justify-center gap-6"
+          role="tablist"
         >
-          Following
-          {isFollowingActive && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-primary" aria-hidden="true" />
-          )}
-        </button>
-        <button
-          aria-selected={isForYouActive}
-          className={tabClass(isForYouActive)}
-          onClick={() => navigateToFeed('foryou')}
-          role="tab"
-          type="button"
-        >
-          For You
-          {isForYouActive && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-primary" aria-hidden="true" />
-          )}
-        </button>
-      </nav>
+          {FEED_TABS.map(({ tab, label }) => {
+            const active = activeTab === tab;
+            return (
+              <button
+                key={tab}
+                aria-selected={active}
+                className={tabClass(active)}
+                onClick={() => navigateToFeed(tab)}
+                role="tab"
+                type="button"
+              >
+                {label}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-0 right-0 h-0.5 animate-fade-in rounded-full bg-primary"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      ) : (
+        <div className="flex-1" />
+      )}
       <Link aria-label="Profile" to="/profile">
         <Avatar src={user.avatarUrl} name={user.displayName} size="sm" />
       </Link>

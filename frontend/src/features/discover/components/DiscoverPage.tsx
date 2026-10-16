@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { contentApi, type TrendItem } from '../api/content';
 import type { Video } from '../../../core/types';
 import { VideoPlayer } from '../../../core/hls/VideoPlayer';
+import { Icon } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { useDebounce } from '../../../core/utils/hooks/useDebounce';
 import { formatDuration, formatCount } from '../../../core/utils/format';
 
 const MIN_SEARCH_LENGTH = 2;
 const PAGE_SIZE = 20;
+const SKELETON_CARDS = 8;
 
 /** Appends a page without duplicating videos that are already loaded. */
 function mergeUnique(previous: Video[], next: Video[]): Video[] {
@@ -18,13 +20,18 @@ function mergeUnique(previous: Video[], next: Video[]): Video[] {
 
 /**
  * Discover page: debounced server-side search, trending tag chips and the
- * score-ranked grid with cursor pagination. Card clicks open the video deep
- * link `/video/:id`.
+ * score-ranked grid with cursor pagination.
+ *
+ * The search term is URL-driven (`/discover?q=…`) — the sidebar search and
+ * deep links land here with the query pre-filled, and submitting the form
+ * updates the URL (browser back returns to the previous search).
  */
 export function DiscoverPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlQuery = searchParams.get('q') ?? '';
 
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(urlQuery);
   const debouncedQuery = useDebounce(query, 300);
   const searchTerm = debouncedQuery.trim();
   const isSearching = searchTerm.length >= MIN_SEARCH_LENGTH;
@@ -37,6 +44,15 @@ export function DiscoverPage() {
   const [error, setError] = useState<string | null>(null);
   const [trends, setTrends] = useState<TrendItem[]>([]);
   const requestIdRef = useRef(0);
+
+  // External URL changes (sidebar search, deep links) update the input.
+  // Deferred to a microtask so the synchronous setState does not run directly
+  // inside the effect body.
+  useEffect(() => {
+    void Promise.resolve().then(() =>
+      setQuery((previous) => (previous === urlQuery ? previous : urlQuery))
+    );
+  }, [urlQuery]);
 
   const loadFirstPage = useCallback(async (term: string | null): Promise<void> => {
     const requestId = requestIdRef.current + 1;
@@ -112,6 +128,13 @@ export function DiscoverPage() {
     }
   }, [nextCursor, isLoadingMore, isSearching, searchTerm]);
 
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const next = query.trim();
+    if (next === urlQuery.trim()) return;
+    setSearchParams(next ? { q: next } : {});
+  };
+
   const handleCardClick = (video: Video) => {
     navigate(`/video/${video.id}`);
   };
@@ -124,19 +147,20 @@ export function DiscoverPage() {
       </div>
 
       {/* Search */}
-      <label className="relative block mb-6">
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-text-secondary">
-          search
-        </span>
+      <form className="relative mb-6 block" onSubmit={handleSubmit} role="search">
+        <Icon
+          name="search"
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
+        />
         <input
           aria-label="Search videos"
           placeholder="Search videos, tags, creators"
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="w-full h-11 pl-11 pr-3 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-xl focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-text-secondary"
+          className="w-full h-10 pl-10 pr-3 text-body-sm text-text-primary bg-surface-raised border border-hairline rounded-lg focus:border-primary focus:outline-none placeholder:text-text-secondary"
         />
-      </label>
+      </form>
 
       {/* Trending tag chips (server-side trends) */}
       {!isSearching && trends.length > 0 && (
@@ -147,10 +171,10 @@ export function DiscoverPage() {
               role="listitem"
               type="button"
               onClick={() => setQuery(trend.tag)}
-              className="flex items-center gap-2 whitespace-nowrap px-4 py-2 text-body-sm font-medium rounded-full border border-border-default bg-surface-high text-text-secondary hover:border-border-strong hover:text-text-primary transition-all duration-fast"
+              className="flex h-8 items-center gap-2 whitespace-nowrap rounded-lg border border-hairline bg-surface-raised px-3 text-body-sm font-medium text-text-secondary transition-colors duration-fast hover:border-hairline-strong hover:text-text-primary"
             >
               #{trend.tag}
-              <span className="text-caption-xs text-text-secondary">{formatCount(trend.viewCount)} views</span>
+              <span className="text-caption-xs text-text-muted">{formatCount(trend.viewCount)} views</span>
             </button>
           ))}
         </div>
@@ -167,60 +191,71 @@ export function DiscoverPage() {
           {error}
         </p>
       )}
-      {isLoading && (
-        <div className="flex min-h-75 items-center justify-center text-text-secondary">
-          <p>Loading videos...</p>
+
+      {isLoading ? (
+        <div aria-hidden="true" className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+          {Array.from({ length: SKELETON_CARDS }).map((_, index) => (
+            <div
+              className="animate-pulse overflow-hidden rounded-lg border border-hairline bg-surface-raised"
+              key={index}
+            >
+              <div className="aspect-card bg-surface-low" />
+              <div className="space-y-2 p-3">
+                <div className="h-3 w-3/4 rounded-full bg-surface-low" />
+                <div className="h-3 w-1/2 rounded-full bg-surface-low" />
+              </div>
+            </div>
+          ))}
         </div>
-      )}
-      {!isLoading && !error && videos.length === 0 && (
+      ) : !error && videos.length === 0 ? (
         <div className="flex min-h-75 items-center justify-center text-text-secondary">
           <p>{isSearching ? `No videos found for “${searchTerm}”.` : 'No ready videos yet.'}</p>
         </div>
+      ) : (
+        <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+          {videos.map((video) => (
+            <button
+              className="group relative overflow-hidden rounded-lg border border-hairline bg-surface-raised transition-all duration-fast hover:border-hairline-strong hover:bg-surface-elevated"
+              key={video.id}
+              onClick={() => handleCardClick(video)}
+              aria-label={`Watch ${video.title}`}
+              type="button"
+            >
+              <article className="relative">
+                <div className="relative aspect-card bg-surface-low overflow-hidden">
+                  <VideoPlayer className="w-full h-full" paused video={video} />
+                  <span className="absolute top-2 left-2 z-10 px-2 py-0.5 text-caption-xs font-medium text-text-primary bg-black/50 backdrop-blur-sm rounded-lg">
+                    {video.tags[0] ? `#${video.tags[0]}` : 'Trending'}
+                  </span>
+                  {video.status === 'live' && (
+                    <span className="absolute top-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 text-caption-xs font-medium text-primary bg-primary/20 border border-primary/30 rounded-lg">
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
+                      Live
+                    </span>
+                  )}
+                  <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-caption-xs font-medium text-text-primary bg-black/60 rounded">
+                    {formatDuration(video.durationSeconds)}
+                  </span>
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                    <Icon name="play_circle" size={36} className="text-text-primary" />
+                  </div>
+                </div>
+                <div className="p-3 gap-1">
+                  <strong className="block truncate text-body-sm text-text-primary font-medium">{video.title}</strong>
+                  <span className="block truncate text-caption-sm text-text-secondary">@{video.author.username ?? video.author.displayName.toLowerCase().replace(/\s+/g, '.')}</span>
+                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-hairline">
+                    <span className="flex items-center gap-1 text-caption-xs text-text-secondary">
+                      <Icon name="play_arrow" size={16} />
+                      {video.viewsCount?.toLocaleString() ?? 0}
+                    </span>
+                    <span className="text-caption-xs font-medium text-primary">#{video.tags[0] ?? 'trending'}</span>
+                  </div>
+                </div>
+              </article>
+            </button>
+          ))}
+        </div>
       )}
-
-      <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-        {videos.map((video) => (
-          <button
-            className="group relative overflow-hidden rounded-xl border border-border-subtle bg-surface transition-all duration-fast hover:border-border-strong hover:-translate-y-0.5"
-            key={video.id}
-            onClick={() => handleCardClick(video)}
-            aria-label={`Watch ${video.title}`}
-            type="button"
-          >
-            <article className="relative">
-              <div className="relative aspect-card bg-surface-low overflow-hidden">
-                <VideoPlayer className="w-full h-full" paused video={video} />
-                <span className="absolute top-2 left-2 z-10 px-2 py-0.5 text-caption-xs font-medium text-text-primary bg-black/50 backdrop-blur-sm rounded-full">
-                  {video.tags[0] ? `#${video.tags[0]}` : 'Trending'}
-                </span>
-                {video.status === 'live' && (
-                  <span className="absolute top-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 text-caption-xs font-medium text-primary bg-primary/20 border border-primary/30 rounded-full">
-                    <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
-                    Live
-                  </span>
-                )}
-                <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-caption-xs font-medium text-text-primary bg-black/60 rounded">
-                  {formatDuration(video.durationSeconds)}
-                </span>
-                <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                  <span className="material-symbols-outlined text-4xl text-text-primary drop-shadow-lg">play_circle</span>
-                </div>
-              </div>
-              <div className="p-3 gap-1">
-                <strong className="block truncate text-body-sm text-text-primary font-medium">{video.title}</strong>
-                <span className="block truncate text-caption-sm text-text-secondary">@{video.author.username ?? video.author.displayName.toLowerCase().replace(/\s+/g, '.')}</span>
-                <div className="flex items-center justify-between mt-2 pt-2 border-t border-border-subtle">
-                  <span className="flex items-center gap-1 text-caption-xs text-text-secondary">
-                    <span className="material-symbols-outlined text-base">play_arrow</span>
-                    {video.viewsCount?.toLocaleString() ?? 0}
-                  </span>
-                  <span className="text-caption-xs font-medium text-primary">#{video.tags[0] ?? 'trending'}</span>
-                </div>
-              </div>
-            </article>
-          </button>
-        ))}
-      </div>
 
       {nextCursor && !isLoading && (
         <div className="flex justify-center mt-8">
@@ -228,7 +263,7 @@ export function DiscoverPage() {
             type="button"
             onClick={() => void loadMore()}
             disabled={isLoadingMore}
-            className="px-6 py-2.5 text-body-sm font-semibold rounded-xl border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60"
+            className="px-6 py-2.5 text-body-sm font-semibold rounded-lg border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60"
           >
             {isLoadingMore ? 'Loading…' : 'Load more'}
           </button>

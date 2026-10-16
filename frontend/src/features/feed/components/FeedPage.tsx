@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { FeedProvider } from '../state/FeedContext';
 import { useFeed } from '../hooks/useFeed';
 import type { FeedMode } from '../api/feed';
 import { videoApi } from '../api/videos';
-import { ShareMenu, tryNativeShare } from './ShareMenu';
-import { VideoPlayer } from '../../../core/hls/VideoPlayer';
+import { ShareMenu } from './ShareMenu';
+import { MuteToggle, SeekBar } from './PlaybackControls';
+import { absoluteShareUrl, countShare, shareExternally } from '../share';
+import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
+import { Icon } from '../../../core/ui';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
 import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
-import { useNavigation } from '../../../core/navigation/NavigationContext';
 import { InteractionRail, type InteractionStats } from '../../interactions/components/InteractionRail';
 import { CommentsDrawer } from '../../comments/components/CommentsDrawer';
 import { FollowButton } from '../../friends/components/FollowButton';
@@ -32,7 +34,20 @@ export function FeedPage() {
   );
 }
 
-/** Vertical feed screen: tabs, player, interaction rail and comments drawer. */
+/** Skeleton shown while the first feed page loads (no full-screen spinner). */
+function FeedSkeleton() {
+  return (
+    <div className="flex min-h-page items-center justify-center p-6">
+      <div className="w-full max-w-video animate-pulse space-y-3">
+        <div className="aspect-video rounded-lg border border-hairline bg-surface-raised" />
+        <div className="h-3 w-2/3 rounded-full bg-surface-raised" />
+        <div className="h-3 w-1/3 rounded-full bg-surface-raised" />
+      </div>
+    </div>
+  );
+}
+
+/** Vertical feed screen: player, interaction rail and comments drawer. */
 function FeedScreen({ mode }: { mode: FeedMode }) {
   const {
     videos,
@@ -48,7 +63,7 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
   const {
     paused,
     currentTime,
-    progressPercent,
+    duration,
     setPaused,
     setCurrentTime,
     setDuration,
@@ -58,11 +73,12 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
   } = useVideoPlayer();
 
   const { trackView } = useTelemetry();
-  const { navigateToFeed } = useNavigation();
 
   const [stats, setStats] = useState<InteractionStats | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [muted, setMuted] = useState(true);
+  const [shareDialogUrl, setShareDialogUrl] = useState<string | null>(null);
+  const playerRef = useRef<VideoPlayerHandle>(null);
   const currentVideoIdRef = useRef<string | null>(null);
 
   const video = videos[currentIndex];
@@ -81,14 +97,14 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
       setVideoLoading(true);
       setVideoError(false);
       setCommentsOpen(false);
+      setShareDialogUrl(null);
       setStats(null);
-      setShareUrl(null);
       trackView(videoId);
     });
   }, [videoId, resetVideoPlayer, setVideoLoading, setVideoError, trackView]);
 
-  // Interaction stats come from agent B's endpoint; until it is merged the
-  // call fails and the rail falls back to the counters of the feed response.
+  // Interaction stats come from the interactions endpoint; until it answers
+  // the rail falls back to the counters of the feed response.
   useEffect(() => {
     if (!videoId) {
       return;
@@ -109,9 +125,61 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
     };
   }, [videoId]);
 
-  // Keyboard navigation: up/down moves through the feed, space toggles playback.
+  /** Refreshes the share counter after a completed share action. */
+  const handleShared = useCallback((sharedVideoId: string, shareCount: number | null) => {
+    if (currentVideoIdRef.current !== sharedVideoId) return;
+    if (shareCount !== null) {
+      setStats((prev) => (prev ? { ...prev, shareCount } : prev));
+      return;
+    }
+    void videoApi
+      .getStats(sharedVideoId)
+      .then((fresh) => {
+        if (currentVideoIdRef.current === sharedVideoId) {
+          setStats(fresh);
+        }
+      })
+      .catch((reason) => {
+        logger.warn('[Swipe] FeedPage', 'Failed to refresh stats after share', reason);
+      });
+  }, []);
+
+  // Rail share click: native sheet first, fallback dialog only when native
+  // sharing is unavailable. The counter is persisted after a completed action
+  // only (never on click/open/cancel).
+  const handleShareRequest = useCallback(
+    (urlFromRail: string) => {
+      if (!video) return;
+      const sharedVideoId = video.id;
+      const url = absoluteShareUrl(urlFromRail || video.shareUrl);
+      void shareExternally({
+        url,
+        title: video.title,
+        countShare: async () => {
+          const count = await countShare(sharedVideoId);
+          handleShared(sharedVideoId, count);
+        },
+        openFallback: () => {
+          if (currentVideoIdRef.current === sharedVideoId) {
+            setShareDialogUrl(url);
+          }
+        },
+      });
+    },
+    [handleShared, video],
+  );
+
+  // Keyboard navigation: up/down moves through the feed, space toggles
+  // playback. Text inputs (comments, share dialog) keep their own keys.
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
       if (event.key === 'ArrowDown') goToNext();
       if (event.key === 'ArrowUp') goToPrevious();
       if (event.key === ' ') {
@@ -123,46 +191,12 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
     return () => window.removeEventListener('keydown', handleKey);
   }, [goToNext, goToPrevious, setPaused]);
 
-  const handleTabClick = useCallback(
-    (target: FeedMode) => (event: MouseEvent<HTMLAnchorElement>) => {
-      // Let modified clicks (new tab, etc.) behave natively.
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-        return;
-      }
-      event.preventDefault();
-      navigateToFeed(target);
+  const handleSeek = useCallback(
+    (timeSeconds: number) => {
+      playerRef.current?.seek(timeSeconds);
+      setCurrentTime(timeSeconds);
     },
-    [navigateToFeed]
-  );
-
-  const handleShareResolved = useCallback(
-    (resolvedUrl: string) => {
-      if (!video) {
-        return;
-      }
-      const url = resolvedUrl || video.shareUrl;
-      const sharedVideoId = video.id;
-
-      // Refresh the share counter after the backend persisted the share.
-      void videoApi
-        .getStats(sharedVideoId)
-        .then((fresh) => {
-          if (currentVideoIdRef.current === sharedVideoId) {
-            setStats(fresh);
-          }
-        })
-        .catch((reason) => {
-          logger.warn('[Swipe] FeedPage', 'Failed to refresh stats after share', reason);
-        });
-
-      // Native share first; the fallback sheet opens only when it fails.
-      void tryNativeShare(url, video.title).then((handled) => {
-        if (!handled && currentVideoIdRef.current === sharedVideoId) {
-          setShareUrl(url);
-        }
-      });
-    },
-    [video]
+    [setCurrentTime],
   );
 
   const interactionStats = useMemo<InteractionStats>(() => {
@@ -185,7 +219,7 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
         <button
           onClick={() => void refresh()}
           type="button"
-          className="px-4 py-2 border border-primary text-primary rounded-xl hover:bg-primary-muted transition-colors"
+          className="px-4 py-2 border border-primary text-primary rounded-lg hover:bg-primary-muted transition-colors"
         >
           Retry
         </button>
@@ -194,11 +228,11 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
   }
 
   if (!video) {
-    const message = isLoading
-      ? 'Loading feed…'
-      : mode === 'following'
-        ? 'No videos from people you follow yet.'
-        : 'No ready videos yet.';
+    if (isLoading) {
+      return <FeedSkeleton />;
+    }
+    const message =
+      mode === 'following' ? 'No videos from people you follow yet.' : 'No ready videos yet.';
     return (
       <div className="flex min-h-page items-center justify-center gap-4 p-6 text-text-secondary">
         <p>{message}</p>
@@ -206,52 +240,22 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
     );
   }
 
-  const tabClass = (active: boolean) =>
-    `relative py-1 text-body-md transition-colors ${
-      active ? 'font-semibold text-primary' : 'font-medium text-text-secondary hover:text-text-primary'
-    }`;
+  const totalDuration = duration > 0 ? duration : video.durationSeconds;
 
   return (
     <div className="relative flex h-page flex-col bg-surface overflow-hidden">
-      {/* Header with router-driven Tabs */}
-      <header className="flex h-14 shrink-0 items-center justify-center border-b border-border-subtle bg-surface/80 backdrop-blur-lg">
-        <div className="flex items-center gap-6 px-4" role="tablist" aria-label="Feed tabs">
-          <Link
-            to="/following"
-            role="tab"
-            aria-selected={mode === 'following'}
-            onClick={handleTabClick('following')}
-            className={tabClass(mode === 'following')}
-          >
-            Following
-            {mode === 'following' && (
-              <span className="absolute -bottom-1 left-0 right-0 h-0.5 bg-primary rounded-full" />
-            )}
-          </Link>
-          <Link
-            to="/for-you"
-            role="tab"
-            aria-selected={mode === 'foryou'}
-            onClick={handleTabClick('foryou')}
-            className={tabClass(mode === 'foryou')}
-          >
-            For You
-            {mode === 'foryou' && (
-              <span className="absolute -bottom-1 left-0 right-0 h-0.5 bg-primary rounded-full" />
-            )}
-          </Link>
-        </div>
-      </header>
-
       {/* Main Feed Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <main className="flex-1 flex min-w-0 items-center justify-center p-4 overflow-hidden">
           <div className="relative flex h-full w-full max-w-video items-end gap-3">
             {/* Video Player Container */}
-            <div className="relative flex-1 aspect-video flex-shrink-0 overflow-hidden rounded-xl border border-border-subtle bg-video-bg">
+            <div className="group relative flex-1 aspect-video flex-shrink-0 overflow-hidden rounded-lg border border-hairline bg-video-bg">
               <VideoPlayer
                 className="w-full h-full"
+                muted={muted}
                 paused={paused}
+                ref={playerRef}
+                status={video.status}
                 video={video}
                 onTimeUpdate={setCurrentTime}
                 onLoadedMetadata={setDuration}
@@ -276,10 +280,20 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
                 </div>
                 <p className="text-body-sm text-text-primary/95 mb-3">{video.description ?? video.title}</p>
                 <div className="flex items-center gap-2 pointer-events-auto">
-                  <div className="flex-1 h-0.75 rounded-full bg-border-strong">
-                    <div id="scrub-bar" className="h-full rounded-full bg-primary transition-[width] duration-100 ease-linear" style={{ width: `${progressPercent}%` }} />
-                  </div>
-                  <span className="text-caption-sm text-text-secondary tabular-nums w-12 text-right">{formatDuration(Math.floor(currentTime))}</span>
+                  <SeekBar
+                    className="flex-1"
+                    currentTime={currentTime}
+                    duration={totalDuration}
+                    onSeek={handleSeek}
+                  />
+                  <span className="w-20 text-right text-caption-sm text-text-secondary tabular-nums">
+                    {formatDuration(Math.floor(currentTime))} / {formatDuration(Math.floor(totalDuration))}
+                  </span>
+                  <MuteToggle
+                    className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                    muted={muted}
+                    onToggle={() => setMuted((value) => !value)}
+                  />
                 </div>
               </div>
 
@@ -290,21 +304,23 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
                 onClick={() => setPaused((value) => !value)}
                 type="button"
               >
-                <span className="material-symbols-outlined text-3xl">{paused ? 'play_arrow' : 'pause'}</span>
+                <Icon name={paused ? 'play_arrow' : 'pause'} className="text-icon-2xl" />
               </button>
             </div>
 
-            {/* Interaction Rail (agent B component; stub until merged) */}
+            {/* Interaction Rail */}
             <InteractionRail
-              videoId={video.id}
+              author={video.author}
+              shareUrl={video.shareUrl}
               stats={interactionStats}
+              videoId={video.id}
               onOpenComments={() => setCommentsOpen((prev) => !prev)}
-              onShareResolved={handleShareResolved}
+              onShareResolved={handleShareRequest}
             />
           </div>
         </main>
 
-        {/* Comments Drawer (agent B component; stub until merged) */}
+        {/* Comments Drawer */}
         <CommentsDrawer
           videoId={video.id}
           open={commentsOpen}
@@ -319,8 +335,16 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
         {isFetchingMore && ' · loading more…'}
       </div>
 
-      {/* Fallback share sheet (native share is attempted by `handleShareResolved`) */}
-      {shareUrl && <ShareMenu url={shareUrl} onClose={() => setShareUrl(null)} />}
+      {/* Fallback share sheet (native share is attempted first) */}
+      {shareDialogUrl && (
+        <ShareMenu
+          url={shareDialogUrl}
+          title={video.title}
+          videoId={video.id}
+          onClose={() => setShareDialogUrl(null)}
+          onShared={(count) => handleShared(video.id, count)}
+        />
+      )}
     </div>
   );
 }

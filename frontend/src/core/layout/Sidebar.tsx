@@ -1,11 +1,12 @@
-import { NavLink, useLocation } from 'react-router-dom';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { NavBadge } from '../../features/chat/components/NavBadge';
+import { Icon } from '../ui';
 import { UserMenu } from './UserMenu';
 
 const navigation = [
-  { to: '/for-you', label: 'For You', icon: 'play_circle', feedTab: 'foryou' as const },
-  { to: '/following', label: 'Following', icon: 'group', feedTab: 'following' as const },
+  { to: '/for-you', label: 'For You', icon: 'play_circle' },
+  { to: '/following', label: 'Following', icon: 'group' },
   { to: '/live', label: 'Live', icon: 'sensors', live: true },
   { to: '/discover', label: 'Discover', icon: 'explore' },
   { to: '/friends', label: 'Friends', icon: 'person_pin_circle' },
@@ -13,77 +14,84 @@ const navigation = [
   { to: '/notifications', label: 'Notifications', icon: 'notifications' },
 ];
 
-export function Sidebar() {
-  const { activeFeedTab, navigateToFeed, navigateToSidebar } = useNavigation();
-  const location = useLocation();
+function navItemClass(isActive: boolean): string {
+  return `flex items-center justify-between min-h-9.5 px-3 rounded-lg text-body-sm transition-colors ${
+    isActive
+      ? 'bg-surface-elevated text-text-primary font-medium'
+      : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
+  }`;
+}
 
-  // Helper to check if a nav item is active
-  const isActiveRoute = (route: string) => {
-    if (route === '/for-you' || route === '/following') {
-      return (route === '/for-you' && activeFeedTab === 'foryou') ||
-        (route === '/following' && activeFeedTab === 'following');
-    }
-    return location.pathname === route;
+/**
+ * Left navigation column.
+ *
+ * Active states come exclusively from the router location (`NavLink`), so the
+ * sidebar and the top-bar tabs can never disagree. The search field navigates
+ * to `/discover?q=…` on submit.
+ */
+export function Sidebar() {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState('');
+
+  const handleSearchChange = (event: ChangeEvent<HTMLInputElement>) => {
+    setSearch(event.target.value);
+  };
+
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const query = search.trim();
+    if (!query) return;
+    navigate(`/discover?q=${encodeURIComponent(query)}`);
   };
 
   return (
     <aside className="fixed z-50 inset-y-0 left-0 w-sidebar bg-surface-low border-r border-border-subtle flex flex-col">
       <div className="flex-1 flex flex-col gap-4 p-3 overflow-y-auto custom-scroll">
-        <NavLink className="text-display-md text-text-primary font-normal px-2" to="/for-you" onClick={() => navigateToFeed('foryou')}>
+        <NavLink className="text-display-md text-text-primary font-normal px-2" to="/for-you">
           swipe
         </NavLink>
-        <label className="relative">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-text-secondary">search</span>
+        <form className="relative" onSubmit={handleSearchSubmit} role="search">
+          <Icon
+            name="search"
+            size={18}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
+          />
           <input
             aria-label="Search"
             placeholder="Search"
             type="search"
-            className="w-full h-9 pl-10 pr-3 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-xl focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-text-secondary"
+            value={search}
+            onChange={handleSearchChange}
+            className="w-full h-9 pl-10 pr-3 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-lg focus:border-primary focus:outline-none placeholder:text-text-secondary"
           />
-        </label>
+        </form>
         <nav className="flex flex-col gap-1" aria-label="Primary navigation">
-          {navigation.map((item) => {
-            const isActive = isActiveRoute(item.to);
-
-            return (
-              <NavLink
-                className={`flex items-center justify-between min-h-9.5 px-3 rounded-lg text-body-sm transition-colors ${
-                  isActive
-                    ? 'bg-surface-elevated text-text-primary font-medium'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
-                }`}
-                key={item.to}
-                to={item.to}
-                onClick={() => {
-                  if (item.feedTab) {
-                    navigateToFeed(item.feedTab);
-                  } else {
-                    navigateToSidebar(item.to);
-                  }
-                }}
-              >
-                <span className="flex items-center gap-3">
-                  <span className="material-symbols-outlined text-icon-lg">{item.icon}</span>
-                  {item.label}
-                </span>
-                {item.live && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
-                )}
-                {item.to === '/messages' && <NavBadge />}
-                {isActive && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary ml-auto" aria-hidden="true" />
-                )}
-              </NavLink>
-            );
-          })}
+          {navigation.map((item) => (
+            <NavLink className={({ isActive }) => navItemClass(isActive)} key={item.to} to={item.to}>
+              {({ isActive }) => (
+                <>
+                  <span className="flex items-center gap-3">
+                    <Icon name={item.icon} />
+                    {item.label}
+                  </span>
+                  {item.live && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
+                  )}
+                  {item.to === '/messages' && <NavBadge />}
+                  {isActive && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary ml-auto" aria-hidden="true" />
+                  )}
+                </>
+              )}
+            </NavLink>
+          ))}
         </nav>
         <div className="h-px bg-border-subtle mx-1 my-1" />
         <NavLink
           className="flex items-center justify-center gap-2 min-h-9.5 px-3 border border-primary rounded-lg text-body-sm font-medium text-primary bg-primary-muted hover:bg-primary-muted-hover transition-colors"
           to="/upload"
-          onClick={() => navigateToSidebar('/upload')}
         >
-          <span className="material-symbols-outlined">add</span>
+          <Icon name="add" />
           Upload
         </NavLink>
       </div>
