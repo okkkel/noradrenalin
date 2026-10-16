@@ -9,6 +9,7 @@
 
 import { useMemo, useState } from 'react';
 
+import { useTranslation } from '../../../core/i18n';
 import { Avatar, Button, Icon } from '../../../core/ui';
 import { formatListTime, previewText } from '../chatFormat';
 import type { ConversationDto } from '../types';
@@ -38,6 +39,7 @@ export function ConversationList({
   onNewMessage,
   decryptedBodies,
 }: ConversationListProps) {
+  const { t, tp } = useTranslation();
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase();
 
@@ -50,24 +52,25 @@ export function ConversationList({
         conversation.lastMessage,
         selfUserId,
         conversation.lastMessage ? decryptedBodies.get(conversation.lastMessage.id) : undefined,
+        t,
       ).toLowerCase();
       return (
         peerName.includes(term) || username.includes(term) || preview.includes(term)
       );
     });
-  }, [conversations, term, selfUserId, decryptedBodies]);
+  }, [conversations, term, selfUserId, decryptedBodies, t]);
 
   return (
     <div className="flex h-full flex-col bg-surface-raised">
       <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
-        <h2 className="text-heading-md text-text-primary">Messages</h2>
+        <h2 className="text-heading-md text-text-primary">{t('chat.list.title')}</h2>
         {onNewMessage && (
           <button
             type="button"
             onClick={onNewMessage}
             className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-            aria-label="New message"
-            title="New message"
+            aria-label={t('chat.list.new_message')}
+            title={t('chat.list.new_message')}
           >
             <Icon name="edit_square" />
           </button>
@@ -83,8 +86,8 @@ export function ConversationList({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search conversations"
-            aria-label="Search conversations"
+            placeholder={t('chat.list.search')}
+            aria-label={t('chat.list.search')}
             className="h-10 w-full rounded-lg border border-hairline bg-surface-low pl-9 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-transparent focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </label>
@@ -93,7 +96,7 @@ export function ConversationList({
       <div className="flex-1 overflow-y-auto">
         {loading && (
           <p className="p-4 text-body-sm text-text-secondary" role="status">
-            Loading conversations…
+            {t('chat.list.loading')}
           </p>
         )}
 
@@ -101,20 +104,20 @@ export function ConversationList({
           <div className="space-y-3 p-4" role="alert">
             <p className="text-body-sm text-error">{error}</p>
             <Button variant="secondary" size="sm" onClick={onRetry}>
-              Retry
+              {t('chat.list.retry')}
             </Button>
           </div>
         )}
 
         {!loading && !error && conversations.length === 0 && (
           <p className="p-4 text-body-sm text-text-secondary">
-            No conversations yet. Start one from the suggestions or with “New message”.
+            {t('chat.list.empty')}
           </p>
         )}
 
         {!loading && !error && conversations.length > 0 && filtered.length === 0 && (
           <p className="p-4 text-body-sm text-text-secondary">
-            No conversations match “{query.trim()}”.
+            {t('chat.list.no_match', { query: query.trim() })}
           </p>
         )}
 
@@ -149,7 +152,7 @@ export function ConversationList({
                       </span>
                       {conversation.lastMessage && (
                         <span className="flex-shrink-0 text-caption-sm text-text-secondary">
-                          {formatListTime(conversation.lastMessage.createdAt)}
+                          {formatListTime(conversation.lastMessage.createdAt, t)}
                         </span>
                       )}
                     </span>
@@ -161,12 +164,13 @@ export function ConversationList({
                           conversation.lastMessage
                             ? decryptedBodies.get(conversation.lastMessage.id)
                             : undefined,
+                          t,
                         )}
                       </span>
                       {conversation.unreadCount > 0 && (
                         <span
                           className="flex-shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-caption-xs font-semibold text-text-inverse"
-                          aria-label={`${conversation.unreadCount} unread messages`}
+                          aria-label={tp('chat.list.unread', conversation.unreadCount)}
                         >
                           {conversation.unreadCount}
                         </span>

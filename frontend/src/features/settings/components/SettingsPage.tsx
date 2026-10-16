@@ -9,23 +9,22 @@ import {
 import type { UpdateProfilePatch } from '../../profile/api/profileService';
 import { useSettings, type SaveStatus, type SettingsSectionId } from '../hooks/useSettings';
 
-const SECTIONS: Array<{ id: SettingsSectionId; label: string }> = [
-  { id: 'account', label: 'Account' },
-  { id: 'privacy', label: 'Privacy & Safety' },
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'playback', label: 'Playback' },
-  { id: 'language', label: 'Language' },
-  { id: 'danger', label: 'Danger Zone' },
+const SECTIONS: Array<{ id: SettingsSectionId; labelKey: string }> = [
+  { id: 'account', labelKey: 'settings.section.account' },
+  { id: 'privacy', labelKey: 'settings.section.privacy' },
+  { id: 'notifications', labelKey: 'settings.section.notifications' },
+  { id: 'playback', labelKey: 'settings.section.playback' },
+  { id: 'language', labelKey: 'settings.language.title' },
+  { id: 'danger', labelKey: 'settings.section.danger' },
 ];
 
 const DM_OPTIONS = [
-  { value: 'everyone', label: 'Everyone' },
-  { value: 'friends', label: 'Friends only' },
-  { value: 'nobody', label: 'Nobody' },
+  { value: 'everyone', labelKey: 'settings.privacy.dm.everyone' },
+  { value: 'friends', labelKey: 'settings.privacy.dm.friends' },
+  { value: 'nobody', labelKey: 'settings.privacy.dm.nobody' },
 ] as const;
 
 const USERNAME_PATTERN = /^[a-z0-9._]{3,30}$/;
-const USERNAME_HINT = '3–30 characters: a–z, 0–9, "." or "_"';
 const MAX_BIO_CHARS = 160;
 
 /** DOM id of a settings section (also used by the scroll spy). */
@@ -70,14 +69,15 @@ function useScrollSpy(): SettingsSectionId {
 
 /** Inline save status of one section. */
 function SectionStatusLabel({ status }: { status: SaveStatus }) {
+  const { t } = useTranslation();
   if (status === 'saving') {
-    return <span className="text-caption-sm text-text-secondary">Saving…</span>;
+    return <span className="text-caption-sm text-text-secondary">{t('settings.status.saving')}</span>;
   }
   if (status === 'saved') {
-    return <span className="text-caption-sm text-primary">Saved ✓</span>;
+    return <span className="text-caption-sm text-primary">{t('settings.status.saved')}</span>;
   }
   if (status === 'error') {
-    return <span className="text-caption-sm text-error">Not saved</span>;
+    return <span className="text-caption-sm text-error">{t('settings.status.error')}</span>;
   }
   return null;
 }
@@ -202,19 +202,19 @@ export function SettingsPage() {
 
     const trimmedName = displayName.trim();
     if (!trimmedName || trimmedName.length > 50) {
-      setAccountValidationError('Display name must be 1–50 characters');
+      setAccountValidationError(t('settings.account.error.display_name', { max: 50 }));
       return;
     }
     const normalisedUsername = username.trim().toLowerCase();
     if (normalisedUsername || profile.username !== null) {
       if (!USERNAME_PATTERN.test(normalisedUsername)) {
-        setAccountValidationError(`Username must be ${USERNAME_HINT}`);
+        setAccountValidationError(t('settings.account.error.username'));
         return;
       }
     }
     const trimmedBio = bio.trim();
     if (trimmedBio.length > MAX_BIO_CHARS) {
-      setAccountValidationError(`Bio must be at most ${MAX_BIO_CHARS} characters`);
+      setAccountValidationError(t('settings.account.error.bio', { max: MAX_BIO_CHARS }));
       return;
     }
 
@@ -231,11 +231,11 @@ export function SettingsPage() {
 
   const handleChangePassword = async () => {
     if (!newPassword || newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters');
+      setPasswordError(t('settings.account.password.error.min'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError('Passwords do not match');
+      setPasswordError(t('settings.account.password.error.match'));
       return;
     }
     setPasswordError(null);
@@ -255,7 +255,7 @@ export function SettingsPage() {
       setDeleteOpen(false);
       logout();
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Could not delete the account');
+      setDeleteError(err instanceof Error ? err.message : t('settings.error.delete'));
     } finally {
       setDeleting(false);
     }
@@ -285,9 +285,9 @@ export function SettingsPage() {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
         <div className="flex min-h-75 flex-col items-center justify-center gap-4 text-text-secondary">
-          <p>{loadError ?? 'Settings are not available'}</p>
+          <p>{loadError ?? t('settings.error.load')}</p>
           <Button variant="secondary" onClick={() => void reload()}>
-            Try again
+            {t('common.try_again')}
           </Button>
         </div>
       </div>
@@ -297,12 +297,12 @@ export function SettingsPage() {
   return (
     <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
       <header className="mb-8">
-        <h1 className="text-heading-lg text-text-primary font-semibold">Settings</h1>
+        <h1 className="text-heading-lg text-text-primary font-semibold">{t('settings.title')}</h1>
       </header>
 
       <div className="flex gap-8 items-start">
         <aside className="hidden md:block w-56 flex-shrink-0 sticky top-20">
-          <nav className="flex flex-col gap-1" aria-label="Settings sections">
+          <nav className="flex flex-col gap-1" aria-label={t('settings.nav.aria')}>
             {SECTIONS.map((section) => (
               <button
                 key={section.id}
@@ -315,14 +315,19 @@ export function SettingsPage() {
                     : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
                 }`}
               >
-                {section.id === 'language' ? t('settings.language.title') : section.label}
+                {t(section.labelKey)}
               </button>
             ))}
           </nav>
         </aside>
 
         <main className="flex-1 min-w-0 max-w-2xl space-y-6">
-          <SettingsSection id="account" title="Account" status={status.account} error={errors.account}>
+          <SettingsSection
+            id="account"
+            title={t('settings.section.account')}
+            status={status.account}
+            error={errors.account}
+          >
             <div className="flex items-center gap-4">
               <Avatar
                 src={profile.avatarUrl}
@@ -336,22 +341,22 @@ export function SettingsPage() {
                     size="sm"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    Change photo
+                    {t('settings.account.photo.change')}
                   </Button>
                   {profile.avatarUrl && (
                     <Button variant="ghost" size="sm" onClick={() => void removeAvatar()}>
-                      Remove
+                      {t('common.remove')}
                     </Button>
                   )}
                 </div>
-                <span className="text-caption-sm text-text-muted">JPEG, PNG or WebP, max 5 MB.</span>
+                <span className="text-caption-sm text-text-muted">{t('settings.account.photo.hint')}</span>
               </div>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 className="hidden"
-                aria-label="Upload avatar"
+                aria-label={t('settings.account.photo.upload_aria')}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = '';
@@ -362,66 +367,68 @@ export function SettingsPage() {
 
             <form onSubmit={handleSaveAccount} className="space-y-5">
               <Input
-                label="Display name"
+                label={t('settings.account.display_name')}
                 value={displayName}
                 maxLength={50}
                 onChange={(event) => setDisplayName(event.target.value)}
-                placeholder="Your name"
+                placeholder={t('settings.account.display_name.placeholder')}
               />
               <Input
-                label="Username"
+                label={t('settings.account.username')}
                 value={username}
                 onChange={(event) => setUsername(event.target.value.toLowerCase())}
-                placeholder="username"
-                hint={USERNAME_HINT}
+                placeholder={t('settings.account.username.placeholder')}
+                hint={t('settings.account.username.hint')}
                 leftIcon={<span>@</span>}
               />
               <Textarea
-                label="Bio"
+                label={t('settings.account.bio')}
                 value={bio}
                 maxLength={MAX_BIO_CHARS}
                 onChange={(event) => setBio(event.target.value)}
-                placeholder="Tell people a little about yourself"
+                placeholder={t('settings.account.bio.placeholder')}
                 rows={3}
               />
               <Input
-                label="Email"
+                label={t('settings.account.email')}
                 type="email"
                 value={profile.email ?? ''}
                 readOnly
                 disabled
-                hint="The sign-in email cannot be changed."
+                hint={t('settings.account.email.hint')}
               />
               {accountValidationError && (
                 <p className="text-caption-md text-error" role="alert">{accountValidationError}</p>
               )}
               <div className="flex justify-end">
                 <Button type="submit" variant="primary" loading={status.account === 'saving'}>
-                  Save changes
+                  {t('settings.account.save')}
                 </Button>
               </div>
             </form>
 
             {profile.hasPassword && (
               <div className="pt-5 border-t border-border-subtle space-y-5">
-                <h3 className="text-body-md font-semibold text-text-primary">Change password</h3>
+                <h3 className="text-body-md font-semibold text-text-primary">
+                  {t('settings.account.password.title')}
+                </h3>
                 <Input
-                  label="Current password"
+                  label={t('settings.account.password.current')}
                   type="password"
                   value={currentPassword}
                   onChange={(event) => setCurrentPassword(event.target.value)}
                   autoComplete="current-password"
                 />
                 <Input
-                  label="New password"
+                  label={t('settings.account.password.new')}
                   type="password"
                   value={newPassword}
                   onChange={(event) => setNewPassword(event.target.value)}
-                  hint="At least 8 characters."
+                  hint={t('settings.account.password.hint')}
                   autoComplete="new-password"
                 />
                 <Input
-                  label="Confirm new password"
+                  label={t('settings.account.password.confirm')}
                   type="password"
                   value={confirmPassword}
                   onChange={(event) => setConfirmPassword(event.target.value)}
@@ -437,7 +444,7 @@ export function SettingsPage() {
                     onClick={() => void handleChangePassword()}
                     loading={status.account === 'saving'}
                   >
-                    Update password
+                    {t('settings.account.password.update')}
                   </Button>
                 </div>
               </div>
@@ -446,89 +453,100 @@ export function SettingsPage() {
 
           <SettingsSection
             id="privacy"
-            title="Privacy & Safety"
+            title={t('settings.section.privacy')}
             status={status.privacy}
             error={errors.privacy}
           >
             <SettingRow
-              label="Private account"
-              hint="Only approved followers can see your videos and profile."
+              label={t('settings.privacy.private_account')}
+              hint={t('settings.privacy.private_account.hint')}
             >
               <Switch
                 checked={settings.privateAccount}
                 onChange={(checked) => void updateSettings('privacy', { privateAccount: checked })}
-                aria-label="Private account"
+                aria-label={t('settings.privacy.private_account')}
               />
             </SettingRow>
-            <SettingRow label="Direct messages" hint="Who can send you direct messages.">
+            <SettingRow label={t('settings.privacy.dm')} hint={t('settings.privacy.dm.hint')}>
               <Select
                 value={settings.dmPolicy}
-                options={DM_OPTIONS}
+                options={DM_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: t(option.labelKey),
+                }))}
                 onChange={(value) =>
                   void updateSettings('privacy', { dmPolicy: value as DmPolicy })
                 }
-                aria-label="Direct messages"
+                aria-label={t('settings.privacy.dm')}
                 className="w-48"
               />
             </SettingRow>
             <SettingRow
-              label="Allow downloads & stitches"
-              hint="Allow others to download your videos or create stitches with them."
+              label={t('settings.privacy.downloads')}
+              hint={t('settings.privacy.downloads.hint')}
             >
               <Switch
                 checked={settings.allowDownloads}
                 onChange={(checked) => void updateSettings('privacy', { allowDownloads: checked })}
-                aria-label="Allow downloads and stitches"
+                aria-label={t('settings.privacy.downloads.aria')}
               />
             </SettingRow>
           </SettingsSection>
 
           <SettingsSection
             id="notifications"
-            title="Notifications"
+            title={t('settings.section.notifications')}
             status={status.notifications}
             error={errors.notifications}
           >
-            <SettingRow label="Push notifications" hint="Receive push notifications on your device.">
+            <SettingRow
+              label={t('settings.notifications.push')}
+              hint={t('settings.notifications.push.hint')}
+            >
               <Switch
                 checked={settings.notifyPush}
                 onChange={(checked) => void updateSettings('notifications', { notifyPush: checked })}
-                aria-label="Push notifications"
+                aria-label={t('settings.notifications.push')}
               />
             </SettingRow>
             <SettingRow
-              label="Email notifications"
-              hint="Receive email updates about activity on your account."
+              label={t('settings.notifications.email')}
+              hint={t('settings.notifications.email.hint')}
             >
               <Switch
                 checked={settings.notifyEmail}
                 onChange={(checked) => void updateSettings('notifications', { notifyEmail: checked })}
-                aria-label="Email notifications"
+                aria-label={t('settings.notifications.email')}
               />
             </SettingRow>
             <SettingRow
-              label="Mentions & tags"
-              hint="Get notified when someone mentions or tags you."
+              label={t('settings.notifications.mentions')}
+              hint={t('settings.notifications.mentions.hint')}
             >
               <Switch
                 checked={settings.notifyMentions}
                 onChange={(checked) =>
                   void updateSettings('notifications', { notifyMentions: checked })
                 }
-                aria-label="Mentions and tags"
+                aria-label={t('settings.notifications.mentions.aria')}
               />
             </SettingRow>
           </SettingsSection>
 
-          <SettingsSection id="playback" title="Playback" status={status.playback} error={errors.playback}>
+          <SettingsSection
+            id="playback"
+            title={t('settings.section.playback')}
+            status={status.playback}
+            error={errors.playback}
+          >
             <SettingRow
-              label="Start videos muted"
-              hint="Videos start muted; unmute them in the player."
+              label={t('settings.playback.muted')}
+              hint={t('settings.playback.muted.hint')}
             >
               <Switch
                 checked={settings.autoplayMuted}
                 onChange={(checked) => void updateSettings('playback', { autoplayMuted: checked })}
-                aria-label="Start videos muted"
+                aria-label={t('settings.playback.muted')}
               />
             </SettingRow>
           </SettingsSection>
@@ -552,16 +570,18 @@ export function SettingsPage() {
 
           <SettingsSection
             id="danger"
-            title="Danger Zone"
+            title={t('settings.section.danger')}
             status={status.danger}
             error={errors.danger}
             danger
           >
             <div className="flex items-center justify-between gap-6">
               <div className="flex flex-col min-w-0">
-                <span className="text-body-md text-text-primary font-medium">Delete account</span>
+                <span className="text-body-md text-text-primary font-medium">
+                  {t('settings.danger.delete.title')}
+                </span>
                 <span className="text-caption-sm text-text-secondary mt-0.5">
-                  Permanently delete your account, videos and followers. This cannot be undone.
+                  {t('settings.danger.delete.hint')}
                 </span>
               </div>
               <Button
@@ -572,7 +592,7 @@ export function SettingsPage() {
                   setDeleteOpen(true);
                 }}
               >
-                Delete account
+                {t('settings.danger.delete.title')}
               </Button>
             </div>
           </SettingsSection>
@@ -582,17 +602,17 @@ export function SettingsPage() {
       <Modal
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        title="Delete account"
+        title={t('settings.danger.delete.title')}
         size="sm"
         showCloseButton={false}
       >
         <p className="text-body-md text-text-secondary">
-          This permanently deletes your account, videos and followers. This action cannot be undone.
+          {t('settings.danger.delete.modal')}
         </p>
         {profile.hasPassword && (
           <div className="mt-4">
             <Input
-              label="Password"
+              label={t('settings.danger.delete.password')}
               type="password"
               value={deletePassword}
               onChange={(event) => setDeletePassword(event.target.value)}
@@ -605,10 +625,10 @@ export function SettingsPage() {
         )}
         <div className="flex justify-end gap-3 mt-6">
           <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={deleting}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="danger" loading={deleting} onClick={() => void handleDeleteAccount()}>
-            Delete account
+            {t('settings.danger.delete.title')}
           </Button>
         </div>
       </Modal>

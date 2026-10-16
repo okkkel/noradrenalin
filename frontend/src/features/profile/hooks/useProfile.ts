@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from '../../../core/i18n';
 import type { Video } from '../../../core/types';
 import { logger } from '../../../core/logger';
 import { profileService, type ProfileData } from '../api/profileService';
@@ -39,6 +40,14 @@ export function useProfile(
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Latest translator for fallback copy; the ref keeps the load callback
+  // stable so a language switch does not refetch the profile.
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const isOwnProfile = !userId;
   const targetUserId = userId ?? currentUser?.id;
 
@@ -58,7 +67,7 @@ export function useProfile(
       setProfile(result.profile);
       setVideos(result.videos);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not load profile';
+      const message = err instanceof Error ? err.message : tRef.current('profile.error.load');
       setError(message);
       logger.error('[Swipe] useProfile', 'Error fetching profile', err);
     } finally {

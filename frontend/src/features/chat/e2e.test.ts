@@ -25,7 +25,6 @@ import {
   ensureIdentityPublished,
   fitsMessageLimit,
   getPeerPublicKey,
-  notEncryptedHint,
   resetE2EStateForTests,
   setIdentityForTests,
 } from './e2e';
@@ -61,10 +60,6 @@ describe('message limit helpers', () => {
     expect(fitsMessageLimit('a'.repeat(MAX_MESSAGE_CHARS + 1))).toBe(false);
     expect(fitsMessageLimit('😀'.repeat(MAX_MESSAGE_CHARS))).toBe(true);
     expect(fitsMessageLimit('😀'.repeat(MAX_MESSAGE_CHARS + 1))).toBe(false);
-  });
-
-  it('builds the composer hint for peers without a key', () => {
-    expect(notEncryptedHint('Bob')).toBe("Not encrypted yet — Bob hasn't enabled encryption.");
   });
 });
 

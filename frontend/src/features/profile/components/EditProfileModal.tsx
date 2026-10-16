@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useTranslation } from '../../../core/i18n';
 import { Avatar, Button, Input, Modal, Textarea } from '../../../core/ui';
 import {
   profileService,
@@ -10,7 +11,6 @@ import {
 const USERNAME_PATTERN = /^[a-z0-9._]{3,30}$/;
 const MAX_DISPLAY_NAME_CHARS = 50;
 const MAX_BIO_CHARS = 160;
-const USERNAME_HINT = '3–30 characters: a–z, 0–9, "." or "_"';
 
 export interface EditProfileModalProps {
   open: boolean;
@@ -27,6 +27,7 @@ export interface EditProfileModalProps {
  * `profileService.uploadAvatar`); the text fields are saved together.
  */
 export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfileModalProps) {
+  const { t } = useTranslation();
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [username, setUsername] = useState(profile.username ?? '');
   const [bio, setBio] = useState(profile.bio ?? '');
@@ -65,7 +66,7 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
       setAvatarUrl(updated.avatarUrl);
       onSaved(updated);
     } catch (err) {
-      setAvatarError(err instanceof Error ? err.message : 'Avatar upload failed');
+      setAvatarError(err instanceof Error ? err.message : t('profile.avatar.upload_failed'));
     } finally {
       setAvatarBusy(false);
     }
@@ -76,21 +77,21 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
 
     const trimmedName = displayName.trim();
     if (!trimmedName || trimmedName.length > MAX_DISPLAY_NAME_CHARS) {
-      setError(`Display name must be 1–${MAX_DISPLAY_NAME_CHARS} characters`);
+      setError(t('profile.edit.error.display_name', { max: MAX_DISPLAY_NAME_CHARS }));
       return;
     }
 
     const normalisedUsername = username.trim().toLowerCase();
     if (normalisedUsername || profile.username !== null) {
       if (!USERNAME_PATTERN.test(normalisedUsername)) {
-        setError(`Username must be ${USERNAME_HINT}`);
+        setError(t('profile.edit.error.username'));
         return;
       }
     }
 
     const trimmedBio = bio.trim();
     if (trimmedBio.length > MAX_BIO_CHARS) {
-      setError(`Bio must be at most ${MAX_BIO_CHARS} characters`);
+      setError(t('profile.edit.error.bio', { max: MAX_BIO_CHARS }));
       return;
     }
 
@@ -112,14 +113,14 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
       onSaved(updated);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save profile');
+      setError(err instanceof Error ? err.message : t('profile.error.save'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Edit profile" size="md">
+    <Modal open={open} onClose={onClose} title={t('profile.action.edit')} size="md" closeLabel={t('common.close')}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div className="flex items-center gap-4">
           <Avatar
@@ -136,7 +137,7 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
                 onClick={() => fileInputRef.current?.click()}
                 disabled={avatarBusy}
               >
-                {avatarBusy ? 'Uploading…' : 'Change photo'}
+                {avatarBusy ? t('profile.action.uploading') : t('profile.edit.photo.change')}
               </Button>
               {avatarUrl && (
                 <Button
@@ -148,18 +149,18 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
                   }}
                   disabled={avatarBusy}
                 >
-                  Remove
+                  {t('common.remove')}
                 </Button>
               )}
             </div>
-            <span className="text-caption-sm text-text-muted">JPEG, PNG or WebP, max 5 MB.</span>
+            <span className="text-caption-sm text-text-muted">{t('profile.edit.photo.hint')}</span>
           </div>
           <input
             ref={fileInputRef}
             type="file"
             accept="image/jpeg,image/png,image/webp"
             className="hidden"
-            aria-label="Upload avatar"
+            aria-label={t('profile.avatar.upload')}
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
@@ -173,28 +174,28 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
         )}
 
         <Input
-          label="Display name"
+          label={t('profile.edit.display_name')}
           value={displayName}
           maxLength={MAX_DISPLAY_NAME_CHARS}
           onChange={(event) => setDisplayName(event.target.value)}
-          placeholder="Your name"
+          placeholder={t('profile.edit.display_name.placeholder')}
         />
 
         <Input
-          label="Username"
+          label={t('profile.edit.username')}
           value={username}
           onChange={(event) => setUsername(event.target.value.toLowerCase())}
-          placeholder="username"
-          hint={USERNAME_HINT}
+          placeholder={t('profile.edit.username.placeholder')}
+          hint={t('profile.edit.username.hint')}
           leftIcon={<span>@</span>}
         />
 
         <Textarea
-          label="Bio"
+          label={t('profile.edit.bio')}
           value={bio}
           maxLength={MAX_BIO_CHARS}
           onChange={(event) => setBio(event.target.value)}
-          placeholder="Tell people a little about yourself"
+          placeholder={t('profile.edit.bio.placeholder')}
           rows={3}
         />
 
@@ -204,10 +205,10 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
 
         <div className="flex justify-end gap-3 pt-2 border-t border-border-subtle">
           <Button variant="ghost" onClick={onClose} disabled={saving}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button type="submit" variant="primary" loading={saving}>
-            Save
+            {t('profile.action.save')}
           </Button>
         </div>
       </form>

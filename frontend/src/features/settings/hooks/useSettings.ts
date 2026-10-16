@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
 import {
   profileService,
@@ -88,6 +89,14 @@ export function useSettings(): UseSettingsReturn {
   const [status, setStatus] = useState<Record<SettingsSectionId, SaveStatus>>(emptyStatus);
   const [errors, setErrors] = useState<Record<SettingsSectionId, string | null>>(emptyErrors);
 
+  // Latest translator for fallback copy; the ref keeps every action stable so
+  // a language switch does not reload the settings or re-create callbacks.
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const setSectionStatus = useCallback((section: SettingsSectionId, value: SaveStatus) => {
     setStatus((previous) => ({ ...previous, [section]: value }));
   }, []);
@@ -107,7 +116,7 @@ export function useSettings(): UseSettingsReturn {
       setProfile(loadedProfile);
       setSettings(loadedSettings);
     } catch (err) {
-      setLoadError(messageOf(err, 'Could not load settings'));
+      setLoadError(messageOf(err, tRef.current('settings.error.load_failed')));
       logger.error('[Swipe] useSettings', 'Error loading settings', err);
     } finally {
       setLoading(false);
@@ -135,7 +144,7 @@ export function useSettings(): UseSettingsReturn {
       } catch (err) {
         setSettings(previous);
         setSectionStatus(section, 'error');
-        setSectionError(section, messageOf(err, 'Could not save settings'));
+        setSectionError(section, messageOf(err, tRef.current('settings.error.save')));
         return false;
       }
     },
@@ -153,7 +162,7 @@ export function useSettings(): UseSettingsReturn {
         return true;
       } catch (err) {
         setSectionStatus('account', 'error');
-        setSectionError('account', messageOf(err, 'Could not save profile'));
+        setSectionError('account', messageOf(err, tRef.current('settings.error.save_profile')));
         return false;
       }
     },
@@ -171,7 +180,7 @@ export function useSettings(): UseSettingsReturn {
         return true;
       } catch (err) {
         setSectionStatus('account', 'error');
-        setSectionError('account', messageOf(err, 'Avatar upload failed'));
+        setSectionError('account', messageOf(err, tRef.current('settings.error.avatar_upload')));
         return false;
       }
     },
@@ -188,7 +197,7 @@ export function useSettings(): UseSettingsReturn {
       return true;
     } catch (err) {
       setSectionStatus('account', 'error');
-      setSectionError('account', messageOf(err, 'Could not remove the avatar'));
+      setSectionError('account', messageOf(err, tRef.current('settings.error.avatar_remove')));
       return false;
     }
   }, [setSectionStatus, setSectionError]);
@@ -203,7 +212,7 @@ export function useSettings(): UseSettingsReturn {
         return true;
       } catch (err) {
         setSectionStatus('account', 'error');
-        setSectionError('account', messageOf(err, 'Could not change the password'));
+        setSectionError('account', messageOf(err, tRef.current('settings.error.password')));
         return false;
       }
     },

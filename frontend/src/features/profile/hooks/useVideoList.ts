@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from '../../../core/i18n';
 import type { Video } from '../../../core/types';
 import type { VideoListPage } from '../api/profileService';
 
@@ -34,6 +35,13 @@ export function useVideoList(
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
 
+  // Latest translator for fallback copy (see `useProfile` for the rationale).
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const loadRef = useRef(load);
   const cursorRef = useRef<string | null>(null);
   const startedRef = useRef(false);
@@ -67,7 +75,7 @@ export function useVideoList(
       startedRef.current = true;
       setStatus('ready');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not load videos';
+      const message = err instanceof Error ? err.message : tRef.current('profile.error.videos');
       setError(message);
       setStatus('error');
     } finally {
