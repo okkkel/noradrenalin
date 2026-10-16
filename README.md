@@ -1,6 +1,6 @@
 # Swipe
 
-Swipe is a short-video application with a React frontend and a Rust/Axum backend. Users authenticate with Google, receive a JWT access token, load the protected feed, and upload videos directly to local MinIO, Cloudflare R2, or the local filesystem fallback. Uploaded videos are processed asynchronously into HLS. On top of that foundation the wave-1 feature set adds a score-ranked feed, likes/dislikes/shares/views with a dedicated stats endpoint, comments with mentions and image moderation, follows/friends, video search and trends, chat with delivery receipts, and live upload processing status over SSE.
+Swipe is a short-video application with a React frontend and a Rust/Axum backend. Users authenticate with Google, receive a JWT access token, load the protected feed, and upload videos directly to local MinIO, Cloudflare R2, or the local filesystem fallback. Uploaded videos are processed asynchronously into HLS. On top of that foundation the wave-1 feature set adds a score-ranked feed, likes/dislikes/shares/views with a dedicated stats endpoint, comments with mentions and image moderation, follows/friends, video search and trends, chat with delivery receipts, and live upload processing status over SSE. Wave 2 completes the playback path (local media URLs served by the backend itself, automatic repair of legacy media URLs at startup), unifies the shell tabs and the action rail (including Save/bookmarks and a share flow that only counts real shares), makes profiles editable with Videos/Liked/Saved tabs, gives Settings real backend persistence, and upgrades Messages/Friends with unread badges, user search, deep links, and DM-policy enforcement.
 
 ## Git workflow
 
@@ -95,7 +95,9 @@ When disabled, the endpoint responds with `404` and the frontend hides the admin
 
 Wave-1 features read further optional variables; `.env.example` lists them all with defaults:
 `FEED_W_LIKE`, `FEED_W_WATCH`, `FEED_W_SHARE`, `FOLLOW_BOOST` (feed scoring),
-`PUBLIC_APP_URL` (public share links), `ALLOW_LANDSCAPE` (default `false`, portrait-only uploads),
+`PUBLIC_APP_URL` (public share links), `LOCAL_MEDIA_BASE_URL` (base URL for
+local-fallback media, default `http://localhost:{PORT}/media`),
+`ALLOW_LANDSCAPE` (default `false`, portrait-only uploads),
 `SSE_KEEPALIVE_SECS`, and `TICKET_SECRET` (signing key for the short-lived SSE/WebSocket tickets,
 falls back to `JWT_SECRET` when unset).
 
@@ -219,9 +221,12 @@ cd frontend && npm run dev
 
 Open `http://localhost:5173`. The backend is at `http://localhost:8000`,
 the local S3 API is at `http://localhost:9200`, and the bucket is
-`swipe-videos`. The root `.env` already contains these host URLs:
-`R2_ENDPOINT_URL=http://localhost:9200` and
-`R2_PUBLIC_URL_PREFIX=http://localhost:9200/swipe-videos`.
+`swipe-videos`. The root `.env` keeps the Moto host URLs commented as an
+optional S3-mode block (`R2_ENDPOINT_URL=http://localhost:9200`,
+`R2_PUBLIC_URL_PREFIX=http://localhost:9200/swipe-videos`). By default the
+backend runs the filesystem fallback; HLS files and thumbnails are then served
+by the backend itself under `http://localhost:8000/media/...` (see
+"Local media in fallback mode"), so Moto is not required for playback.
 
 Moto is intentionally a development test service and keeps objects in
 memory; restart it and rerun the bucket initialization if it is stopped.
@@ -625,9 +630,10 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Videos | `GET /api/videos/{id}` | Public video detail (share deep link) |
 | Videos | `POST/DELETE /api/videos/{id}/like` | Toggle the caller's like (idempotent) |
 | Videos | `POST/DELETE /api/videos/{id}/dislike` | Toggle the caller's dislike |
+| Videos | `POST/DELETE /api/videos/{id}/save` | Toggle the caller's bookmark (saved videos) |
 | Videos | `POST /api/videos/{id}/share` | Record a share and return the public share URL |
 | Videos | `POST /api/videos/{id}/view` | Count a view (server-side dedup window per user/video) |
-| Videos | `GET /api/videos/{id}/stats` | View/like/dislike/share/comment counters plus the caller's reaction |
+| Videos | `GET /api/videos/{id}/stats` | View/like/dislike/share/comment counters plus the caller's reaction and saved flag |
 | Upload | `POST /api/videos/upload/initiate` | Create an owned multipart upload session |
 | Upload | `PUT /api/videos/upload/local/{session}/{part}` | Upload a local-fallback multipart part |
 | Upload | `POST /api/videos/upload/complete` | Complete the upload and enqueue processing |
@@ -649,12 +655,22 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Social | `POST /api/friends/requests/{id}/accept` | Accept a friend request |
 | Social | `POST /api/friends/requests/{id}/decline` | Decline a friend request |
 | Users | `GET /api/users/me` | Current user profile |
+| Users | `PATCH /api/users/me` | Update own profile fields (name, username, bio, avatar key; explicit `null` clears) |
+| Users | `DELETE /api/users/me` | Soft-delete the own account (login/refresh blocked, public profile returns 404) |
+| Users | `GET/PUT /api/users/me/settings` | Read/partially update settings (private account, DM policy, downloads, notifications, autoplay muted) |
+| Users | `GET /api/users/me/saved` | Own saved videos in save order (paginated) |
+| Users | `GET /api/users/me/liked` | Own liked videos (paginated) |
+| Users | `POST /api/users/me/avatar/presign` | Avatar upload URL (presigned S3 or local PUT route) |
+| Users | `PUT /api/users/me/avatar/local/{key}` | Local-fallback avatar upload |
+| Users | `POST /api/users/me/password` | Change password (current password required, revokes refresh tokens) |
 | Users | `GET /api/users/{id}` | Profile incl. follower counts and `is_following` |
 | Users | `GET /api/users/me/videos` | Own videos |
 | Users | `GET /api/users/{id}/videos` | Public videos of a user |
 | Chat | `POST /api/chat/ws-ticket` | Short-lived single-use WebSocket ticket |
 | Chat | `GET /api/chat/ws?ticket=` | WebSocket: messages, receipts, presence |
-| Chat | `GET/POST /api/chat/conversations` | List / create conversations |
+| Chat | `GET /api/chat/unread` | Unread message total for the sidebar badge |
+| Chat | `GET/POST /api/chat/conversations` | List / create conversations (DM policy of the peer is enforced for new conversations) |
+| Chat | `GET /api/chat/conversations/{id}` | Fetch a single conversation (deep links) |
 | Chat | `GET/POST /api/chat/conversations/{id}/messages` | Message history / send a message |
 | Chat | `POST /api/chat/messages/{id}/delivered` | Delivered receipt |
 | Chat | `POST /api/chat/messages/{id}/read` | Read receipt |
@@ -709,12 +725,14 @@ Supported event types are `view`, `like`, `skip`, and `watch_time`. Telemetry no
 ### Interactions and stats
 
 `POST/DELETE /api/videos/{id}/like` and `/dislike` toggle the caller's
-reaction (idempotent), `POST /api/videos/{id}/share` records a share and
-returns the public share URL, `POST /api/videos/{id}/view` counts a view
-(server-side dedup window per user/video; the frontend calls it once per
-video and session), and `GET /api/videos/{id}/stats` returns the aggregated
-counters plus the caller's reaction. `GET /api/videos/{id}` is public so share
-deep links open for logged-out visitors.
+reaction (idempotent), `POST/DELETE /api/videos/{id}/save` toggles the
+caller's bookmark, `POST /api/videos/{id}/share` records a share and returns
+the public share URL (built from `PUBLIC_APP_URL`), `POST
+/api/videos/{id}/view` counts a view (server-side dedup window per user/video;
+the frontend calls it once per video and session), and `GET
+/api/videos/{id}/stats` returns the aggregated counters plus the caller's
+reaction and saved flag. `GET /api/videos/{id}` is public so share deep links
+open for logged-out visitors.
 
 ### Comments
 
@@ -736,6 +754,15 @@ Profiles return follower/following counts and `is_following`. Following a
 creator raises the creator's videos in the score-ranked feed
 (`FOLLOW_BOOST`).
 
+Wave 2 makes profiles editable through `PATCH /api/users/me` (name, username,
+bio, avatar key; username conflicts answer `409`) and adds the own lists
+`GET /api/users/me/saved` and `GET /api/users/me/liked`. `GET/PUT
+/api/users/me/settings` persists the private-account flag, DM policy,
+download/notification toggles, and the autoplay-muted preference.
+`DELETE /api/users/me` soft-deletes the account (own profile `404`,
+login/refresh blocked, feed hidden, chat history stays readable), and
+`POST /api/users/me/password` rotates the password and revokes refresh tokens.
+
 ### Chat
 
 WebSocket messaging runs on `GET /api/chat/ws?ticket=...` using short-lived
@@ -743,6 +770,15 @@ single-use tickets from `POST /api/chat/ws-ticket` (browser WebSockets cannot
 send an `Authorization` header). REST endpoints list/create conversations and
 send or fetch messages; `delivered` and `read` receipts are recorded and
 pushed live. Offline messages are delivered when a client reconnects.
+
+`GET /api/chat/unread` feeds the sidebar badge (only unread messages count).
+Creating a new 1:1 conversation enforces the target's DM policy from
+`user_settings`: `nobody` answers `403 This user does not accept messages`,
+and `friends` requires an accepted friendship. Existing conversations remain
+usable when the peer switches to `nobody` (Bestandsschutz). Wave-2 clients
+also receive a `conversations-changed` server frame so new conversations
+appear immediately, and `GET /api/chat/conversations/{id}` backs the
+`/messages/:conversationId` deep link.
 
 ## Video upload and processing architecture
 
@@ -821,11 +857,20 @@ storage and stores the public playlist and thumbnail URLs in `videos`.
 `streamUrl` and `thumbnailUrl`; they do not return raw upload bytes.
 
 For Cloudflare R2, `R2_PUBLIC_URL_PREFIX` must point to a public bucket,
-custom domain, or another browser-readable URL. For local S3 testing, the
-configured prefix is `http://localhost:9200/swipe-videos`. The browser must
-be able to GET the playlist and every referenced HLS segment from that origin,
-and remote presigned multipart PUTs require matching S3 CORS rules. The
-backend API CORS setting alone does not configure S3 CORS.
+custom domain, or another browser-readable URL; `LOCAL_MEDIA_BASE_URL` is
+ignored in remote mode. Remote presigned multipart PUTs require matching S3
+CORS rules. The backend API CORS setting alone does not configure S3 CORS.
+
+### Local media in fallback mode
+
+Without complete R2 credentials the backend stores finalized HLS output under
+`storage/videos/{video_id}/` and serves it through its own `/media/videos`
+mount (including `Range` support for segments). Media URLs written to the
+database use `LOCAL_MEDIA_BASE_URL`, which defaults to
+`http://localhost:{PORT}/media`. On startup the processing worker repairs
+ready videos whose stored media URLs still point at a legacy or wrong origin
+(for example a stale local S3 prefix), so existing libraries keep playing
+after switching storage modes.
 
 The local Moto test service is in-memory and is suitable for development
 contract testing, but it is not durable storage. A fresh Moto process loses
@@ -856,11 +901,22 @@ Wave 1:
 - `conversations`, `conversation_members`, `messages`, `message_receipts`: chat
 - `upload_jobs`, `upload_job_events`: processing job state and append-only event log for SSE
 
+Wave 2:
+
+- `saved_videos`: per-user bookmarks in save order (profile tab "Saved")
+- `user_settings`: private account, DM policy, download/notification/autoplay preferences
+- `users.bio` and `users.deleted_at`: editable biography and soft-delete marker
+
 SQLite migrations are embedded through `sqlx::migrate!("./migrations")` and run when the backend starts.
 
 ## Storage configuration
 
 Without complete R2 credentials, the backend logs that it is using local storage fallback mode.
+Finalized media is then served by the backend under `/media/videos` and stored
+with URLs based on `LOCAL_MEDIA_BASE_URL` (default
+`http://localhost:{PORT}/media`); `R2_PUBLIC_URL_PREFIX` is ignored in this
+mode. On startup ready videos with legacy media URLs are repaired
+automatically (see "Local media in fallback mode").
 
 For Cloudflare R2, configure:
 
@@ -897,10 +953,28 @@ Wave 1 adds:
 - live upload processing status over SSE
 - normalized `video_tags` and interest-based ranking
 
-Still intentionally limited: bookmarks/saved videos are not implemented,
-full profile editing is not backed by backend endpoints, there are no
-background notifications while the app is closed (chat delivers offline
-messages on reconnect), and live streaming is out of scope for this cycle.
+Wave 2 adds:
+
+- local-first media URLs (`LOCAL_MEDIA_BASE_URL`, backend `/media/videos` mount with Range support) plus automatic startup repair of legacy media URLs
+- Save/bookmarks: `saved_videos` table, rail button, idempotent `POST/DELETE /api/videos/{id}/save`, `saved` flag in the stats response, profile tab
+- share flow that fires `POST /share` only for real share actions and uses full `PUBLIC_APP_URL` share links
+- unified navigation: exactly one feed tab bar, sidebar/topbar states driven by the router location
+- editable profiles (name, username, bio, avatar) with `409` on username conflicts and avatar presign/local upload
+- real settings persistence (`user_settings`) with a single scroll screen, scroll-spy navigation, and DM-policy enforcement for new conversations (`nobody`/`friends` with Bestandsschutz for existing conversations)
+- messages/friends overhaul: unread badge from `GET /api/chat/unread`, user-picker instead of raw UUIDs, `/messages/:conversationId` deep links, profile→DM button, conversation details endpoint
+- soft-delete account flow (`users.deleted_at`): login/refresh blocked, public profile `404`, feed/discover hidden, chat history stays readable
+
+Known limitations after wave 2:
+
+- Image-only comments: the frontend allows an image attachment without text, but the backend still rejects an empty body with `400`. Text comments and image+text comments work; the image-only fix is pending.
+- Comment replies/threads are not implemented; reply counts are rendered as text only.
+- `.m4s` segments are served as `application/octet-stream` (`ServeDir` default). hls.js plays them fine; a custom content-type route is pending.
+- The private-account toggle persists but is not enforced for profile/video visibility yet.
+- The OpenAPI/Swagger document does not yet list the new wave-2 paths (`PATCH/DELETE /api/users/me`, settings, saved/liked, avatar, password, save).
+- After a profile edit, the TopBar/UserMenu chip refreshes only after reload (`AuthContext` updates on token change); profile and settings screens show the server state immediately.
+- There are no background notifications while the app is closed (chat delivers offline messages on reconnect), and live streaming is out of scope for this cycle.
+- End-to-end encryption for messages is planned for wave 3.
+
 The upload page follows processing live, but there is no persistent
 processing-status history. A successful upload is queued immediately; the
 feed displays it once the worker marks it `ready`.
