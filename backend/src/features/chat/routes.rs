@@ -14,10 +14,12 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/ws", get(super::ws::ws_handler))
         .route("/ws-ticket", post(super::handler::ws_ticket))
+        .route("/unread", get(super::handler::unread_count))
         .route(
             "/conversations",
             get(super::handler::list_conversations).post(super::handler::create_conversation),
         )
+        .route("/conversations/{id}", get(super::handler::get_conversation))
         .route(
             "/conversations/{id}/messages",
             get(super::handler::list_messages).post(super::handler::post_message),

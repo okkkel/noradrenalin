@@ -11,6 +11,12 @@
 //! `{ "type": "message", "message": {…} }`,
 //! `{ "type": "receipt", "messageId", "userId", "status": "delivered"|"read" }`,
 //! `{ "type": "pong" }`, `{ "type": "error", "code", "message" }`.
+//!
+//! Wave 2 (agent C1) adds one **additive** server frame:
+//! `{ "type": "conversations-changed" }` — a lightweight hint that the user's
+//! conversation list changed (new 1:1 conversation or new message in one of
+//! their conversations); clients re-fetch `GET /api/chat/conversations`.
+//! Existing frames are unchanged.
 
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +80,11 @@ pub enum ServerFrame {
         user_id: String,
         status: ReceiptStatus,
     },
+    /// Wave-2 additive hint: the conversation list of the user changed (new
+    /// conversation or new message). Clients re-fetch `GET /api/chat/conversations`;
+    /// the frame carries no payload.
+    #[serde(rename = "conversations-changed")]
+    ConversationsChanged,
     /// Reply to a client `ping`.
     Pong,
     /// Protocol-level error (bad frame, failed command, …).
@@ -183,4 +194,40 @@ pub struct WsQuery {
 pub struct WsTicketResponse {
     pub ticket: String,
     pub expires_at: i64,
+}
+
+/// Body of `GET /api/chat/unread` (wave 2).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreadCountResponse {
+    /// Total unread messages across all conversations of the viewer.
+    pub total: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wave-2 additive frame must serialize exactly as documented.
+    #[test]
+    fn test_conversations_changed_frame_wire_tag() {
+        let value = serde_json::to_value(ServerFrame::ConversationsChanged).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({ "type": "conversations-changed" })
+        );
+    }
+
+    /// Existing frames keep their frozen wire tags (regression guard).
+    #[test]
+    fn test_existing_frames_wire_tags() {
+        assert_eq!(
+            serde_json::to_value(ServerFrame::Pong).unwrap(),
+            serde_json::json!({ "type": "pong" })
+        );
+        assert_eq!(
+            serde_json::to_value(ServerFrame::error("bad_request", "nope")).unwrap(),
+            serde_json::json!({ "type": "error", "code": "bad_request", "message": "nope" })
+        );
+    }
 }

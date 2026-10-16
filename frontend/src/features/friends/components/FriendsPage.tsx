@@ -1,18 +1,61 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar } from '../../../core/ui';
+import { Avatar, Icon } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { useDebounce } from '../../../core/utils/hooks/useDebounce';
+import type { VideoAuthor } from '../../../core/types';
 import { socialApi, type UserSearchItem } from '../api/friends';
 import { useFriends } from '../hooks/useFriends';
+import { useStartConversation } from '../hooks/useStartConversation';
 import { FollowButton } from './FollowButton';
 
 const MIN_SEARCH_LENGTH = 2;
 
+const rowClass =
+  'flex items-center gap-3 rounded-lg border border-hairline bg-surface-raised p-3 transition-colors hover:border-hairline-strong';
+const primaryActionClass =
+  'px-3 py-1.5 text-caption-md font-semibold rounded-lg bg-primary text-text-inverse hover:bg-primary-hover transition-colors disabled:opacity-60';
+const secondaryActionClass =
+  'px-3 py-1.5 text-caption-md font-semibold rounded-lg border border-hairline text-text-secondary hover:text-text-primary hover:border-hairline-strong transition-colors disabled:opacity-60';
+
+/** One accepted friend with the one-click DM entry point. */
+function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: boolean }) {
+  const { start, starting, error } = useStartConversation();
+
+  return (
+    <li className={`${rowClass} ${highlight ? 'animate-scale-in border-primary/40' : ''}`}>
+      <Link to={`/profile/${friend.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+        <Avatar src={friend.avatarUrl} name={friend.displayName} size="md" />
+        <span className="flex min-w-0 flex-col">
+          <strong className="truncate text-body-sm text-text-primary">{friend.displayName}</strong>
+          {friend.username && (
+            <small className="truncate text-caption-sm text-text-secondary">@{friend.username}</small>
+          )}
+        </span>
+      </Link>
+      {error && (
+        <span className="max-w-40 text-right text-caption-sm text-error" role="alert">
+          {error}
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={() => void start(friend.id)}
+        disabled={starting}
+        className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-hairline text-text-secondary transition-colors hover:border-hairline-strong hover:text-text-primary disabled:opacity-60"
+        aria-label={`Message ${friend.displayName}`}
+        title="Message"
+      >
+        <Icon name={starting ? 'progress_activity' : 'chat_bubble'} className={starting ? 'animate-spin' : ''} />
+      </button>
+    </li>
+  );
+}
+
 /**
  * Friends page: user search with friend requests, incoming requests and the
- * accepted friends list. Backed by the social API under `/api/friends` and
- * `/api/users/search`.
+ * accepted friends list (each with a one-click message button). Backed by the
+ * social API under `/api/friends` and `/api/users/search`.
  */
 export function FriendsPage() {
   const {
@@ -30,19 +73,19 @@ export function FriendsPage() {
   const [results, setResults] = useState<UserSearchItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [requested, setRequested] = useState<Record<string, boolean>>({});
+  const [justAccepted, setJustAccepted] = useState<Set<string>>(new Set());
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const debouncedQuery = useDebounce(query, 300);
   const searchTerm = debouncedQuery.trim();
 
   // Server-side user search once the query is long enough.
-  // Deferred to a microtask so the synchronous setState does not run directly
-  // inside the effect body (avoids cascading renders).
   useEffect(() => {
     let cancelled = false;
 
+    // Deferred to a microtask so the synchronous setState does not run directly
+    // inside the effect body (avoids cascading renders).
     void Promise.resolve().then(async () => {
-      if (cancelled) {
-        return;
-      }
+      if (cancelled) return;
       if (searchTerm.length < MIN_SEARCH_LENGTH) {
         setResults([]);
         setIsSearching(false);
@@ -52,18 +95,14 @@ export function FriendsPage() {
       setIsSearching(true);
       try {
         const users = await socialApi.searchUsers(searchTerm);
-        if (!cancelled) {
-          setResults(users);
-        }
+        if (!cancelled) setResults(users);
       } catch (reason) {
         if (!cancelled) {
           setResults([]);
           logger.warn('[Swipe] FriendsPage', 'User search failed', reason);
         }
       } finally {
-        if (!cancelled) {
-          setIsSearching(false);
-        }
+        if (!cancelled) setIsSearching(false);
       }
     });
 
@@ -82,15 +121,28 @@ export function FriendsPage() {
     [sendRequest]
   );
 
-  const userRowClass =
-    'flex items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 transition-colors hover:border-border-strong';
+  const handleAccept = useCallback(
+    async (userId: string) => {
+      const success = await acceptRequest(userId);
+      if (success) {
+        // Dezent hervorheben, dass der Freund jetzt sofort in der Liste steht.
+        setJustAccepted((prev) => new Set(prev).add(userId));
+      }
+    },
+    [acceptRequest]
+  );
+
+  const focusSearch = useCallback(() => {
+    searchInputRef.current?.focus();
+    searchInputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, []);
 
   return (
-    <section className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
+    <section className="mx-auto w-full max-w-page px-4 py-8 md:px-10">
       <div className="mb-8 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-heading-lg text-text-primary font-semibold">Friends</h1>
-          <p className="text-body-sm text-text-secondary mt-1">
+          <h1 className="text-heading-lg font-semibold text-text-primary">Friends</h1>
+          <p className="mt-1 text-body-sm text-text-secondary">
             Find people, manage requests and keep track of your friends
           </p>
         </div>
@@ -98,24 +150,25 @@ export function FriendsPage() {
           type="button"
           onClick={() => void refresh()}
           disabled={loading}
-          className="px-4 py-2 text-body-sm font-medium rounded-xl border border-border-default text-text-secondary hover:text-text-primary hover:border-border-strong transition-colors disabled:opacity-60"
+          className={secondaryActionClass}
         >
           Refresh
         </button>
       </div>
 
       {/* Search */}
-      <label className="relative block mb-8">
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-text-secondary">
-          search
+      <label className="relative mb-8 block">
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted">
+          <Icon name="search" size={18} />
         </span>
         <input
+          ref={searchInputRef}
           aria-label="Search users"
           placeholder="Search by name or @username (min. 2 characters)"
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="w-full h-11 pl-11 pr-3 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-xl focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-text-secondary"
+          className="h-11 w-full rounded-lg border border-hairline bg-surface-raised pl-10 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-transparent focus:outline-none focus:ring-1 focus:ring-primary"
         />
       </label>
 
@@ -128,24 +181,28 @@ export function FriendsPage() {
       {/* Search results */}
       {searchTerm.length >= MIN_SEARCH_LENGTH && (
         <div className="mb-8">
-          <h2 className="text-body-md font-semibold text-text-primary mb-3">
-            Search results
-          </h2>
+          <h2 className="mb-3 text-body-md font-semibold text-text-primary">Search results</h2>
           {isSearching && results.length === 0 && (
-            <p className="text-body-sm text-text-secondary">Searching…</p>
+            <p className="text-body-sm text-text-secondary" role="status">
+              Searching…
+            </p>
           )}
           {!isSearching && results.length === 0 && (
             <p className="text-body-sm text-text-secondary">No users found.</p>
           )}
           <ul className="flex flex-col gap-2">
             {results.map((user) => (
-              <li key={user.id} className={userRowClass}>
-                <Link to={`/profile/${user.id}`} className="flex items-center gap-3 flex-1 min-w-0">
+              <li key={user.id} className={rowClass}>
+                <Link to={`/profile/${user.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                   <Avatar src={user.avatarUrl} name={user.displayName} size="md" />
-                  <span className="flex flex-col min-w-0">
-                    <strong className="text-body-sm text-text-primary truncate">{user.displayName}</strong>
+                  <span className="flex min-w-0 flex-col">
+                    <strong className="truncate text-body-sm text-text-primary">
+                      {user.displayName}
+                    </strong>
                     {user.username && (
-                      <small className="text-caption-sm text-text-secondary truncate">@{user.username}</small>
+                      <small className="truncate text-caption-sm text-text-secondary">
+                        @{user.username}
+                      </small>
                     )}
                   </span>
                 </Link>
@@ -153,7 +210,7 @@ export function FriendsPage() {
                   type="button"
                   disabled={requested[user.id] === true}
                   onClick={() => void handleSendRequest(user.id)}
-                  className="px-3 py-1.5 text-caption-md font-semibold rounded-xl border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60 disabled:border-border-default disabled:text-text-secondary"
+                  className={`${primaryActionClass} disabled:border disabled:border-hairline disabled:bg-transparent disabled:text-text-secondary`}
                 >
                   {requested[user.id] ? 'Requested' : 'Add friend'}
                 </button>
@@ -166,35 +223,47 @@ export function FriendsPage() {
 
       {/* Incoming requests */}
       <div className="mb-8">
-        <h2 className="text-body-md font-semibold text-text-primary mb-3">
-          Requests {requests.length > 0 && <span className="text-text-secondary">· {requests.length}</span>}
+        <h2 className="mb-3 text-body-md font-semibold text-text-primary">
+          Requests
+          {requests.length > 0 && <span className="text-text-secondary"> · {requests.length}</span>}
         </h2>
         {requests.length === 0 ? (
           <p className="text-body-sm text-text-secondary">No pending friend requests.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {requests.map((request) => (
-              <li key={request.user.id} className={userRowClass}>
-                <Link to={`/profile/${request.user.id}`} className="flex items-center gap-3 flex-1 min-w-0">
-                  <Avatar src={request.user.avatarUrl} name={request.user.displayName} size="md" />
-                  <span className="flex flex-col min-w-0">
-                    <strong className="text-body-sm text-text-primary truncate">{request.user.displayName}</strong>
+              <li key={request.user.id} className={rowClass}>
+                <Link
+                  to={`/profile/${request.user.id}`}
+                  className="flex min-w-0 flex-1 items-center gap-3"
+                >
+                  <Avatar
+                    src={request.user.avatarUrl}
+                    name={request.user.displayName}
+                    size="md"
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <strong className="truncate text-body-sm text-text-primary">
+                      {request.user.displayName}
+                    </strong>
                     {request.user.username && (
-                      <small className="text-caption-sm text-text-secondary truncate">@{request.user.username}</small>
+                      <small className="truncate text-caption-sm text-text-secondary">
+                        @{request.user.username}
+                      </small>
                     )}
                   </span>
                 </Link>
                 <button
                   type="button"
-                  onClick={() => void acceptRequest(request.user.id)}
-                  className="px-3 py-1.5 text-caption-md font-semibold rounded-xl bg-primary text-text-inverse hover:bg-primary-hover transition-colors"
+                  onClick={() => void handleAccept(request.user.id)}
+                  className={primaryActionClass}
                 >
                   Accept
                 </button>
                 <button
                   type="button"
                   onClick={() => void declineRequest(request.user.id)}
-                  className="px-3 py-1.5 text-caption-md font-semibold rounded-xl border border-border-default text-text-secondary hover:text-text-primary hover:border-border-strong transition-colors"
+                  className={secondaryActionClass}
                 >
                   Decline
                 </button>
@@ -206,34 +275,35 @@ export function FriendsPage() {
 
       {/* Friends */}
       <div>
-        <h2 className="text-body-md font-semibold text-text-primary mb-3">
-          Your friends {friends.length > 0 && <span className="text-text-secondary">· {friends.length}</span>}
+        <h2 className="mb-3 text-body-md font-semibold text-text-primary">
+          Your friends
+          {friends.length > 0 && <span className="text-text-secondary"> · {friends.length}</span>}
         </h2>
         {loading && friends.length === 0 ? (
-          <p className="text-body-sm text-text-secondary">Loading friends…</p>
-        ) : friends.length === 0 ? (
-          <p className="text-body-sm text-text-secondary">
-            No friends yet. Search for people above and send a friend request.
+          <p className="text-body-sm text-text-secondary" role="status">
+            Loading friends…
           </p>
+        ) : friends.length === 0 ? (
+          <div className="flex flex-col items-start gap-3 rounded-lg border border-hairline bg-surface-raised p-6">
+            <span className="flex items-center gap-2 text-body-sm text-text-primary">
+              <Icon name="group" className="text-text-muted" />
+              No friends yet.
+            </span>
+            <p className="text-body-sm text-text-secondary">
+              Search for people above and send a friend request.
+            </p>
+            <button type="button" onClick={focusSearch} className={primaryActionClass}>
+              Find people
+            </button>
+          </div>
         ) : (
           <ul className="flex flex-col gap-2">
             {friends.map((friend) => (
-              <li key={friend.id} className={userRowClass}>
-                <Link to={`/profile/${friend.id}`} className="flex items-center gap-3 flex-1 min-w-0">
-                  <Avatar src={friend.avatarUrl} name={friend.displayName} size="md" />
-                  <span className="flex flex-col min-w-0">
-                    <strong className="text-body-sm text-text-primary truncate">{friend.displayName}</strong>
-                    {friend.username && (
-                      <small className="text-caption-sm text-text-secondary truncate">@{friend.username}</small>
-                    )}
-                  </span>
-                </Link>
-                <FollowButton
-                  userId={friend.id}
-                  initialIsFollowing={friend.isFollowing ?? true}
-                  size="sm"
-                />
-              </li>
+              <FriendRow
+                key={friend.id}
+                friend={friend}
+                highlight={justAccepted.has(friend.id)}
+              />
             ))}
           </ul>
         )}

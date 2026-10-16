@@ -57,9 +57,10 @@ describe('receiptTicks', () => {
 });
 
 describe('isServerFrame', () => {
-  it('accepts the four frozen server frame types', () => {
+  it('accepts the frozen server frame types plus the wave-2 list hint', () => {
     expect(isServerFrame({ type: 'message', message: message() })).toBe(true);
     expect(isServerFrame({ type: 'receipt', messageId: 'm1', userId: 'u2', status: 'read' })).toBe(true);
+    expect(isServerFrame({ type: 'conversations-changed' })).toBe(true);
     expect(isServerFrame({ type: 'pong' })).toBe(true);
     expect(isServerFrame({ type: 'error', code: 'bad', message: 'nope' })).toBe(true);
   });

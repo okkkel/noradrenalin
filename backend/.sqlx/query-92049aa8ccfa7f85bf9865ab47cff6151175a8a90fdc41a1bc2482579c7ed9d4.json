@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)\n            VALUES (?, ?, ?, ?, 0, 0)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "92049aa8ccfa7f85bf9865ab47cff6151175a8a90fdc41a1bc2482579c7ed9d4"
+}
