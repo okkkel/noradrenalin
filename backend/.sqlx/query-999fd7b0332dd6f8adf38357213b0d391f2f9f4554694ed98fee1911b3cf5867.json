@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            UPDATE videos\n            SET hls_playlist_url = ?, thumbnail_url = ?, updated_at = ?\n            WHERE id = ?\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "999fd7b0332dd6f8adf38357213b0d391f2f9f4554694ed98fee1911b3cf5867"
+}
