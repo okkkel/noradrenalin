@@ -46,6 +46,16 @@ pub enum Reaction {
     Dislike,
 }
 
+/// Response shape for `POST`/`DELETE /api/videos/{id}/save` (idempotent).
+///
+/// Wave-2 contract, see `CONTRACTS.md` §13: `{ saved: boolean }` — `true`
+/// after a save (including a repeated save), `false` after an un-save.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveResponse {
+    pub saved: bool,
+}
+
 /// Response shape for `GET /api/videos/{id}/stats`.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +66,8 @@ pub struct VideoStatsResponse {
     pub share_count: i64,
     pub comment_count: i64,
     pub my_reaction: Option<MyReaction>,
+    /// Whether the current viewer has saved this video (wave-2 addition).
+    pub saved: bool,
 }
 
 /// Internal counter snapshot row returned by the repository.
@@ -68,6 +80,7 @@ pub struct StatsRow {
     pub comment_count: i64,
     pub liked: bool,
     pub disliked: bool,
+    pub saved: bool,
 }
 
 impl StatsRow {

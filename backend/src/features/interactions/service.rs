@@ -4,7 +4,7 @@ use crate::core::config::{AppState, Config};
 use crate::core::error::AppError;
 use crate::features::content::types::FeedVideo;
 use crate::features::interactions::types::{
-    Reaction, ReactionResponse, ShareResponse, VideoStatsResponse, ViewCountResponse,
+    Reaction, ReactionResponse, SaveResponse, ShareResponse, VideoStatsResponse, ViewCountResponse,
 };
 use crate::features::interactions::{repository, view_dedup};
 
@@ -49,6 +49,23 @@ pub async fn toggle_reaction(
             .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
 
     Ok(stats.reaction_response())
+}
+
+/// Idempotent save/un-save toggle (wave-2 bookmark).
+///
+/// `saved=true` bookmarks the video, `false` removes the bookmark. Returns the
+/// resulting state; unknown videos map to 404.
+pub async fn save_video(
+    state: &AppState,
+    user_id: Uuid,
+    video_id: &str,
+    saved: bool,
+) -> Result<SaveResponse, AppError> {
+    let saved = repository::set_saved(&state.db, video_id, &user_id.to_string(), saved)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    Ok(SaveResponse { saved })
 }
 
 /// Records a share and returns the new count plus the share URL.
@@ -104,6 +121,7 @@ pub async fn video_stats(
         share_count: stats.share_count,
         comment_count: stats.comment_count,
         my_reaction: stats.my_reaction(),
+        saved: stats.saved,
     })
 }
 

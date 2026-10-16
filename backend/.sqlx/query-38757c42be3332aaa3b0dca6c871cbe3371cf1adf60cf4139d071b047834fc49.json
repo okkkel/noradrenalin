@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT EXISTS(\n            SELECT 1 FROM users\n            WHERE username IS NOT NULL\n              AND LOWER(username) = ?\n              AND id != ?\n        ) as \"taken!: bool\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "taken!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "38757c42be3332aaa3b0dca6c871cbe3371cf1adf60cf4139d071b047834fc49"
+}

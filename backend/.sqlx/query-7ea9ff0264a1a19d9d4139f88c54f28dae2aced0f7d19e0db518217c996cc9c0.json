@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE users\n        SET\n            name = COALESCE(?, name),\n            username = COALESCE(?, username),\n            bio = CASE WHEN ? THEN ? ELSE bio END,\n            picture_url = CASE WHEN ? THEN ? ELSE picture_url END,\n            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')\n        WHERE id = ? AND deleted_at IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "7ea9ff0264a1a19d9d4139f88c54f28dae2aced0f7d19e0db518217c996cc9c0"
+}

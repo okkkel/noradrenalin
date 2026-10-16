@@ -7,6 +7,21 @@ use crate::features::auth::types::{RefreshedTokens, User};
 use crate::features::auth::{password, repository};
 use tracing::{debug, info, warn};
 
+/// Whether the account has been soft-deleted (wave-2 `users.deleted_at`).
+///
+/// The auth repository (frozen) has no deleted filter, so the guard queries
+/// the column directly; every login/refresh path rejects deleted accounts.
+async fn is_deleted(state: &AppState, user_id: &str) -> Result<bool, AppError> {
+    let deleted = sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NOT NULL) AS "deleted!: bool""#,
+        user_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+
+    Ok(deleted)
+}
+
 /// Authenticates a user via Google OAuth ID token.
 ///
 /// Validates the ID token with Google, extracts user info, and either finds
@@ -49,6 +64,13 @@ pub async fn authenticate_google_user(state: &AppState, id_token: &str) -> Resul
     let user =
         repository::get_or_create_user(&state.db, &claims.sub, &email, &name, &claims.picture)
             .await?;
+
+    // Wave-2 soft delete: deleted accounts must not log back in (the row still
+    // exists, so `get_or_create_user` would otherwise resurrect the session).
+    if is_deleted(state, &user.id).await? {
+        warn!(user_id = %user.id, "Auth service: Deleted account attempted Google login");
+        return Err(AuthError::Forbidden.into());
+    }
 
     info!(user_id = %user.id, email = %email, "Auth service: Google authentication successful");
 
@@ -106,6 +128,12 @@ pub async fn authenticate_admin_user(
 
     if user.is_banned {
         warn!(user_id = %user.id, email = %email, "Auth service: Banned admin user attempted login");
+        return Err(AuthError::Forbidden.into());
+    }
+
+    // Wave-2 soft delete: same rejection as banned accounts.
+    if is_deleted(state, &user.id).await? {
+        warn!(user_id = %user.id, email = %email, "Auth service: Deleted admin user attempted login");
         return Err(AuthError::Forbidden.into());
     }
 
@@ -189,6 +217,12 @@ pub async fn refresh_tokens(
     // 3. Check whether the user is banned
     if user.is_banned {
         warn!(user_id = %user.id, "Auth service: Banned user attempted token refresh");
+        return Err(AuthError::Forbidden.into());
+    }
+
+    // Wave-2 soft delete: refresh must not re-issue tokens for deleted accounts.
+    if is_deleted(state, &user.id).await? {
+        warn!(user_id = %user.id, "Auth service: Deleted user attempted token refresh");
         return Err(AuthError::Forbidden.into());
     }
 

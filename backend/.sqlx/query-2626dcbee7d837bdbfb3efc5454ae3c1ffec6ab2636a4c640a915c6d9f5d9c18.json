@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            private_account as \"private_account!: bool\",\n            dm_policy,\n            allow_downloads as \"allow_downloads!: bool\",\n            notify_push as \"notify_push!: bool\",\n            notify_email as \"notify_email!: bool\",\n            notify_mentions as \"notify_mentions!: bool\",\n            autoplay_muted as \"autoplay_muted!: bool\"\n        FROM user_settings\n        WHERE user_id = ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "private_account!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "private_account"
+          }
+        }
+      },
+      {
+        "name": "dm_policy",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "dm_policy"
+          }
+        }
+      },
+      {
+        "name": "allow_downloads!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "allow_downloads"
+          }
+        }
+      },
+      {
+        "name": "notify_push!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "notify_push"
+          }
+        }
+      },
+      {
+        "name": "notify_email!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "notify_email"
+          }
+        }
+      },
+      {
+        "name": "notify_mentions!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "notify_mentions"
+          }
+        }
+      },
+      {
+        "name": "autoplay_muted!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "autoplay_muted"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2626dcbee7d837bdbfb3efc5454ae3c1ffec6ab2636a4c640a915c6d9f5d9c18"
+}

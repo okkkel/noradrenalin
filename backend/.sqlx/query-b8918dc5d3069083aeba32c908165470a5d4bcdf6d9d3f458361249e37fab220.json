@@ -1,0 +1,140 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            u.id,\n            u.username,\n            u.name as display_name,\n            u.email,\n            u.bio,\n            u.picture_url as avatar_url,\n            u.created_at,\n            COALESCE((\n                SELECT COUNT(*)\n                FROM videos v\n                WHERE v.creator_id = u.id\n                  AND v.status = 'ready'\n                  AND v.visibility = 'public'\n            ), 0) as videos_count,\n            COALESCE((\n                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id\n            ), 0) as followers_count,\n            COALESCE((\n                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id\n            ), 0) as following_count,\n            COALESCE((\n                SELECT SUM(vs.like_count)\n                FROM videos v\n                JOIN video_stats vs ON vs.video_id = v.id\n                WHERE v.creator_id = u.id\n            ), 0) as likes_count,\n            EXISTS(\n                SELECT 1 FROM follows f\n                WHERE f.follower_id = ? AND f.following_id = u.id\n            ) as \"is_following!: bool\",\n            EXISTS(\n                SELECT 1 FROM admin_users a WHERE a.user_id = u.id\n            ) as \"has_password!: bool\"\n        FROM users u\n        WHERE u.id = ? AND u.deleted_at IS NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "username",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "display_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "email",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "name": "bio",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "bio"
+          }
+        }
+      },
+      {
+        "name": "avatar_url",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "picture_url"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "videos_count",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "followers_count",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "following_count",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "likes_count",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "is_following!: bool",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "has_password!: bool",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b8918dc5d3069083aeba32c908165470a5d4bcdf6d9d3f458361249e37fab220"
+}

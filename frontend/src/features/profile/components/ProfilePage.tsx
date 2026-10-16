@@ -1,52 +1,165 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { useAuth } from '../../../core/auth/context/AuthContext';
-import { VideoPlayer } from '../../../core/hls/VideoPlayer';
-import { Avatar } from '../../../core/ui';
+import { Avatar, Button } from '../../../core/ui';
 import { FollowButton } from '../../friends/components/FollowButton';
+import { MessageButton } from '../../friends/components/MessageButton';
+import { profileService } from '../api/profileService';
 import { useProfile } from '../hooks/useProfile';
-import { formatDuration } from '../../../core/utils/format';
+import { useVideoList, type UseVideoListReturn } from '../hooks/useVideoList';
+import { EditProfileModal } from './EditProfileModal';
+import { VideoGrid, VideoGridSkeleton } from './VideoGrid';
 
-type ProfileTab = 'videos' | 'following';
+type ProfileTab = 'videos' | 'liked' | 'saved';
+
+/** One profile stat (value above label). */
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex flex-col">
+      <strong className="text-heading-md text-text-primary">{value.toLocaleString()}</strong>
+      <span className="text-caption-sm text-text-secondary">{label}</span>
+    </div>
+  );
+}
+
+/** Cursor-paginated grid of one liked/saved tab, including empty/error states. */
+function PaginatedVideoSection({
+  list,
+  emptyText,
+}: {
+  list: UseVideoListReturn;
+  emptyText: string;
+}) {
+  if (list.status === 'loading' && list.videos.length === 0) {
+    return <VideoGridSkeleton />;
+  }
+
+  if (list.status === 'error' && list.videos.length === 0) {
+    return (
+      <div className="flex min-h-75 flex-col items-center justify-center gap-4 text-text-secondary">
+        <p>{list.error}</p>
+        <Button variant="secondary" onClick={() => void list.retry()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (list.videos.length === 0) {
+    return (
+      <div className="flex min-h-75 items-center justify-center text-text-secondary">
+        <p>{emptyText}</p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <VideoGrid videos={list.videos} />
+      {list.hasMore && (
+        <div className="flex justify-center mt-6">
+          <button
+            type="button"
+            onClick={() => void list.loadMore()}
+            disabled={list.status === 'loading'}
+            className="px-6 py-2.5 text-body-sm font-semibold rounded-xl border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60"
+          >
+            {list.status === 'loading' ? 'Loading…' : 'Load more'}
+          </button>
+        </div>
+      )}
+      {list.status === 'error' && list.videos.length > 0 && (
+        <p className="mt-4 text-center text-caption-md text-error" role="alert">{list.error}</p>
+      )}
+    </>
+  );
+}
 
 /**
- * Profile page with videos grid and following list tabs. The follow button
- * uses the optimistic follow API from `useProfile`; cards open `/video/:id`.
+ * Profile page with videos grid and liked/saved tabs (own profile only).
+ *
+ * Own profile: avatar click uploads a new picture, "Edit profile" opens the
+ * modal, Liked/Saved render the wave-2 lists. Foreign profile: "Message"
+ * (stub of the friends feature) and the shared `FollowButton`; no lists.
  */
 export function ProfilePage() {
   const { userId } = useParams<{ userId: string }>();
   const { currentUser } = useAuth();
 
-  const isOwnProfile = !userId;
   const [tab, setTab] = useState<ProfileTab>('videos');
+  const [editOpen, setEditOpen] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const {
-    profile,
-    videos,
-    loading,
-    error,
-    toggleFollow,
-    isFollowing,
-    isFollowPending,
-    following,
-    hasMoreFollowing,
-    isLoadingFollowing,
-    loadFollowing,
-  } = useProfile(userId, currentUser);
+  const { profile, videos, loading, error, isOwnProfile, refresh, applyProfile } = useProfile(
+    userId,
+    currentUser
+  );
 
-  // Lazy-load the first page of the following list when the tab is opened.
+  const liked = useVideoList(profileService.fetchLikedVideos);
+  const saved = useVideoList(profileService.fetchSavedVideos);
+  const likedStatus = liked.status;
+  const loadLiked = liked.loadMore;
+  const savedStatus = saved.status;
+  const loadSaved = saved.loadMore;
+
+  // Lazy-load the first page of the selected list tab.
   useEffect(() => {
-    if (tab === 'following' && following.length === 0) {
-      void loadFollowing();
+    if (!isOwnProfile) return;
+    if (tab === 'liked' && likedStatus === 'idle') {
+      void loadLiked();
     }
-  }, [tab, following.length, loadFollowing]);
+    if (tab === 'saved' && savedStatus === 'idle') {
+      void loadSaved();
+    }
+  }, [isOwnProfile, tab, likedStatus, loadLiked, savedStatus, loadSaved]);
+
+  const tabs: Array<{ id: ProfileTab; label: string }> = isOwnProfile
+    ? [
+        { id: 'videos', label: 'Videos' },
+        { id: 'liked', label: 'Liked' },
+        { id: 'saved', label: 'Saved' },
+      ]
+    : [{ id: 'videos', label: 'Videos' }];
+  const activeTab = tabs.some((entry) => entry.id === tab) ? tab : 'videos';
+
+  const handleFollowSettled = (confirmed: boolean) => {
+    applyProfile((previous) => {
+      if (previous.isFollowing === confirmed) return previous;
+      return {
+        ...previous,
+        isFollowing: confirmed,
+        followersCount: Math.max(0, previous.followersCount + (confirmed ? 1 : -1)),
+      };
+    });
+  };
+
+  const handleAvatarFile = async (file: File) => {
+    setAvatarUploading(true);
+    setAvatarError(null);
+    try {
+      const updated = await profileService.uploadAvatar(file);
+      applyProfile(() => updated);
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'Avatar upload failed');
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
 
   if (loading) {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-        <div className="flex min-h-75 items-center justify-center text-text-secondary">
-          <p>Loading profile...</p>
+        <div className="flex items-center gap-4 mb-8 animate-pulse" aria-hidden="true">
+          <div className="w-28 h-28 md:w-32 md:h-32 rounded-full bg-surface-high" />
+          <div className="flex flex-col gap-3 flex-1">
+            <div className="h-5 w-48 rounded bg-surface-high" />
+            <div className="h-4 w-32 rounded bg-surface-high" />
+            <div className="h-4 w-64 rounded bg-surface-high" />
+          </div>
         </div>
+        <VideoGridSkeleton />
       </div>
     );
   }
@@ -54,8 +167,11 @@ export function ProfilePage() {
   if (error) {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-        <div className="flex min-h-75 items-center justify-center text-text-secondary">
+        <div className="flex min-h-75 flex-col items-center justify-center gap-4 text-text-secondary">
           <p>{error}</p>
+          <Button variant="secondary" onClick={() => void refresh()}>
+            Try again
+          </Button>
         </div>
       </div>
     );
@@ -80,19 +196,45 @@ export function ProfilePage() {
 
   return (
     <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-      <header className="flex gap-6 mb-8 md:flex-row md:items-center md:justify-between">
-        <div className="flex gap-4 md:flex-row md:items-center">
+      <header className="flex flex-col gap-6 mb-8 md:flex-row md:items-center md:justify-between">
+        <div className="flex gap-4 md:items-center">
           <div className="relative flex-shrink-0">
-            <Avatar
-              src={profile.avatarUrl}
-              name={profile.displayName}
-              size="2xl"
-              className="w-28 h-28 md:w-32 md:h-32 border border-border-subtle"
-            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!isOwnProfile || avatarUploading}
+              aria-label="Change avatar"
+              className={`relative block rounded-full ${
+                isOwnProfile ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary' : ''
+              }`}
+            >
+              <Avatar
+                src={profile.avatarUrl}
+                name={profile.displayName}
+                size="2xl"
+                className="w-28 h-28 md:w-32 md:h-32 border border-border-subtle"
+              />
+              {isOwnProfile && (
+                <span className="absolute bottom-0 right-0 p-1.5 bg-primary rounded-full text-text-inverse shadow-lg transition-colors">
+                  <span className="material-symbols-outlined text-base" aria-hidden="true">
+                    {avatarUploading ? 'progress_activity' : 'camera_alt'}
+                  </span>
+                </span>
+              )}
+            </button>
             {isOwnProfile && (
-              <button className="absolute bottom-0 right-0 p-1.5 bg-primary rounded-full text-text-inverse shadow-lg hover:bg-primary-hover transition-colors" aria-label="Edit avatar">
-                <span className="material-symbols-outlined text-base">camera_alt</span>
-              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                aria-label="Upload avatar"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void handleAvatarFile(file);
+                }}
+              />
             )}
           </div>
           <div className="flex flex-col">
@@ -106,154 +248,86 @@ export function ProfilePage() {
               <p className="text-body-md text-text-primary mt-2 max-w-2xl">{profile.bio}</p>
             )}
             <div className="flex gap-6 mt-4">
-              <div className="flex flex-col">
-                <strong className="text-heading-md text-text-primary">{profile.videosCount}</strong>
-                <span className="text-caption-sm text-text-secondary">Videos</span>
-              </div>
-              <div className="flex flex-col">
-                <strong className="text-heading-md text-text-primary">{profile.followersCount.toLocaleString()}</strong>
-                <span className="text-caption-sm text-text-secondary">Followers</span>
-              </div>
-              <div className="flex flex-col">
-                <strong className="text-heading-md text-text-primary">{profile.followingCount.toLocaleString()}</strong>
-                <span className="text-caption-sm text-text-secondary">Following</span>
-              </div>
+              <Stat label="Videos" value={profile.videosCount} />
+              <Stat label="Followers" value={profile.followersCount} />
+              <Stat label="Following" value={profile.followingCount} />
+              <Stat label="Likes" value={profile.likesCount} />
             </div>
           </div>
         </div>
-        {!isOwnProfile && (
-          <button
-            onClick={() => void toggleFollow()}
-            disabled={isFollowPending}
-            className={`px-6 py-2.5 text-body-sm font-semibold rounded-xl transition-colors disabled:opacity-60 ${
-              isFollowing
-                ? 'bg-surface-high text-text-primary border border-border-default hover:bg-surface-active'
-                : 'bg-primary text-text-inverse hover:bg-primary-hover'
-            }`}
-            type="button"
-          >
-            {isFollowing ? 'Following' : 'Follow'}
-          </button>
-        )}
+
+        <div className="flex items-center gap-3">
+          {isOwnProfile ? (
+            <Button variant="secondary" onClick={() => setEditOpen(true)}>
+              Edit profile
+            </Button>
+          ) : (
+            <>
+              <MessageButton userId={profile.id} />
+              <FollowButton
+                userId={profile.id}
+                initialIsFollowing={profile.isFollowing}
+                onSettled={handleFollowSettled}
+              />
+            </>
+          )}
+        </div>
       </header>
 
+      {avatarError && (
+        <p className="mb-4 text-caption-md text-error" role="alert">{avatarError}</p>
+      )}
+
       <div className="flex gap-2 mb-6" role="tablist" aria-label="Profile sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'videos'}
-          onClick={() => setTab('videos')}
-          className={tabClass(tab === 'videos')}
-        >
-          Videos
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'following'}
-          onClick={() => setTab('following')}
-          className={tabClass(tab === 'following')}
-        >
-          Following · {profile.followingCount}
-        </button>
+        {tabs.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === entry.id}
+            onClick={() => setTab(entry.id)}
+            className={tabClass(activeTab === entry.id)}
+          >
+            {entry.label}
+          </button>
+        ))}
       </div>
 
-      {tab === 'videos' && (
+      {activeTab === 'videos' && (
         <section>
           {videos.length === 0 ? (
             <div className="flex min-h-75 items-center justify-center text-text-secondary">
-              <p>{isOwnProfile ? 'No videos yet. Upload your first video!' : 'No videos available.'}</p>
+              <p>
+                {isOwnProfile
+                  ? 'No videos yet. Upload your first video!'
+                  : 'No videos available.'}
+              </p>
             </div>
           ) : (
-            <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {videos.map((video) => (
-                <Link
-                  key={video.id}
-                  to={`/video/${video.id}`}
-                  className="group relative overflow-hidden rounded-xl border border-border-subtle bg-surface transition-all duration-fast hover:border-border-strong hover:-translate-y-0.5"
-                >
-                  <article>
-                    <div className="relative aspect-card bg-surface-low overflow-hidden">
-                      <VideoPlayer className="w-full h-full" paused video={video} />
-                      <span className="absolute top-2 left-2 z-10 px-2 py-0.5 text-caption-xs font-medium text-text-primary bg-black/50 backdrop-blur-sm rounded-full">
-                        {video.tags[0] ? `#${video.tags[0]}` : 'Video'}
-                      </span>
-                      <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-caption-xs font-medium text-text-primary bg-black/60 rounded">
-                        {formatDuration(video.durationSeconds)}
-                      </span>
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                        <span className="material-symbols-outlined text-4xl text-text-primary drop-shadow-lg">play_circle</span>
-                      </div>
-                    </div>
-                    <div className="p-3 gap-1">
-                      <strong className="block truncate text-body-sm text-text-primary font-medium">{video.title}</strong>
-                      <span className="block truncate text-caption-sm text-text-secondary">@{video.author.username ?? video.author.displayName.toLowerCase().replace(/\s+/g, '.')}</span>
-                      <div className="flex items-center justify-between mt-2 pt-2 border-t border-border-subtle">
-                        <span className="flex items-center gap-1 text-caption-xs text-text-secondary">
-                          <span className="material-symbols-outlined text-base">play_arrow</span>
-                          {video.viewsCount?.toLocaleString() ?? 0}
-                        </span>
-                        <span className="text-caption-xs font-medium text-primary">#{video.tags[0] ?? 'video'}</span>
-                      </div>
-                    </div>
-                  </article>
-                </Link>
-              ))}
-            </div>
+            <VideoGrid videos={videos} />
           )}
         </section>
       )}
 
-      {tab === 'following' && (
+      {activeTab === 'liked' && (
         <section>
-          {isLoadingFollowing && following.length === 0 ? (
-            <div className="flex min-h-75 items-center justify-center text-text-secondary">
-              <p>Loading following list...</p>
-            </div>
-          ) : following.length === 0 ? (
-            <div className="flex min-h-75 items-center justify-center text-text-secondary">
-              <p>{isOwnProfile ? 'You are not following anyone yet.' : 'Not following anyone yet.'}</p>
-            </div>
-          ) : (
-            <>
-              <ul className="flex flex-col gap-2">
-                {following.map((user) => (
-                  <li
-                    key={user.id}
-                    className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 transition-colors hover:border-border-strong"
-                  >
-                    <Link to={`/profile/${user.id}`} className="flex items-center gap-3 flex-1 min-w-0">
-                      <Avatar src={user.avatarUrl} name={user.displayName} size="md" />
-                      <span className="flex flex-col min-w-0">
-                        <strong className="text-body-sm text-text-primary truncate">{user.displayName}</strong>
-                        {user.username && (
-                          <small className="text-caption-sm text-text-secondary truncate">@{user.username}</small>
-                        )}
-                      </span>
-                    </Link>
-                    <FollowButton
-                      userId={user.id}
-                      initialIsFollowing={user.isFollowing ?? true}
-                      size="sm"
-                    />
-                  </li>
-                ))}
-              </ul>
-              {hasMoreFollowing && (
-                <div className="flex justify-center mt-6">
-                  <button
-                    type="button"
-                    onClick={() => void loadFollowing()}
-                    disabled={isLoadingFollowing}
-                    className="px-6 py-2.5 text-body-sm font-semibold rounded-xl border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60"
-                  >
-                    {isLoadingFollowing ? 'Loading…' : 'Load more'}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+          <PaginatedVideoSection list={liked} emptyText="No liked videos yet" />
         </section>
+      )}
+
+      {activeTab === 'saved' && (
+        <section>
+          <PaginatedVideoSection list={saved} emptyText="No saved videos yet" />
+        </section>
+      )}
+
+      {isOwnProfile && (
+        <EditProfileModal
+          open={editOpen}
+          profile={profile}
+          onClose={() => setEditOpen(false)}
+          onSaved={(updated) => applyProfile(() => updated)}
+        />
       )}
     </div>
   );

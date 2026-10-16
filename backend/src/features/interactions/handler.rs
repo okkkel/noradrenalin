@@ -9,7 +9,7 @@ use crate::core::error::AppError;
 use crate::features::content::types::FeedVideo;
 use crate::features::interactions::service;
 use crate::features::interactions::types::{
-    Reaction, ReactionResponse, ShareResponse, VideoStatsResponse, ViewCountResponse,
+    Reaction, ReactionResponse, SaveResponse, ShareResponse, VideoStatsResponse, ViewCountResponse,
 };
 
 #[utoipa::path(
@@ -29,7 +29,8 @@ pub async fn like(
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<ReactionResponse>, AppError> {
-    let response = service::toggle_reaction(&state, user_id, &video_id, Reaction::Like, true).await?;
+    let response =
+        service::toggle_reaction(&state, user_id, &video_id, Reaction::Like, true).await?;
     Ok(Json(response))
 }
 
@@ -50,7 +51,8 @@ pub async fn unlike(
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<ReactionResponse>, AppError> {
-    let response = service::toggle_reaction(&state, user_id, &video_id, Reaction::Like, false).await?;
+    let response =
+        service::toggle_reaction(&state, user_id, &video_id, Reaction::Like, false).await?;
     Ok(Json(response))
 }
 
@@ -95,6 +97,48 @@ pub async fn undislike(
 ) -> Result<Json<ReactionResponse>, AppError> {
     let response =
         service::toggle_reaction(&state, user_id, &video_id, Reaction::Dislike, false).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/videos/{id}/save",
+    params(("id" = String, Path, description = "Video ID")),
+    responses(
+        (status = 200, description = "Video saved (idempotent)", body = SaveResponse),
+        (status = 401, description = "Missing or invalid authentication"),
+        (status = 404, description = "Video not found")
+    ),
+    tag = "interactions"
+)]
+#[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
+pub async fn save(
+    State(state): State<AppState>,
+    Extension(user_id): Extension<Uuid>,
+    Path(video_id): Path<String>,
+) -> Result<Json<SaveResponse>, AppError> {
+    let response = service::save_video(&state, user_id, &video_id, true).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/videos/{id}/save",
+    params(("id" = String, Path, description = "Video ID")),
+    responses(
+        (status = 200, description = "Save removed (idempotent)", body = SaveResponse),
+        (status = 401, description = "Missing or invalid authentication"),
+        (status = 404, description = "Video not found")
+    ),
+    tag = "interactions"
+)]
+#[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
+pub async fn unsave(
+    State(state): State<AppState>,
+    Extension(user_id): Extension<Uuid>,
+    Path(video_id): Path<String>,
+) -> Result<Json<SaveResponse>, AppError> {
+    let response = service::save_video(&state, user_id, &video_id, false).await?;
     Ok(Json(response))
 }
 

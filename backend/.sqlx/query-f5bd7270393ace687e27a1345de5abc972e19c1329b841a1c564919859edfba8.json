@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM saved_videos WHERE user_id = ? AND video_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f5bd7270393ace687e27a1345de5abc972e19c1329b841a1c564919859edfba8"
+}
