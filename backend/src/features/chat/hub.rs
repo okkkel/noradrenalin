@@ -1,36 +1,52 @@
+//! In-memory fan-out hub for chat frames, keyed by user id.
+//!
+//! Every connected socket of a user subscribes to that user's broadcast
+//! channel; services push [`ServerFrame`]s to every user that should see them
+//! (conversation members for messages, the sender for receipts). A single-node
+//! hub is sufficient for the SQLite stack — no external broker is introduced.
+
 use std::collections::HashMap;
 use std::sync::Mutex;
-use tokio::sync::broadcast;
 
-/// In-memory fan-out hub for chat messages, keyed by conversation id.
-///
-/// Wave-0 stub: frozen API, wired to the WebSocket endpoint in wave 1 (agent C).
+use tokio::sync::broadcast;
+use uuid::Uuid;
+
+use super::types::ServerFrame;
+
+/// Broadcast channel capacity per user; slow sockets lag and skip frames rather
+/// than applying back-pressure to the whole server.
+const CHANNEL_CAPACITY: usize = 128;
+
 pub struct ChatHub {
-    channels: Mutex<HashMap<String, broadcast::Sender<String>>>,
+    users: Mutex<HashMap<Uuid, broadcast::Sender<ServerFrame>>>,
 }
 
 impl ChatHub {
     pub fn new() -> Self {
         Self {
-            channels: Mutex::new(HashMap::new()),
+            users: Mutex::new(HashMap::new()),
         }
     }
 
-    /// Subscribes to messages of a conversation, creating the channel on first use.
-    pub fn subscribe(&self, conversation_id: &str) -> broadcast::Receiver<String> {
-        let mut channels = self.channels.lock().expect("chat hub mutex poisoned");
-        channels
-            .entry(conversation_id.to_string())
-            .or_insert_with(|| broadcast::channel(128).0)
+    /// Subscribes to the frame stream of one user, creating the channel on first use.
+    pub fn subscribe(&self, user_id: Uuid) -> broadcast::Receiver<ServerFrame> {
+        let mut users = self.users.lock().expect("chat hub mutex poisoned");
+        users
+            .entry(user_id)
+            .or_insert_with(|| broadcast::channel(CHANNEL_CAPACITY).0)
             .subscribe()
     }
 
-    /// Broadcasts an encoded message frame to all subscribers of a conversation.
-    /// Send failures only mean "no active subscribers" and are ignored on purpose.
-    pub fn broadcast(&self, conversation_id: &str, message: String) {
-        let channels = self.channels.lock().expect("chat hub mutex poisoned");
-        if let Some(sender) = channels.get(conversation_id) {
-            let _ = sender.send(message);
+    /// Pushes a frame to every socket of `user_id`.
+    ///
+    /// Returns the number of receivers the frame was delivered to. `0` simply
+    /// means "user currently offline" and is handled by the callers (chat
+    /// history stays complete in the database).
+    pub fn send_to_user(&self, user_id: Uuid, frame: ServerFrame) -> usize {
+        let users = self.users.lock().expect("chat hub mutex poisoned");
+        match users.get(&user_id) {
+            Some(sender) => sender.send(frame).unwrap_or(0),
+            None => 0,
         }
     }
 }

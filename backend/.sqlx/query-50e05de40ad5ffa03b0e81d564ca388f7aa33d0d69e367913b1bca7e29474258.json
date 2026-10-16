@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT m.id AS \"id!\"\n        FROM messages m\n        JOIN conversation_members cm\n          ON cm.conversation_id = m.conversation_id AND cm.user_id = ?\n        LEFT JOIN message_receipts r\n          ON r.message_id = m.id AND r.user_id = ?\n        WHERE m.sender_id <> ?\n          AND r.delivered_at IS NULL\n        ORDER BY m.created_at ASC, m.id ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "50e05de40ad5ffa03b0e81d564ca388f7aa33d0d69e367913b1bca7e29474258"
+}

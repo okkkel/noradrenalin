@@ -1,7 +1,7 @@
-use sqlx::SqlitePool;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+use super::jobs::{self, TransitionOutcome, UploadJobStatus};
 use super::repository;
 use super::session_repository::{self, UploadSession};
 use super::types::{
@@ -36,16 +36,19 @@ struct PendingVideoMetadata {
     tags: Option<String>,
 }
 
-/// Creates a pending video record in the database.
+/// Creates a pending video record plus its upload job in one transaction.
 ///
-/// The video is inserted with status `Pending` and will be picked up by the
-/// background processing worker for transcoding and moderation.
+/// The video is inserted with status `Pending` (mapped to `upload_jobs.status =
+/// 'queued'`) and will be picked up by the background processing worker for
+/// transcoding and moderation. Writing `videos`, `video_tags`, `upload_jobs`
+/// and `upload_job_events` together guarantees the status endpoint and SSE
+/// stream never observe a video without its job.
 async fn create_pending_video(
-    pool: &SqlitePool,
+    state: &AppState,
     metadata: PendingVideoMetadata,
     creator_id: Uuid,
     raw_file_key: String,
-) -> Result<Video, AppError> {
+) -> Result<(Video, TransitionOutcome), AppError> {
     let now = chrono::Utc::now().timestamp();
 
     let video = Video {
@@ -71,8 +74,29 @@ async fn create_pending_video(
         updated_at: now,
     };
 
-    repository::insert_video(pool, &video).await?;
-    Ok(video)
+    let mut tx = state.db.begin().await?;
+    repository::insert_video_conn(&mut tx, &video).await?;
+    let job_id = jobs::insert_job_conn(
+        &mut tx,
+        &video.id.to_string(),
+        &creator_id.to_string(),
+        UploadJobStatus::Queued,
+        None,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+
+    let outcome = TransitionOutcome {
+        job_id,
+        user_id: creator_id.to_string(),
+        video_id: video.id.to_string(),
+        status: UploadJobStatus::Queued,
+        detail: None,
+    };
+    jobs::publish(state, &outcome);
+
+    Ok((video, outcome))
 }
 
 /// Initiates a multipart upload session for a video file.
@@ -264,8 +288,8 @@ pub async fn complete_multipart_upload(
 
     session_repository::update_session_status(&state.db, &session.id, "completed").await?;
 
-    let video = create_pending_video(
-        &state.db,
+    let (video, job) = create_pending_video(
+        state,
         PendingVideoMetadata {
             title: req.title,
             description: req.description,
@@ -291,7 +315,13 @@ pub async fn complete_multipart_upload(
             UploadError::QueueFull
         })?;
 
-    info!(user_id = %user_id, session_id = %req.session_id, video_id = %video.id, "Upload service: Multipart upload completed and video queued for processing");
+    info!(
+        user_id = %user_id,
+        session_id = %req.session_id,
+        video_id = %video.id,
+        job_id = %job.job_id,
+        "Upload service: Multipart upload completed and video queued for processing"
+    );
 
     Ok(video)
 }
@@ -315,10 +345,18 @@ pub async fn abort_multipart_upload(
     debug!(user_id = %user_id, session_id = %session_id, "Upload service: Aborting multipart upload");
 
     let session = load_owned_active_session(state, user_id, session_id).await?;
-    let _ = state
+    if let Err(err) = state
         .r2_client
         .abort_multipart_upload(&session.object_key, &session.s3_upload_id)
-        .await;
+        .await
+    {
+        warn!(
+            user_id = %user_id,
+            session_id = %session_id,
+            error = %err,
+            "Upload service: Failed to abort multipart upload in storage; marking session aborted locally"
+        );
+    }
     session_repository::update_session_status(&state.db, &session.id, "aborted").await?;
 
     info!(user_id = %user_id, session_id = %session_id, "Upload service: Multipart upload aborted");

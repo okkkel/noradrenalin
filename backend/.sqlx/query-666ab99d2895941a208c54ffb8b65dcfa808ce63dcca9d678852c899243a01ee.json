@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE upload_jobs\n        SET status = 'ready', error_message = NULL, updated_at = ?\n        WHERE id = ?\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "666ab99d2895941a208c54ffb8b65dcfa808ce63dcca9d678852c899243a01ee"
+}

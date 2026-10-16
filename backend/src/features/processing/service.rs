@@ -1,27 +1,85 @@
-use tracing::{debug, error, info, warn};
+use std::time::Instant;
+
+use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::core::config::AppState;
 use crate::core::error::ProcessingError;
 use crate::features::processing::moderation::ContentModerator;
 use crate::features::processing::transcoder::VideoTranscoder;
+use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
+
+/// Portrait policy (F7-6): landscape videos are rejected unless `ALLOW_LANDSCAPE=true`.
+///
+/// Returns the rejection reason when `width > height` and landscape is disabled.
+pub fn landscape_policy_error(
+    allow_landscape: bool,
+    width: u32,
+    height: u32,
+) -> Option<&'static str> {
+    if !allow_landscape && width > height {
+        Some("landscape not supported")
+    } else {
+        None
+    }
+}
+
+/// Applies the `rejected` transition (videos + upload_jobs + event, one
+/// transaction), publishes it and deletes the raw file. Delete failures are
+/// logged but do not change the outcome.
+async fn reject_video(
+    state: &AppState,
+    video_id: Uuid,
+    raw_file_key: &str,
+    reason: &str,
+) -> Result<(), ProcessingError> {
+    let spec = TransitionSpec {
+        job_status: UploadJobStatus::Rejected,
+        error_message: Some(reason.to_string()),
+        detail: Some(reason.to_string()),
+        only_if_video_status: None,
+    };
+    jobs::transition_and_publish(state, video_id, spec).await?;
+
+    let step_started = Instant::now();
+    match state.r2_client.delete_file(raw_file_key).await {
+        Ok(()) => debug!(
+            step = "delete_raw",
+            elapsed_ms = step_started.elapsed().as_millis() as u64,
+            "Processing service: deleted raw file after rejection"
+        ),
+        Err(err) => warn!(
+            step = "delete_raw",
+            elapsed_ms = step_started.elapsed().as_millis() as u64,
+            raw_file_key = %raw_file_key,
+            error = %err,
+            "Processing service: failed to delete raw file after rejection"
+        ),
+    }
+
+    Ok(())
+}
 
 /// Processes an uploaded video end-to-end:
 /// 1. Download raw file from Cloudflare R2
-/// 2. Extract frames & evaluate safety with ONNX models (violence & NSFW)
-/// 3. If flagged: mark rejected, delete raw file, and exit
-/// 4. If safe: transcode to 720p HLS fMP4 (.m4s), generate thumbnail
-/// 5. Upload all segments and playlist to R2
-/// 6. Delete original raw video from R2
-/// 7. Update database record to 'ready' with stream URLs
+/// 2. Probe metadata (ffprobe) and enforce the portrait-only policy
+/// 3. Extract frames & evaluate safety with ONNX models (violence & NSFW)
+/// 4. If flagged: mark rejected, delete raw file, and exit
+/// 5. If safe: transcode to 720p HLS fMP4 (.m4s), generate thumbnail
+/// 6. Upload all segments and playlist to R2
+/// 7. Delete original raw video from R2
+/// 8. Update database record to 'ready' with stream URLs
+///
+/// Every status transition writes `videos`, `upload_jobs` and `upload_job_events`
+/// in one transaction and is published on `AppState.job_events` (SSE fan-out).
+/// Each step logs its duration for pipeline observability (Q1-3).
 #[tracing::instrument(skip(state), fields(video_id = %video_id))]
 pub async fn process_video_pipeline(
     state: &AppState,
     video_id: Uuid,
 ) -> Result<(), ProcessingError> {
-    let now = chrono::Utc::now().timestamp();
-
-    debug!("Processing service: Starting video processing pipeline");
+    let pipeline_started = Instant::now();
+    info!("Processing service: Starting video processing pipeline");
 
     // 1. Fetch current video record from database
     let video_row = sqlx::query!(
@@ -39,20 +97,13 @@ pub async fn process_video_pipeline(
     let raw_file_key = video_row.raw_file_key;
     debug!(raw_file_key = %raw_file_key, "Processing service: Found video record");
 
-    // 2. Transition status to 'processing'
-    sqlx::query!(
-        r#"
-        UPDATE videos
-        SET status = 'processing', updated_at = ?
-        WHERE id = ?
-        "#,
-        now,
-        video_id.to_string(),
-    )
-    .execute(&state.db)
-    .await?;
-
-    info!(raw_file_key = %raw_file_key, "Transitioned video to processing status");
+    // 2. Transition status to 'processing' (videos + upload_jobs + event, one transaction)
+    if let Some(outcome) =
+        jobs::transition_and_publish(state, video_id, TransitionSpec::new(UploadJobStatus::Processing))
+            .await?
+    {
+        debug!(job_id = %outcome.job_id, "Transitioned video to processing status");
+    }
 
     // 3. Set up working directory
     let temp_dir = tempfile::tempdir()?;
@@ -65,24 +116,58 @@ pub async fn process_video_pipeline(
 
     // Step 1: Download raw video from Cloudflare R2 / S3
     info!("Step 1: Downloading raw video from R2/S3...");
+    let step_started = Instant::now();
     state
         .r2_client
         .download_file(&raw_file_key, &raw_download_path)
         .await?;
 
-    debug!(download_path = %raw_download_path.display(), "Processing service: Raw video downloaded");
+    debug!(
+        step = "download",
+        elapsed_ms = step_started.elapsed().as_millis() as u64,
+        "Processing service: Step completed"
+    );
 
-    // Step 2 & 3: Frame extraction & AI Moderation (Violence & NSFW)
-    info!("Step 2 & 3: Extracting frames and running AI moderation...");
+    // Step 2: Probe metadata and enforce the portrait-only policy (F7-6)
+    let probe = VideoTranscoder::probe_video(&raw_download_path)?;
+    info!(
+        step = "probe",
+        duration_seconds = probe.duration_seconds,
+        width = probe.width,
+        height = probe.height,
+        "Processing service: ffprobe result"
+    );
+
+    if let Some(reason) =
+        landscape_policy_error(state.config.allow_landscape, probe.width, probe.height)
+    {
+        warn!(
+            width = probe.width,
+            height = probe.height,
+            reason = %reason,
+            "Processing service: Rejecting landscape video (portrait-only policy)"
+        );
+        reject_video(state, video_id, &raw_file_key, reason).await?;
+        return Err(ProcessingError::ContentFlagged {
+            reason: reason.to_string(),
+            violence_score: 0.0,
+            nsfw_score: 0.0,
+        });
+    }
+
+    // Step 3 & 4: Frame extraction & AI Moderation (Violence & NSFW)
+    info!("Step 3 & 4: Extracting frames and running AI moderation...");
+    let step_started = Instant::now();
     let sample_frames =
         VideoTranscoder::extract_sample_frames(&raw_download_path, &frames_dir, 5).await?;
-
-    debug!(frame_count = sample_frames.len(), "Processing service: Frames extracted");
 
     let moderator = ContentModerator::new(&state.config)?;
     let mod_result = moderator.evaluate_frames(&sample_frames)?;
 
     debug!(
+        step = "moderate",
+        elapsed_ms = step_started.elapsed().as_millis() as u64,
+        frame_count = sample_frames.len(),
         violence_score = %mod_result.violence_score,
         nsfw_score = %mod_result.nsfw_score,
         is_safe = %mod_result.is_safe,
@@ -101,22 +186,7 @@ pub async fn process_video_pipeline(
             "Video violated safety guidelines; rejecting and deleting raw file"
         );
 
-        // Update database status to 'rejected'
-        let reject_time = chrono::Utc::now().timestamp();
-        sqlx::query!(
-            r#"
-            UPDATE videos
-            SET status = 'rejected', updated_at = ?
-            WHERE id = ?
-            "#,
-            reject_time,
-            video_id.to_string(),
-        )
-        .execute(&state.db)
-        .await?;
-
-        // Delete raw video from R2 storage
-        let _ = state.r2_client.delete_file(&raw_file_key).await;
+        reject_video(state, video_id, &raw_file_key, &reason).await?;
 
         return Err(ProcessingError::ContentFlagged {
             reason,
@@ -125,23 +195,27 @@ pub async fn process_video_pipeline(
         });
     }
 
-    // Step 4: Transcode to 720p and generate fMP4 HLS (.m4s) segments
-    info!("Step 4: Transcoding to 720p fMP4 HLS segments...");
+    // Step 5: Transcode to 720p and generate fMP4 HLS (.m4s) segments
+    info!("Step 5: Transcoding to 720p fMP4 HLS segments...");
+    let step_started = Instant::now();
     let hls_artifacts =
         VideoTranscoder::transcode_to_hls_fmp4(&raw_download_path, &hls_output_dir).await?;
 
     debug!(
+        step = "transcode",
+        elapsed_ms = step_started.elapsed().as_millis() as u64,
         duration_seconds = %hls_artifacts.duration_seconds,
         segment_count = %hls_artifacts.media_segments.len(),
         has_thumbnail = %hls_artifacts.thumbnail_path.exists(),
         "Processing service: Transcoding completed"
     );
 
-    // Step 5: Upload all generated assets to R2/S3
-    info!("Step 5: Uploading HLS segments, playlist, and thumbnail to R2...");
+    // Step 6: Upload all generated assets to R2/S3
+    info!("Step 6: Uploading HLS segments, playlist, and thumbnail to R2...");
+    let step_started = Instant::now();
     let s3_prefix = format!("videos/{video_id}");
 
-    // 5a. Upload init.mp4
+    // 6a. Upload init.mp4
     let init_key = format!("{s3_prefix}/init.mp4");
     state
         .r2_client
@@ -149,7 +223,7 @@ pub async fn process_video_pipeline(
         .await?;
     debug!(key = %init_key, "Processing service: Uploaded init segment");
 
-    // 5b. Upload media segments (.m4s)
+    // 6b. Upload media segments (.m4s)
     for seg_path in &hls_artifacts.media_segments {
         if let Some(file_name) = seg_path.file_name().and_then(|n| n.to_str()) {
             let seg_key = format!("{s3_prefix}/{file_name}");
@@ -161,7 +235,7 @@ pub async fn process_video_pipeline(
     }
     debug!(segment_count = %hls_artifacts.media_segments.len(), "Processing service: Uploaded media segments");
 
-    // 5c. Upload playlist.m3u8
+    // 6c. Upload playlist.m3u8
     let playlist_key = format!("{s3_prefix}/playlist.m3u8");
     state
         .r2_client
@@ -173,7 +247,7 @@ pub async fn process_video_pipeline(
         .await?;
     debug!(key = %playlist_key, "Processing service: Uploaded playlist");
 
-    // 5d. Upload thumbnail.jpg
+    // 6d. Upload thumbnail.jpg
     let thumbnail_key = format!("{s3_prefix}/thumbnail.jpg");
     if hls_artifacts.thumbnail_path.exists() {
         state
@@ -183,47 +257,81 @@ pub async fn process_video_pipeline(
         debug!(key = %thumbnail_key, "Processing service: Uploaded thumbnail");
     }
 
-    // Step 6: Delete old original raw video from R2
-    info!(raw_file_key = %raw_file_key, "Step 6: Deleting original raw video from R2...");
-    if let Err(err) = state.r2_client.delete_file(&raw_file_key).await {
-        warn!(raw_file_key = %raw_file_key, error = %err, "Failed to delete original raw video key");
-    } else {
-        debug!(raw_file_key = %raw_file_key, "Processing service: Deleted original raw video");
+    debug!(
+        step = "upload_hls",
+        elapsed_ms = step_started.elapsed().as_millis() as u64,
+        "Processing service: Step completed"
+    );
+
+    // Step 7: Delete old original raw video from R2
+    info!(raw_file_key = %raw_file_key, "Step 7: Deleting original raw video from R2...");
+    let step_started = Instant::now();
+    match state.r2_client.delete_file(&raw_file_key).await {
+        Ok(()) => debug!(
+            step = "delete_raw",
+            elapsed_ms = step_started.elapsed().as_millis() as u64,
+            raw_file_key = %raw_file_key,
+            "Processing service: Deleted original raw video"
+        ),
+        Err(err) => warn!(
+            step = "delete_raw",
+            elapsed_ms = step_started.elapsed().as_millis() as u64,
+            raw_file_key = %raw_file_key,
+            error = %err,
+            "Failed to delete original raw video key"
+        ),
     }
 
-    // Step 7: Update database record to 'ready'
-    info!("Step 7: Updating database record to ready status...");
+    // Step 8: Update database record to 'ready' (videos + upload_jobs + event, one transaction)
+    info!("Step 8: Updating database record to ready status...");
     let playlist_public_url = state.r2_client.public_url(&playlist_key);
     let thumbnail_public_url = state.r2_client.public_url(&thumbnail_key);
-    let finish_time = chrono::Utc::now().timestamp();
 
-    sqlx::query(
-        r#"
-        UPDATE videos
-        SET status = 'ready',
-            hls_playlist_url = ?,
-            thumbnail_url = ?,
-            duration_seconds = ?,
-            error_message = NULL,
-            updated_at = ?
-        WHERE id = ?
-        "#,
+    let ready_outcome = jobs::apply_ready_transition(
+        &state.db,
+        video_id,
+        &playlist_public_url,
+        Some(&thumbnail_public_url),
+        hls_artifacts.duration_seconds,
     )
-    .bind(&playlist_public_url)
-    .bind(&thumbnail_public_url)
-    .bind(hls_artifacts.duration_seconds)
-    .bind(finish_time)
-    .bind(video_id.to_string())
-    .execute(&state.db)
     .await?;
+
+    if let Some(outcome) = &ready_outcome {
+        jobs::publish(state, outcome);
+    }
 
     info!(
         video_id = %video_id,
         playlist = %playlist_public_url,
         thumbnail = %thumbnail_public_url,
         duration = %hls_artifacts.duration_seconds,
+        total_elapsed_ms = pipeline_started.elapsed().as_millis() as u64,
         "Video processing pipeline completed successfully"
     );
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_landscape_policy_rejects_landscape_by_default() {
+        assert_eq!(
+            landscape_policy_error(false, 1920, 1080),
+            Some("landscape not supported")
+        );
+    }
+
+    #[test]
+    fn test_landscape_policy_allows_portrait_and_square() {
+        assert_eq!(landscape_policy_error(false, 1080, 1920), None);
+        assert_eq!(landscape_policy_error(false, 1080, 1080), None);
+    }
+
+    #[test]
+    fn test_landscape_policy_can_be_disabled_by_config() {
+        assert_eq!(landscape_policy_error(true, 1920, 1080), None);
+    }
 }

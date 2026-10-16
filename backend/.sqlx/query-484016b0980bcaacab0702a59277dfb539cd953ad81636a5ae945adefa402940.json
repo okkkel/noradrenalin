@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            SELECT status AS \"status!\", error_message\n            FROM upload_jobs\n            WHERE video_id = ?\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "status!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_jobs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "error_message",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_jobs",
+            "name": "error_message"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "484016b0980bcaacab0702a59277dfb539cd953ad81636a5ae945adefa402940"
+}

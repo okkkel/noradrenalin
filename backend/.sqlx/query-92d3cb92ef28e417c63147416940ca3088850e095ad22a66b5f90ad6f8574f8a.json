@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO upload_job_events (job_id, status, detail, at)\n        VALUES (?, ?, ?, ?)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "92d3cb92ef28e417c63147416940ca3088850e095ad22a66b5f90ad6f8574f8a"
+}
