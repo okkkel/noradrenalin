@@ -97,3 +97,15 @@ export interface MyVideosResponse {
   videos: MyVideo[];
   total: number;
 }
+
+/**
+ * Response of `GET /api/users/{id}/public-key` (wave 3, E2E).
+ *
+ * All fields are `null` when the user never published a key; the endpoint
+ * itself is 404 for unknown/soft-deleted users.
+ */
+export interface PublicKeyResponse {
+  publicKey: string | null;
+  alg: string | null;
+  updatedAt: number | null;
+}

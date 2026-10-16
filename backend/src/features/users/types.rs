@@ -18,6 +18,15 @@ pub const MAX_AVATAR_BYTES: i64 = 5 * 1024 * 1024;
 /// Minimum length of a new password (`POST /api/users/me/password`).
 pub const MIN_PASSWORD_CHARS: usize = 8;
 
+/// Maximum accepted length of a base64url identity public key (wave 3).
+///
+/// A raw uncompressed P-256 point is 65 bytes ≈ 86 base64url characters; the
+/// limit leaves headroom for future encodings without ever accepting blobs.
+pub const MAX_PUBLIC_KEY_CHARS: usize = 128;
+
+/// The only accepted identity key algorithm (`ecdh-p256`, wave 3 E2E).
+pub const E2E_PUBLIC_KEY_ALG: &str = "ecdh-p256";
+
 /// Default/maximum page size of the saved/liked video lists.
 pub const VIDEO_LIST_PAGE_DEFAULT: i64 = 20;
 pub const VIDEO_LIST_PAGE_MAX: i64 = 50;
@@ -200,6 +209,31 @@ pub struct ChangePasswordRequest {
 pub struct DeleteAccountRequest {
     #[serde(default)]
     pub password: Option<String>,
+}
+
+/// Request shape of `PUT /api/users/me/public-key` (wave 3, E2E).
+///
+/// The key is stored **verbatim** (after shape validation); the server never
+/// derives, wraps or interprets it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PutPublicKeyRequest {
+    /// Raw ECDH P-256 public key, base64url (unpadded), 1–128 characters.
+    pub public_key: String,
+    /// Algorithm identifier; only `ecdh-p256` is accepted.
+    pub alg: String,
+}
+
+/// Response shape of `GET /api/users/{id}/public-key` (wave 3, E2E).
+///
+/// A user without a published key answers with all fields `null` (200); an
+/// unknown or soft-deleted id answers 404 like the other user lookups.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicKeyResponse {
+    pub public_key: Option<String>,
+    pub alg: Option<String>,
+    pub updated_at: Option<i64>,
 }
 
 /// Query parameters of `GET /api/users/me/saved` and `.../liked`.

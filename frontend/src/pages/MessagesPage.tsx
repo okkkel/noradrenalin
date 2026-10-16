@@ -21,6 +21,7 @@ import { ConversationList } from '../features/chat/components/ConversationList';
 import { MessageThread } from '../features/chat/components/MessageThread';
 import { NewMessageDialog } from '../features/chat/components/NewMessageDialog';
 import { VideoPickerModal } from '../features/chat/components/VideoPickerModal';
+import { notEncryptedHint } from '../features/chat/e2e';
 import { useChat } from '../features/chat/useChat';
 import { socialApi } from '../features/friends/api/friends';
 import { useStartConversation } from '../features/friends/hooks/useStartConversation';
@@ -160,6 +161,8 @@ export function MessagesPage() {
     socketStatus,
     lastError,
     clearLastError,
+    decryptedBodies,
+    peerEncryptionAvailable,
   } = chat;
 
   const { start: startChat, error: startChatError } = useStartConversation();
@@ -168,6 +171,8 @@ export function MessagesPage() {
     conversations.find((conversation) => conversation.id === activeConversationId) ?? null;
   const peerName = activeConversation?.peer.displayName ?? 'Conversation';
   const socketWarning = socketWarningFor(socketStatus);
+  const encryptionWarning =
+    peerEncryptionAvailable === false ? notEncryptedHint(peerName) : null;
 
   // Deep link: the route param is the single source of truth for the open thread.
   useEffect(() => {
@@ -279,6 +284,7 @@ export function MessagesPage() {
             void refreshConversations();
           }}
           onNewMessage={() => setNewMessageOpen(true)}
+          decryptedBodies={decryptedBodies}
         />
       </aside>
 
@@ -340,11 +346,13 @@ export function MessagesPage() {
               onLoadOlder={() => {
                 void loadOlder();
               }}
+              decryptedBodies={decryptedBodies}
             />
 
             <ChatComposer
               disabled={false}
               socketWarning={socketWarning}
+              encryptionWarning={encryptionWarning}
               onSendText={(body) => {
                 void sendText(body);
               }}

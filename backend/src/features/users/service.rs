@@ -7,8 +7,9 @@ use crate::features::users::error::UsersError;
 use crate::features::users::repository;
 use crate::features::users::types::{
     ALLOWED_AVATAR_CONTENT_TYPES, AvatarPresignRequest, AvatarPresignResponse, AvatarUploadMode,
-    ChangePasswordRequest, DmPolicy, MAX_AVATAR_BYTES, MAX_BIO_CHARS, MAX_DISPLAY_NAME_CHARS,
-    MIN_PASSWORD_CHARS, UpdateProfileRequest, UpdateSettingsRequest, UserProfile, UserSettingsDto,
+    ChangePasswordRequest, DmPolicy, E2E_PUBLIC_KEY_ALG, MAX_AVATAR_BYTES, MAX_BIO_CHARS,
+    MAX_DISPLAY_NAME_CHARS, MAX_PUBLIC_KEY_CHARS, MIN_PASSWORD_CHARS, PublicKeyResponse,
+    PutPublicKeyRequest, UpdateProfileRequest, UpdateSettingsRequest, UserProfile, UserSettingsDto,
     UserVideosResponse, VIDEO_LIST_PAGE_DEFAULT, VIDEO_LIST_PAGE_MAX, VideoListQuery,
     VideoListResponse,
 };
@@ -162,6 +163,83 @@ fn is_valid_username(username: &str) -> bool {
                 || character.is_ascii_digit()
                 || matches!(character, '.' | '_')
         })
+}
+
+/// `base64url` (unpadded) with 1–[`MAX_PUBLIC_KEY_CHARS`] characters.
+///
+/// The server validates shape only; the key is never parsed or used.
+pub fn is_valid_public_key(public_key: &str) -> bool {
+    let length = public_key.chars().count();
+    (1..=MAX_PUBLIC_KEY_CHARS).contains(&length)
+        && public_key
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+}
+
+/// Validates and stores the caller's identity public key
+/// (`PUT /api/users/me/public-key`, wave 3 E2E).
+///
+/// Rules: `alg` must be the whitelisted `ecdh-p256`; `publicKey` must be
+/// base64url with at most [`MAX_PUBLIC_KEY_CHARS`] characters. The value is
+/// stored verbatim and never logged.
+pub async fn set_public_key(
+    state: &AppState,
+    user_id: Uuid,
+    request: PutPublicKeyRequest,
+) -> Result<(), UsersError> {
+    if request.alg != E2E_PUBLIC_KEY_ALG {
+        return Err(UsersError::Validation(format!(
+            "Unsupported key algorithm; expected '{E2E_PUBLIC_KEY_ALG}'"
+        )));
+    }
+    if !is_valid_public_key(&request.public_key) {
+        return Err(UsersError::Validation(format!(
+            "publicKey must be 1–{MAX_PUBLIC_KEY_CHARS} base64url characters"
+        )));
+    }
+
+    let now = chrono::Utc::now().timestamp();
+    let affected = repository::upsert_identity_public_key(
+        &state.db,
+        &user_id.to_string(),
+        &request.public_key,
+        &request.alg,
+        now,
+    )
+    .await?;
+
+    if affected == 0 {
+        return Err(UsersError::NotFound("User not found".to_string()));
+    }
+
+    // Never log the key material itself — length only.
+    tracing::info!(
+        user_id = %user_id,
+        key_chars = request.public_key.chars().count(),
+        alg = %request.alg,
+        "identity public key stored"
+    );
+
+    Ok(())
+}
+
+/// Loads another user's identity public key (`GET /api/users/{id}/public-key`).
+///
+/// 404 for unknown/soft-deleted users (same semantics as `GET /users/{id}`);
+/// an active user without a key answers with all-`None` fields.
+pub async fn get_public_key(
+    pool: &sqlx::SqlitePool,
+    user_id: &str,
+) -> Result<PublicKeyResponse, UsersError> {
+    let row = repository::find_identity_public_key(pool, user_id)
+        .await?
+        .ok_or_else(|| UsersError::NotFound("User not found".to_string()))?;
+
+    Ok(PublicKeyResponse {
+        public_key: row.public_key,
+        alg: row.alg,
+        updated_at: row.updated_at,
+    })
 }
 
 /// Loads the user's settings, lazily creating the default row on first access.
@@ -500,6 +578,19 @@ mod tests {
             "ümlaut",
         ] {
             assert!(!is_valid_username(invalid), "'{invalid}' must be invalid");
+        }
+    }
+
+    #[test]
+    fn test_public_key_validation() {
+        assert!(is_valid_public_key("AQID"));
+        assert!(is_valid_public_key("abc-_DEF012"));
+        assert!(is_valid_public_key(&"a".repeat(MAX_PUBLIC_KEY_CHARS)));
+
+        assert!(!is_valid_public_key(""));
+        assert!(!is_valid_public_key(&"a".repeat(MAX_PUBLIC_KEY_CHARS + 1)));
+        for invalid in ["with space", "plus+", "slash/", "equals=", "ümlaut", "dot."] {
+            assert!(!is_valid_public_key(invalid), "'{invalid}' must be invalid");
         }
     }
 

@@ -13,8 +13,9 @@ use crate::features::auth::{password, service as auth_service};
 use crate::features::interactions::tests::{seed_user, test_env};
 use crate::features::users::error::UsersError;
 use crate::features::users::types::{
-    AvatarPresignRequest, AvatarUploadMode, ChangePasswordRequest, DmPolicy, UpdateProfileRequest,
-    UpdateSettingsRequest, VideoListQuery,
+    AvatarPresignRequest, AvatarUploadMode, ChangePasswordRequest, DmPolicy, E2E_PUBLIC_KEY_ALG,
+    MAX_PUBLIC_KEY_CHARS, PutPublicKeyRequest, UpdateProfileRequest, UpdateSettingsRequest,
+    VideoListQuery,
 };
 use crate::features::users::{repository, service};
 
@@ -737,4 +738,158 @@ async fn liked_list_mirrors_the_saved_list_shape() {
         .expect("liked after removal");
     assert_eq!(list.videos.len(), 1);
     assert_eq!(list.videos[0].id, v1);
+}
+
+fn public_key_request(public_key: &str, alg: &str) -> PutPublicKeyRequest {
+    PutPublicKeyRequest {
+        public_key: public_key.to_string(),
+        alg: alg.to_string(),
+    }
+}
+
+#[tokio::test]
+async fn public_key_roundtrip_stores_and_returns_the_exact_key() {
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let user_uuid = Uuid::parse_str(&user).unwrap();
+    let other = seed_user(&pool, None).await;
+
+    // No key yet: the lookup answers with all-None fields (200 semantics).
+    let empty = service::get_public_key(&state.db, &user)
+        .await
+        .expect("lookup ok");
+    assert!(empty.public_key.is_none());
+    assert!(empty.alg.is_none());
+    assert!(empty.updated_at.is_none());
+
+    // A raw P-256 point encoded as base64url is accepted verbatim.
+    let key = "BNoRDY2dJ1j8oOZ2f8jE9y2c7l4QwWnW4zWz7cJ0kLmN1oPqRsTuVwXyZ-_0123456789abcdef";
+    service::set_public_key(
+        &state,
+        user_uuid,
+        public_key_request(key, E2E_PUBLIC_KEY_ALG),
+    )
+    .await
+    .expect("store key");
+
+    let stored = service::get_public_key(&state.db, &user)
+        .await
+        .expect("lookup ok");
+    assert_eq!(stored.public_key.as_deref(), Some(key), "verbatim storage");
+    assert_eq!(stored.alg.as_deref(), Some(E2E_PUBLIC_KEY_ALG));
+    assert!(
+        stored.updated_at.is_some_and(|at| at > 0),
+        "updatedAt must be a real timestamp"
+    );
+
+    // The other user's lookup is independent and empty.
+    let other_lookup = service::get_public_key(&state.db, &other)
+        .await
+        .expect("other lookup ok");
+    assert!(other_lookup.public_key.is_none());
+
+    // Re-publishing overwrites the stored key (key rotation).
+    let rotated = "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ";
+    service::set_public_key(
+        &state,
+        user_uuid,
+        public_key_request(rotated, E2E_PUBLIC_KEY_ALG),
+    )
+    .await
+    .expect("rotate key");
+    let stored = service::get_public_key(&state.db, &user)
+        .await
+        .expect("lookup ok");
+    assert_eq!(stored.public_key.as_deref(), Some(rotated));
+}
+
+#[tokio::test]
+async fn public_key_validation_rejects_bad_shapes() {
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let user_uuid = Uuid::parse_str(&user).unwrap();
+
+    // Empty key → 422.
+    let result = service::set_public_key(
+        &state,
+        user_uuid,
+        public_key_request("", E2E_PUBLIC_KEY_ALG),
+    )
+    .await;
+    assert!(matches!(result, Err(UsersError::Validation(_))));
+
+    // Overlong key → 422 (boundary: exactly the limit passes).
+    let overlong = "a".repeat(MAX_PUBLIC_KEY_CHARS + 1);
+    let result = service::set_public_key(
+        &state,
+        user_uuid,
+        public_key_request(&overlong, E2E_PUBLIC_KEY_ALG),
+    )
+    .await;
+    assert!(matches!(result, Err(UsersError::Validation(_))));
+    let at_limit = "a".repeat(MAX_PUBLIC_KEY_CHARS);
+    service::set_public_key(
+        &state,
+        user_uuid,
+        public_key_request(&at_limit, E2E_PUBLIC_KEY_ALG),
+    )
+    .await
+    .expect("key at the char limit is accepted");
+
+    // Non-base64url characters → 422.
+    for invalid in [
+        "has space",
+        "has+plus",
+        "has/slash",
+        "has=padding",
+        "ümlaut",
+    ] {
+        let result = service::set_public_key(
+            &state,
+            user_uuid,
+            public_key_request(invalid, E2E_PUBLIC_KEY_ALG),
+        )
+        .await;
+        assert!(
+            matches!(result, Err(UsersError::Validation(_))),
+            "'{invalid}' must be rejected"
+        );
+    }
+
+    // Unknown algorithms → 422 (whitelist).
+    let result =
+        service::set_public_key(&state, user_uuid, public_key_request("AQID", "rsa-2048")).await;
+    assert!(matches!(result, Err(UsersError::Validation(_))));
+
+    // Nothing invalid was persisted: the last valid key is still stored.
+    let stored = service::get_public_key(&state.db, &user)
+        .await
+        .expect("lookup ok");
+    assert_eq!(stored.public_key.as_deref(), Some(at_limit.as_str()));
+}
+
+#[tokio::test]
+async fn public_key_lookup_404s_for_unknown_and_deleted_users() {
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+
+    // Unknown id → 404 semantics.
+    let result = service::get_public_key(&state.db, "no-such-user").await;
+    assert!(matches!(result, Err(UsersError::NotFound(_))));
+
+    // Soft-deleted users disappear exactly like on `GET /users/{id}`.
+    sqlx::query("UPDATE users SET deleted_at = 999 WHERE id = ?")
+        .bind(&user)
+        .execute(&pool)
+        .await
+        .expect("soft delete");
+    let result = service::get_public_key(&state.db, &user).await;
+    assert!(matches!(result, Err(UsersError::NotFound(_))));
+    let result = service::set_public_key(
+        &state,
+        Uuid::parse_str(&user).unwrap(),
+        public_key_request("AQID", E2E_PUBLIC_KEY_ALG),
+    )
+    .await;
+    assert!(matches!(result, Err(UsersError::NotFound(_))));
 }

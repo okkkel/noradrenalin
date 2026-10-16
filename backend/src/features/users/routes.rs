@@ -37,7 +37,9 @@ pub fn router() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(MAX_AVATAR_BYTES as usize + 1024)),
         )
         .route("/me/password", post(handler::change_password))
+        .route("/me/public-key", put(handler::put_public_key))
         .route("/me/videos", get(handler::my_videos))
         .route("/{id}", get(handler::get_user))
         .route("/{id}/videos", get(handler::user_videos))
+        .route("/{id}/public-key", get(handler::get_public_key))
 }

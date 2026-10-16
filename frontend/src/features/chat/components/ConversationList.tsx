@@ -23,6 +23,8 @@ export interface ConversationListProps {
   onRetry: () => void;
   /** Opens the "new message" dialog (optional). */
   onNewMessage?: () => void;
+  /** Decrypted plaintexts of `enc:v1:` last messages, keyed by message id. */
+  decryptedBodies: ReadonlyMap<string, string | null>;
 }
 
 export function ConversationList({
@@ -34,6 +36,7 @@ export function ConversationList({
   onSelect,
   onRetry,
   onNewMessage,
+  decryptedBodies,
 }: ConversationListProps) {
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase();
@@ -43,12 +46,16 @@ export function ConversationList({
     return conversations.filter((conversation) => {
       const peerName = conversation.peer.displayName.toLowerCase();
       const username = (conversation.peer.username ?? '').toLowerCase();
-      const preview = previewText(conversation.lastMessage, selfUserId).toLowerCase();
+      const preview = previewText(
+        conversation.lastMessage,
+        selfUserId,
+        conversation.lastMessage ? decryptedBodies.get(conversation.lastMessage.id) : undefined,
+      ).toLowerCase();
       return (
         peerName.includes(term) || username.includes(term) || preview.includes(term)
       );
     });
-  }, [conversations, term, selfUserId]);
+  }, [conversations, term, selfUserId, decryptedBodies]);
 
   return (
     <div className="flex h-full flex-col bg-surface-raised">
@@ -148,7 +155,13 @@ export function ConversationList({
                     </span>
                     <span className="mt-0.5 flex items-center justify-between gap-2">
                       <span className="truncate text-caption-md text-text-secondary">
-                        {previewText(conversation.lastMessage, selfUserId)}
+                        {previewText(
+                          conversation.lastMessage,
+                          selfUserId,
+                          conversation.lastMessage
+                            ? decryptedBodies.get(conversation.lastMessage.id)
+                            : undefined,
+                        )}
                       </span>
                       {conversation.unreadCount > 0 && (
                         <span

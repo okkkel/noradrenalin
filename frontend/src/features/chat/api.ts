@@ -10,6 +10,7 @@ import type {
   MessagesPage,
   MyVideo,
   MyVideosResponse,
+  PublicKeyResponse,
 } from './types';
 
 function fail(message: string): never {
@@ -100,4 +101,33 @@ export async function fetchMyVideos(): Promise<MyVideo[]> {
   const response = await apiClient.get<MyVideosResponse>('/api/users/me/videos');
   if (!response.ok) fail(response.error.message || 'Could not load your videos');
   return response.data.videos;
+}
+
+/**
+ * `GET /api/users/{id}/public-key` — E2E identity public key of a user
+ * (wave 3). Unknown/soft-deleted users answer 404; active users without a
+ * published key answer with all-null fields.
+ */
+export async function fetchUserPublicKey(userId: string): Promise<PublicKeyResponse> {
+  const response = await apiClient.get<PublicKeyResponse>(
+    `/api/users/${encodeURIComponent(userId)}/public-key`,
+  );
+  if (!response.ok) fail(response.error.message || 'Could not load the public key');
+  return response.data;
+}
+
+/**
+ * `PUT /api/users/me/public-key` — publishes the local E2E identity public
+ * key (wave 3). Idempotent on the server.
+ */
+export async function publishMyPublicKey(
+  publicKey: string,
+  alg = 'ecdh-p256',
+): Promise<void> {
+  const response = await apiClient.put<unknown>(
+    '/api/users/me/public-key',
+    JSON.stringify({ publicKey, alg }),
+    { headers: { 'Content-Type': 'application/json' } },
+  );
+  if (!response.ok) fail(response.error.message || 'Could not publish the public key');
 }

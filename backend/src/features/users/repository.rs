@@ -211,6 +211,79 @@ pub async fn active_user_exists(pool: &SqlitePool, user_id: &str) -> Result<bool
     Ok(row.exists)
 }
 
+/// Stored identity public key material of a user (wave 3, E2E).
+///
+/// All fields are `None` for users that never published a key.
+#[derive(Debug, Clone, Default)]
+pub struct IdentityKeyRow {
+    pub public_key: Option<String>,
+    pub alg: Option<String>,
+    pub updated_at: Option<i64>,
+}
+
+/// Stores (or replaces) the identity public key of an active user.
+///
+/// Returns the number of affected rows (0 when the user is gone/deleted).
+/// The key material is written verbatim — no parsing, no canonicalisation.
+pub async fn upsert_identity_public_key(
+    pool: &SqlitePool,
+    user_id: &str,
+    public_key: &str,
+    alg: &str,
+    now: i64,
+) -> Result<u64, sqlx::Error> {
+    debug!("Users repository: Upserting identity public key");
+
+    let result = sqlx::query!(
+        r#"
+        UPDATE users
+        SET
+            identity_public_key = ?,
+            identity_key_alg = ?,
+            identity_key_updated_at = ?,
+            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE id = ? AND deleted_at IS NULL
+        "#,
+        public_key,
+        alg,
+        now,
+        user_id
+    )
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected())
+}
+
+/// Loads the identity key material of an active user.
+///
+/// `None` means "no such active user" (404 semantics); `Some(row)` with all
+/// fields `None` means "user exists but never published a key".
+pub async fn find_identity_public_key(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> Result<Option<IdentityKeyRow>, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT
+            identity_public_key,
+            identity_key_alg,
+            identity_key_updated_at
+        FROM users
+        WHERE id = ? AND deleted_at IS NULL
+        "#,
+        user_id
+    )
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|row| IdentityKeyRow {
+        public_key: row.identity_public_key,
+        alg: row.identity_key_alg,
+        updated_at: row.identity_key_updated_at,
+    }))
+}
+
 /// Stored settings row (`user_settings`).
 #[derive(Debug, Clone)]
 pub struct SettingsRow {

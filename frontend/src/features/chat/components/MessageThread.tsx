@@ -11,6 +11,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 
+import { isEnvelope } from '../../../core/crypto/e2e';
 import { Icon } from '../../../core/ui';
 import { dayKey, formatClock, formatDayLabel } from '../chatFormat';
 import { receiptTicks, type ReceiptTicks } from '../chatState';
@@ -25,6 +26,11 @@ export interface MessageThreadProps {
   loadingOlder: boolean;
   nextCursor: string | null;
   onLoadOlder: () => void;
+  /**
+   * Decrypted plaintext of `enc:v1:` bodies keyed by message id (`null` =
+   * locked on this device; missing = still being decrypted).
+   */
+  decryptedBodies: ReadonlyMap<string, string | null>;
 }
 
 /** Distance from the bottom (px) that still counts as "following the thread". */
@@ -85,6 +91,7 @@ export function MessageThread({
   loadingOlder,
   nextCursor,
   onLoadOlder,
+  decryptedBodies,
 }: MessageThreadProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
@@ -189,6 +196,8 @@ export function MessageThread({
         {messages.map((message, index) => {
           const own = message.senderId === selfUserId;
           const ticks = receiptTicks(message, selfUserId);
+          const encrypted = isEnvelope(message.body);
+          const decrypted = encrypted ? decryptedBodies.get(message.id) : undefined;
           const previous = index > 0 ? messages[index - 1] : null;
           const showDaySeparator =
             previous === null || dayKey(previous.createdAt) !== dayKey(message.createdAt);
@@ -213,10 +222,31 @@ export function MessageThread({
                   }`}
                 >
                   <VideoCard message={message} />
-                  {message.body && (
-                    <p className="whitespace-pre-wrap break-words text-body-sm">{message.body}</p>
+                  {encrypted ? (
+                    typeof decrypted === 'string' ? (
+                      <p className="whitespace-pre-wrap break-words text-body-sm">{decrypted}</p>
+                    ) : (
+                      <p className="flex items-center gap-1.5 text-body-sm italic text-text-secondary">
+                        <Icon name="lock" size={14} className="flex-shrink-0" />
+                        {decrypted === null
+                          ? 'Encrypted message (cannot be decrypted on this device)'
+                          : 'Encrypted message…'}
+                      </p>
+                    )
+                  ) : (
+                    message.body && (
+                      <p className="whitespace-pre-wrap break-words text-body-sm">{message.body}</p>
+                    )
                   )}
                   <div className="mt-1 flex items-center justify-end gap-1 text-text-secondary">
+                    {encrypted && typeof decrypted === 'string' && (
+                      <Icon
+                        name="lock"
+                        size={12}
+                        className="text-sage"
+                        ariaLabel="End-to-end encrypted"
+                      />
+                    )}
                     <span className="text-caption-xs">{formatClock(message.createdAt)}</span>
                     {ticks && <Ticks ticks={ticks} />}
                   </div>

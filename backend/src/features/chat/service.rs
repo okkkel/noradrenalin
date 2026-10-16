@@ -11,7 +11,8 @@ use uuid::Uuid;
 use super::error::ChatError;
 use super::repository::{self, MESSAGE_PAGE_SIZE};
 use super::types::{
-    ClientFrame, ConversationDto, MessageDto, MessagesPage, ReceiptStatus, ServerFrame,
+    ClientFrame, ConversationDto, MAX_MESSAGE_CHARS, MessageDto, MessagesPage, ReceiptStatus,
+    ServerFrame,
 };
 use crate::core::config::AppState;
 
@@ -125,6 +126,14 @@ pub async fn send_message(
                 return Err(ChatError::BadRequest(
                     "Text messages need a non-empty body".to_string(),
                 ));
+            }
+            // Wave 3: the body is an opaque blob (plain text or an `enc:v1:…`
+            // envelope). Only the length is validated; the content is never
+            // parsed, transformed or logged.
+            if body.chars().count() > MAX_MESSAGE_CHARS {
+                return Err(ChatError::BadRequest(format!(
+                    "Text messages must be at most {MAX_MESSAGE_CHARS} characters"
+                )));
             }
             ("text", Some(body), None)
         }
@@ -1052,5 +1061,131 @@ mod tests {
             recv_frame(&mut rx_b).await,
             ServerFrame::ConversationsChanged
         ));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_text_body_limit_is_8192_chars(pool: SqlitePool) {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        seed_user(&pool, a, "Alice").await;
+        seed_user(&pool, b, "Bob").await;
+        let state = test_state(pool).await;
+        let conversation = create_or_get_conversation(&state, a, b).await.unwrap();
+
+        // Exactly at the limit passes …
+        let at_limit = "a".repeat(MAX_MESSAGE_CHARS);
+        let message = send_message(
+            &state,
+            a,
+            &conversation,
+            "text",
+            Some(at_limit.clone()),
+            None,
+        )
+        .await
+        .expect("body at the character limit is accepted");
+        assert_eq!(message.body.as_deref(), Some(at_limit.as_str()));
+
+        // … one character more is rejected (no row is written).
+        let over_limit = "a".repeat(MAX_MESSAGE_CHARS + 1);
+        let result = send_message(&state, a, &conversation, "text", Some(over_limit), None).await;
+        match result {
+            Err(ChatError::BadRequest(reason)) => {
+                assert!(
+                    reason.contains("8192"),
+                    "rejection reason names the limit: {reason}"
+                );
+            }
+            other => panic!("expected bad_request, got {other:?}"),
+        }
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE conversation_id = ?")
+                .bind(&conversation)
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(count, 1, "rejected messages must not be persisted");
+
+        // The limit counts characters, not bytes (multibyte-safe).
+        let multibyte = "🦀".repeat(MAX_MESSAGE_CHARS);
+        let message = send_message(
+            &state,
+            a,
+            &conversation,
+            "text",
+            Some(multibyte.clone()),
+            None,
+        )
+        .await
+        .expect("multibyte bodies count characters");
+        assert_eq!(message.body.as_deref(), Some(multibyte.as_str()));
+    }
+
+    /// Wave 3: bodies are opaque. An `enc:v1:…` envelope is stored and
+    /// fanned out **byte-identically** through the WebSocket handler path and
+    /// the shared service path the REST handler uses.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_message_body_is_opaque_and_unchanged(pool: SqlitePool) {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        seed_user(&pool, a, "Alice").await;
+        seed_user(&pool, b, "Bob").await;
+        let state = test_state(pool).await;
+        let conversation = create_or_get_conversation(&state, a, b).await.unwrap();
+
+        // Realistic envelope shape (base64url segments only).
+        let envelope = format!(
+            "enc:v1:{}:{}:{}",
+            "A".repeat(86),
+            "B".repeat(16),
+            "C".repeat(600)
+        );
+
+        // WebSocket path: `ClientFrame::Send` → `handle_client_frame`.
+        let mut rx_b = state.chat_hub.subscribe(b);
+        handle_client_frame(
+            &state,
+            a,
+            ClientFrame::Send {
+                conversation_id: conversation.clone(),
+                kind: "text".to_string(),
+                body: Some(envelope.clone()),
+                video_id: None,
+            },
+        )
+        .await;
+        let frame = recv_frame(&mut rx_b).await;
+        let ws_message = match frame {
+            ServerFrame::Message { message } => message,
+            other => panic!("expected message frame, got {other:?}"),
+        };
+        assert_eq!(
+            ws_message.body.as_deref(),
+            Some(envelope.as_str()),
+            "the WS frame carries the envelope unchanged"
+        );
+
+        // REST path: `handler::post_message` delegates to `send_message`.
+        let rest_message = send_message(
+            &state,
+            a,
+            &conversation,
+            "text",
+            Some(envelope.clone()),
+            None,
+        )
+        .await
+        .expect("REST send accepts the envelope");
+        assert_eq!(rest_message.body.as_deref(), Some(envelope.as_str()));
+
+        // Persisted rows are identical to what the sender submitted (the
+        // server never rewrites, trims or re-encodes message bodies).
+        for id in [ws_message.id, rest_message.id] {
+            let stored = repository::load_message(&state.db, &id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.body.as_deref(), Some(envelope.as_str()));
+        }
     }
 }
