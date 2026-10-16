@@ -2,14 +2,29 @@
  * Small formatting helpers of the chat UI (pure).
  */
 
+import { isEnvelope } from '../../core/crypto/e2e';
 import type { MessageDto } from './types';
 
-/** One-line preview of a conversation's last message. */
-export function previewText(message: MessageDto | null, selfUserId: string): string {
+/**
+ * One-line preview of a conversation's last message.
+ *
+ * `enc:v1:` envelopes render the decrypted plaintext when available; without
+ * one (locked on this device or still being decrypted) they show a lock
+ * placeholder instead of the raw ciphertext.
+ */
+export function previewText(
+  message: MessageDto | null,
+  selfUserId: string,
+  decryptedBody?: string | null,
+): string {
   if (!message) return 'No messages yet';
   const prefix = message.senderId === selfUserId ? 'You: ' : '';
   if (message.kind === 'video') {
     return `${prefix}🎬 ${message.video?.title ?? 'Video'}`;
+  }
+  if (isEnvelope(message.body)) {
+    if (typeof decryptedBody === 'string') return `${prefix}${decryptedBody}`;
+    return `${prefix}🔒 Encrypted message`;
   }
   return `${prefix}${message.body ?? ''}`;
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE users\n        SET\n            identity_public_key = ?,\n            identity_key_alg = ?,\n            identity_key_updated_at = ?,\n            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')\n        WHERE id = ? AND deleted_at IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "677a52e277c64d9462fe9bc9d9b29b56382e8d6f2f2eaf1672b0f1c912e14743"
+}

@@ -22,6 +22,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::features::content::types::VideoAuthor;
 
+/// Maximum length of a text message body in characters (wave 3).
+///
+/// The wave-2 contract reserved 4000 characters for the E2E wave; the limit is
+/// raised to 8192 so E2E envelopes (`enc:v1:…`, the body the server stores)
+/// still fit comfortably. The server validates the limit only — bodies are
+/// opaque and never parsed or logged.
+pub const MAX_MESSAGE_CHARS: usize = 8192;
+
 /// A frame sent by the chat client over the WebSocket.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]

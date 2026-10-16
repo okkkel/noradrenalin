@@ -12,8 +12,8 @@ use crate::features::users::error::UsersError;
 use crate::features::users::service;
 use crate::features::users::types::{
     AvatarPresignRequest, AvatarPresignResponse, ChangePasswordRequest, DeleteAccountRequest,
-    UpdateProfileRequest, UpdateSettingsRequest, UserProfile, UserSettingsDto, UserVideosResponse,
-    VideoListQuery, VideoListResponse,
+    PublicKeyResponse, PutPublicKeyRequest, UpdateProfileRequest, UpdateSettingsRequest,
+    UserProfile, UserSettingsDto, UserVideosResponse, VideoListQuery, VideoListResponse,
 };
 
 #[utoipa::path(
@@ -362,4 +362,64 @@ pub async fn change_password(
 ) -> Result<StatusCode, UsersError> {
     service::change_password(&state, user_id, request).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Publishes the caller's E2E identity public key
+/// (`PUT /api/users/me/public-key`, wave 3).
+///
+/// Idempotent: re-publishing the same (or a rotated) key simply overwrites the
+/// stored value. The private key never leaves the client.
+#[utoipa::path(
+    put,
+    path = "/api/users/me/public-key",
+    request_body = PutPublicKeyRequest,
+    responses(
+        (status = 204, description = "Public key stored"),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "User not found"),
+        (status = 422, description = "Key validation failed")
+    ),
+    security(
+        ("bearer_auth" = [])
+    ),
+    tag = "users"
+)]
+#[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
+pub async fn put_public_key(
+    State(state): State<AppState>,
+    Extension(user_id): Extension<Uuid>,
+    Json(request): Json<PutPublicKeyRequest>,
+) -> Result<StatusCode, UsersError> {
+    service::set_public_key(&state, user_id, request).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Returns a user's E2E identity public key
+/// (`GET /api/users/{id}/public-key`, wave 3).
+///
+/// Public key material by design (no secrets); 404 for unknown or soft-deleted
+/// users, all-`None` fields for active users without a published key.
+#[utoipa::path(
+    get,
+    path = "/api/users/{id}/public-key",
+    params(
+        ("id" = String, Path, description = "User ID")
+    ),
+    responses(
+        (status = 200, description = "Public key lookup result (fields null when unpublished)", body = PublicKeyResponse),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "User not found")
+    ),
+    security(
+        ("bearer_auth" = [])
+    ),
+    tag = "users"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn get_public_key(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<PublicKeyResponse>, UsersError> {
+    let response = service::get_public_key(&state.db, &id).await?;
+    Ok(Json(response))
 }

@@ -44,6 +44,27 @@ describe('previewText', () => {
   it('handles video messages without embedded video info', () => {
     expect(previewText(message({ kind: 'video', body: null }), 'u1')).toBe('🎬 Video');
   });
+
+  it('renders the decrypted plaintext of envelope messages when available', () => {
+    const envelope = message({ body: 'enc:v1:AAAA:BBBB:CCCC' });
+    expect(previewText(envelope, 'u1', 'decrypted preview')).toBe('decrypted preview');
+    expect(previewText({ ...envelope, senderId: 'u1' }, 'u1', 'decrypted preview')).toBe(
+      'You: decrypted preview',
+    );
+  });
+
+  it('shows a lock placeholder for envelope messages without plaintext', () => {
+    const envelope = message({ body: 'enc:v1:AAAA:BBBB:CCCC' });
+    expect(previewText(envelope, 'u1', null)).toBe('🔒 Encrypted message');
+    expect(previewText(envelope, 'u1')).toBe('🔒 Encrypted message');
+    expect(previewText({ ...envelope, senderId: 'u1' }, 'u1')).toBe('You: 🔒 Encrypted message');
+  });
+
+  it('never exposes raw ciphertext and keeps plaintext untouched', () => {
+    const envelope = message({ body: 'enc:v1:AAAA:BBBB:CCCC' });
+    expect(previewText(envelope, 'u1')).not.toContain('enc:v1:');
+    expect(previewText(message({ body: 'plain preview' }), 'u1', null)).toBe('plain preview');
+  });
 });
 
 describe('formatListTime', () => {

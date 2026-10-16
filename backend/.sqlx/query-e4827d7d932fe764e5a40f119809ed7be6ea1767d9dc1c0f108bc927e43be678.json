@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            identity_public_key,\n            identity_key_alg,\n            identity_key_updated_at\n        FROM users\n        WHERE id = ? AND deleted_at IS NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "identity_public_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "identity_public_key"
+          }
+        }
+      },
+      {
+        "name": "identity_key_alg",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "identity_key_alg"
+          }
+        }
+      },
+      {
+        "name": "identity_key_updated_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "identity_key_updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "e4827d7d932fe764e5a40f119809ed7be6ea1767d9dc1c0f108bc927e43be678"
+}

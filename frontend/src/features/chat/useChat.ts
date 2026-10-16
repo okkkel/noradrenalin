@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { isEnvelope } from '../../core/crypto/e2e';
 import { logger } from '../../core/logger';
 import {
   createReconnectingSocket,
@@ -29,6 +30,14 @@ import {
   markRead as restMarkRead,
   postMessage,
 } from './api';
+import {
+  decryptChatBody,
+  encryptChatBody,
+  ensureIdentityPublished,
+  fitsMessageLimit,
+  getPeerPublicKey,
+  TOO_LONG_MESSAGE,
+} from './e2e';
 import {
   applyFrameToConversations,
   applyFrameToThread,
@@ -63,6 +72,16 @@ export interface UseChatResult {
   socketStatus: SocketStatus;
   lastError: string | null;
   clearLastError: () => void;
+  /**
+   * Decrypted plaintext of `enc:v1:` message bodies keyed by message id
+   * (`null` = locked on this device); plaintext bodies are not listed.
+   */
+  decryptedBodies: ReadonlyMap<string, string | null>;
+  /**
+   * Whether the active peer has a published encryption key: `true`/`false`
+   * once known, `null` while unknown (no conversation open or lookup failed).
+   */
+  peerEncryptionAvailable: boolean | null;
 }
 
 function nowSec(): number {
@@ -84,17 +103,44 @@ export function useChat(selfUserId: string): UseChatResult {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [socketStatus, setSocketStatus] = useState<SocketStatus>('connecting');
   const [lastError, setLastError] = useState<string | null>(null);
+  const [decryptedBodies, setDecryptedBodies] = useState<ReadonlyMap<string, string | null>>(
+    () => new Map(),
+  );
+  const [peerEncryptionAvailable, setPeerEncryptionAvailable] = useState<boolean | null>(null);
 
   const socketRef = useRef<ReconnectingSocket | null>(null);
   const activeRef = useRef<string | null>(null);
+  const activePeerIdRef = useRef<string | null>(null);
   const selfIdRef = useRef(selfUserId);
   const openRequestRef = useRef(0);
   const frameHandlerRef = useRef<(frame: unknown) => void>(() => {});
+  const conversationsRef = useRef<ConversationDto[]>([]);
+  const decryptedBodiesRef = useRef<ReadonlyMap<string, string | null>>(new Map());
+  const decryptingRef = useRef(new Set<string>());
 
   useEffect(() => {
     // Synced in an effect (not during render) so frame handling always sees
     // the latest user id without re-creating the socket.
     selfIdRef.current = selfUserId;
+  }, [selfUserId]);
+
+  useEffect(() => {
+    // Synced in an effect so `openConversation`/`sendText` always resolve the
+    // peer of the latest conversation list without re-creating callbacks.
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  useEffect(() => {
+    decryptedBodiesRef.current = decryptedBodies;
+  }, [decryptedBodies]);
+
+  // Wave 3: create the local E2E identity if needed and publish its public
+  // key once per session (idempotent; failures degrade to plaintext chat).
+  useEffect(() => {
+    if (!selfUserId) return;
+    void ensureIdentityPublished(selfUserId).catch((error) => {
+      logger.warn('chat: E2E identity setup failed', error);
+    });
   }, [selfUserId]);
 
   const socketSend = useCallback((frame: ClientFrame): boolean => {
@@ -239,12 +285,30 @@ export function useChat(selfUserId: string): UseChatResult {
       openRequestRef.current = requestId;
 
       activeRef.current = conversationId;
+      activePeerIdRef.current =
+        conversationsRef.current.find((conversation) => conversation.id === conversationId)?.peer
+          .id ?? null;
       setActiveConversationId(conversationId);
       setConversations((previous) => markConversationRead(previous, conversationId));
       setMessages([]);
       setNextCursor(null);
       setMessagesLoading(true);
       setLastError(null);
+      setPeerEncryptionAvailable(null);
+
+      // Wave 3: refresh the peer's key state for this thread (a key published
+      // after the cache entry was created must be picked up on re-open).
+      const peerId = activePeerIdRef.current;
+      if (peerId) {
+        void getPeerPublicKey(peerId, { refresh: true })
+          .then((key) => {
+            if (openRequestRef.current === requestId) setPeerEncryptionAvailable(key !== null);
+          })
+          .catch((error) => {
+            logger.warn('chat: peer public key lookup failed', error);
+            if (openRequestRef.current === requestId) setPeerEncryptionAvailable(null);
+          });
+      }
 
       try {
         const page = await fetchMessages(conversationId);
@@ -274,10 +338,12 @@ export function useChat(selfUserId: string): UseChatResult {
   const closeConversation = useCallback(() => {
     openRequestRef.current += 1;
     activeRef.current = null;
+    activePeerIdRef.current = null;
     setActiveConversationId(null);
     setMessages([]);
     setNextCursor(null);
     setMessagesLoading(false);
+    setPeerEncryptionAvailable(null);
   }, []);
 
   const loadOlder = useCallback(async () => {
@@ -295,6 +361,45 @@ export function useChat(selfUserId: string): UseChatResult {
       setLoadingOlder(false);
     }
   }, [nextCursor, loadingOlder]);
+
+  /**
+   * Decrypts `enc:v1:` bodies (thread messages and conversation previews)
+   * into {@link decryptedBodies}. Decryption is deterministic, so each id is
+   * resolved once; in-flight ids are skipped on re-runs.
+   */
+  const runDecryption = useCallback(async (candidates: (MessageDto | null)[]) => {
+    const targets: { id: string; body: string }[] = [];
+    for (const message of candidates) {
+      if (!message || !isEnvelope(message.body)) continue;
+      if (decryptedBodiesRef.current.has(message.id) || decryptingRef.current.has(message.id)) {
+        continue;
+      }
+      decryptingRef.current.add(message.id);
+      targets.push({ id: message.id, body: message.body });
+    }
+    for (const target of targets) {
+      const plaintext = await decryptChatBody(target.body).catch(() => null);
+      decryptingRef.current.delete(target.id);
+      setDecryptedBodies((previous) => {
+        if (previous.has(target.id)) return previous;
+        const next = new Map(previous);
+        next.set(target.id, plaintext);
+        return next;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    // Deferred to a microtask so the async state updates do not run directly
+    // inside the effect body.
+    void Promise.resolve().then(() => runDecryption(messages));
+  }, [messages, runDecryption]);
+
+  useEffect(() => {
+    void Promise.resolve().then(() =>
+      runDecryption(conversations.map((conversation) => conversation.lastMessage)),
+    );
+  }, [conversations, runDecryption]);
 
   /** Sends via WebSocket when open, otherwise tries REST and queues on failure. */
   const dispatchSend = useCallback(
@@ -338,7 +443,38 @@ export function useChat(selfUserId: string): UseChatResult {
       const conversationId = activeRef.current;
       const text = body.trim();
       if (!conversationId || !text) return;
-      await dispatchSend({ type: 'send', conversationId, kind: 'text', body: text });
+
+      // Wave 3: encrypt for the peer when possible; never downgrade silently.
+      const peerId = activePeerIdRef.current;
+      if (!peerId) {
+        // Without a known peer the recipient's key cannot be verified.
+        setLastError(
+          "Could not determine the recipient's encryption key — the message was not sent.",
+        );
+        return;
+      }
+
+      let outgoingBody: string;
+      try {
+        const envelope = await encryptChatBody(peerId, text);
+        if (envelope === null) {
+          // Peer has not enabled encryption: plaintext plus a composer hint.
+          if (!fitsMessageLimit(text)) {
+            setLastError(TOO_LONG_MESSAGE);
+            return;
+          }
+          setPeerEncryptionAvailable(false);
+          outgoingBody = text;
+        } else {
+          setPeerEncryptionAvailable(true);
+          outgoingBody = envelope;
+        }
+      } catch (error) {
+        setLastError(errorMessageOf(error));
+        return;
+      }
+
+      await dispatchSend({ type: 'send', conversationId, kind: 'text', body: outgoingBody });
     },
     [dispatchSend],
   );
@@ -389,5 +525,7 @@ export function useChat(selfUserId: string): UseChatResult {
     socketStatus,
     lastError,
     clearLastError,
+    decryptedBodies,
+    peerEncryptionAvailable,
   };
 }

@@ -14,6 +14,11 @@ export interface ChatComposerProps {
   disabled: boolean;
   /** Discreet hint while the socket is reconnecting (`null` when connected). */
   socketWarning: string | null;
+  /**
+   * Discreet hint while the peer has no E2E key and messages are sent as
+   * plaintext (`null` when the thread is encrypted or the state is unknown).
+   */
+  encryptionWarning: string | null;
   onSendText: (body: string) => void;
   onOpenVideoPicker: () => void;
 }
@@ -21,6 +26,7 @@ export interface ChatComposerProps {
 export function ChatComposer({
   disabled,
   socketWarning,
+  encryptionWarning,
   onSendText,
   onOpenVideoPicker,
 }: ChatComposerProps) {
@@ -50,6 +56,15 @@ export function ChatComposer({
       {socketWarning && (
         <p className="mb-1.5 px-1 text-caption-sm text-text-muted" role="status">
           {socketWarning}
+        </p>
+      )}
+      {encryptionWarning && (
+        <p
+          className="mb-1.5 flex items-center gap-1 px-1 text-caption-sm text-text-muted"
+          role="status"
+        >
+          <Icon name="lock_open" size={14} />
+          {encryptionWarning}
         </p>
       )}
       <div className="flex items-end gap-2">
