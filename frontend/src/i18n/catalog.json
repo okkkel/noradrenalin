@@ -380,5 +380,14 @@
   "chat.page.deep_link_error": { "en": "This conversation is not available.", "de": "Diese Unterhaltung ist nicht verfügbar." },
   "chat.suggestions.title": { "en": "Start a chat with your friends", "de": "Starte einen Chat mit deinen Freunden" },
   "chat.suggestions.hint": { "en": "Pick a friend below — the conversation opens right away.", "de": "Wähle unten einen Freund aus — die Unterhaltung öffnet sich sofort." },
-  "chat.suggestions.empty": { "en": "Add friends first, then start chatting here.", "de": "Füge zuerst Freunde hinzu und starte dann hier den Chat." }
+  "chat.suggestions.empty": { "en": "Add friends first, then start chatting here.", "de": "Füge zuerst Freunde hinzu und starte dann hier den Chat." },
+  "app.loading_profile": { "en": "Loading profile…", "de": "Profil wird geladen…" },
+  "auth.login.title": { "en": "Sign in to continue", "de": "Melde dich an, um fortzufahren" },
+  "auth.login.hint_google": { "en": "Sign in with Google to continue.", "de": "Melde dich mit Google an, um fortzufahren." },
+  "auth.login.hint_admin": { "en": "Sign in with Google or use the configured development admin account.", "de": "Melde dich mit Google an oder nutze das konfigurierte Entwickler-Admin-Konto." },
+  "auth.login.use_google": { "en": "Use Google login", "de": "Google-Login verwenden" },
+  "auth.login.use_admin": { "en": "Use development admin login", "de": "Entwickler-Admin-Login verwenden" },
+  "mock.coming_soon": { "en": "Coming soon", "de": "Demnächst verfügbar" },
+  "profile.title": { "en": "Profile", "de": "Profil" },
+  "video.title": { "en": "Video", "de": "Video" }
 }
