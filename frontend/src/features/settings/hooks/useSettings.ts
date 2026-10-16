@@ -12,7 +12,13 @@ import {
 } from '../api/settingsService';
 
 /** Settings sections; every section owns its inline save status. */
-export type SettingsSectionId = 'account' | 'privacy' | 'notifications' | 'playback' | 'danger';
+export type SettingsSectionId =
+  | 'account'
+  | 'privacy'
+  | 'notifications'
+  | 'playback'
+  | 'language'
+  | 'danger';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -48,6 +54,7 @@ const SECTIONS: SettingsSectionId[] = [
   'privacy',
   'notifications',
   'playback',
+  'language',
   'danger',
 ];
 

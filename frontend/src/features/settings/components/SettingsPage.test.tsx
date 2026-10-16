@@ -110,6 +110,16 @@ describe('SettingsPage', () => {
     );
   });
 
+  it('renders the Language section with the settings language controls', async () => {
+    settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
+    profileApi.fetchMyProfile.mockResolvedValue(profile);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Language' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'App language' })).toBeTruthy();
+  });
+
   it('renders the password section only for password-based accounts', async () => {
     settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
     profileApi.fetchMyProfile.mockResolvedValue({ ...profile, hasPassword: false });

@@ -1,0 +1,17 @@
+{
+  "nav.for_you": { "en": "For You", "de": "Für dich" },
+  "nav.following": { "en": "Following", "de": "Folge ich" },
+  "nav.live": { "en": "Live", "de": "Live" },
+  "nav.discover": { "en": "Discover", "de": "Entdecken" },
+  "nav.friends": { "en": "Friends", "de": "Freunde" },
+  "nav.messages": { "en": "Messages", "de": "Nachrichten" },
+  "nav.notifications": { "en": "Notifications", "de": "Mitteilungen" },
+  "nav.upload": { "en": "Upload", "de": "Hochladen" },
+  "nav.search": { "en": "Search", "de": "Suchen" },
+  "settings.language.title": { "en": "Language", "de": "Sprache" },
+  "settings.language.app": { "en": "App language", "de": "App-Sprache" },
+  "settings.language.hint": {
+    "en": "Choose the language of the interface. Changes apply instantly.",
+    "de": "Wähle die Sprache der Oberfläche. Änderungen gelten sofort."
+  }
+}

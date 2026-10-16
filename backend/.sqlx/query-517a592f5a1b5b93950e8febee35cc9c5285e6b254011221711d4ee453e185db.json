@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT OR IGNORE INTO translations (key, language, value, updated_at)\n        VALUES (?, ?, ?, CAST(strftime('%s', 'now') AS INTEGER))\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "517a592f5a1b5b93950e8febee35cc9c5285e6b254011221711d4ee453e185db"
+}

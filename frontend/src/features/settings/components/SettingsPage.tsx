@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../../core/auth/context/AuthContext';
+import { useTranslation } from '../../../core/i18n';
 import { Avatar, Button, Input, Modal, Select, Switch, Textarea } from '../../../core/ui';
 import {
   settingsService,
@@ -13,6 +14,7 @@ const SECTIONS: Array<{ id: SettingsSectionId; label: string }> = [
   { id: 'privacy', label: 'Privacy & Safety' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'playback', label: 'Playback' },
+  { id: 'language', label: 'Language' },
   { id: 'danger', label: 'Danger Zone' },
 ];
 
@@ -146,6 +148,7 @@ function SettingRow({
  */
 export function SettingsPage() {
   const { logout } = useAuth();
+  const { t, language, setLanguage, languages } = useTranslation();
   const {
     profile,
     settings,
@@ -312,7 +315,7 @@ export function SettingsPage() {
                     : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
                 }`}
               >
-                {section.label}
+                {section.id === 'language' ? t('settings.language.title') : section.label}
               </button>
             ))}
           </nav>
@@ -526,6 +529,23 @@ export function SettingsPage() {
                 checked={settings.autoplayMuted}
                 onChange={(checked) => void updateSettings('playback', { autoplayMuted: checked })}
                 aria-label="Start videos muted"
+              />
+            </SettingRow>
+          </SettingsSection>
+
+          <SettingsSection
+            id="language"
+            title={t('settings.language.title')}
+            status={status.language}
+            error={errors.language}
+          >
+            <SettingRow label={t('settings.language.app')} hint={t('settings.language.hint')}>
+              <Select
+                value={language}
+                options={languages.map((entry) => ({ value: entry.code, label: entry.name }))}
+                onChange={setLanguage}
+                aria-label={t('settings.language.app')}
+                className="w-48"
               />
             </SettingRow>
           </SettingsSection>

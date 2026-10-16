@@ -53,6 +53,12 @@ use utoipa::OpenApi;
         crate::features::social::handler::decline_friend_request,
         // Telemetry (wave 0)
         crate::features::telemetry::handler::batch,
+        // i18n (wave 4 by agent E1)
+        crate::features::i18n::handler::languages,
+        crate::features::i18n::handler::bundle,
+        crate::features::i18n::handler::list_translations,
+        crate::features::i18n::handler::upsert_translation,
+        crate::features::i18n::handler::update_language,
     ),
     components(
         schemas(
@@ -108,6 +114,14 @@ use utoipa::OpenApi;
             crate::features::telemetry::types::TelemetryEventType,
             crate::features::telemetry::types::TelemetryBatchRequest,
             crate::features::telemetry::types::TelemetryBatchResponse,
+            // i18n (wave 4 by agent E1)
+            crate::features::i18n::types::LanguageDto,
+            crate::features::i18n::types::LanguageAdminDto,
+            crate::features::i18n::types::BundleResponse,
+            crate::features::i18n::types::TranslationItem,
+            crate::features::i18n::types::TranslationListResponse,
+            crate::features::i18n::types::UpsertTranslationRequest,
+            crate::features::i18n::types::UpdateLanguageRequest,
         )
     ),
     tags(
@@ -118,7 +132,8 @@ use utoipa::OpenApi;
         (name = "interactions", description = "Likes, dislikes, shares, views, stats"),
         (name = "comments", description = "Video comments and comment images"),
         (name = "social", description = "Follows and friend requests"),
-        (name = "telemetry", description = "Telemetry ingestion endpoints")
+        (name = "telemetry", description = "Telemetry ingestion endpoints"),
+        (name = "i18n", description = "Languages and DB-backed translations")
     )
 )]
 pub struct ApiDoc;
