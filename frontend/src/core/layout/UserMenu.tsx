@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '../auth/context/AuthContext';
+import { useTranslation } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { Avatar } from '../ui';
 
@@ -21,6 +22,7 @@ export interface UserMenuProps {
 export function UserMenu({ className = '' }: UserMenuProps) {
   const { currentUser, logout } = useAuth();
   const { navigateToSidebar } = useNavigation();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -89,7 +91,7 @@ export function UserMenu({ className = '' }: UserMenuProps) {
       {open && (
         <div
           role="menu"
-          aria-label="Account menu"
+          aria-label={t('usermenu.a11y.menu')}
           className="absolute bottom-full left-3 right-3 mb-2 z-dropdown overflow-hidden rounded-modal border border-hairline bg-surface-raised animate-scale-in"
         >
           <button
@@ -101,7 +103,7 @@ export function UserMenu({ className = '' }: UserMenuProps) {
             <span className="material-symbols-outlined text-icon-md text-text-secondary" aria-hidden="true">
               settings
             </span>
-            Settings
+            {t('usermenu.settings')}
           </button>
           <button
             type="button"
@@ -112,7 +114,7 @@ export function UserMenu({ className = '' }: UserMenuProps) {
             <span className="material-symbols-outlined text-icon-md text-text-secondary" aria-hidden="true">
               logout
             </span>
-            Log out
+            {t('usermenu.logout')}
           </button>
         </div>
       )}

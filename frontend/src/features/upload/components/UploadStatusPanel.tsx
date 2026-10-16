@@ -4,6 +4,7 @@
  */
 
 import { Button } from '../../../core/ui';
+import { useTranslation } from '../../../core/i18n';
 import type { UploadPhase } from '../types';
 import { phaseMessage, phaseShowsSpinner, phaseTone } from '../uploadStatus';
 
@@ -33,6 +34,7 @@ export function UploadStatusPanel({
   canRetry,
   onRetry,
 }: UploadStatusPanelProps) {
+  const { t } = useTranslation();
   if (phase === 'idle') return null;
 
   const tone = phaseTone(phase);
@@ -56,7 +58,7 @@ export function UploadStatusPanel({
             error
           </span>
         )}
-        <span className="text-body-sm">{phaseMessage(phase, errorMessage)}</span>
+        <span className="text-body-sm">{phaseMessage(phase, errorMessage, t)}</span>
       </div>
 
       {(phase === 'preparing' || phase === 'uploading') && (
@@ -65,11 +67,15 @@ export function UploadStatusPanel({
             className="h-1.5 w-full appearance-none rounded-full bg-surface-high"
             value={phase === 'preparing' ? 0 : progress}
             max="100"
-            aria-label="Upload progress"
+            aria-label={t('upload.a11y.progress')}
           />
           {phase === 'uploading' && totalParts > 0 && (
             <p className="mt-1 text-caption-sm text-text-secondary">
-              Part {uploadedPart} of {totalParts} · {progress}%
+              {t('upload.status.parts', {
+                part: uploadedPart,
+                total: totalParts,
+                progress,
+              })}
             </p>
           )}
         </div>
@@ -78,7 +84,7 @@ export function UploadStatusPanel({
       {canRetry && (
         <Button type="button" variant="secondary" onClick={onRetry} className="w-full">
           <span className="material-symbols-outlined">refresh</span>
-          Try again
+          {t('upload.retry')}
         </Button>
       )}
     </div>

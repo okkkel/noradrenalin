@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { interpolate, resolveTranslation } from '../../core/i18n';
 import {
   isActiveStatus,
   isSubmitDisabled,
@@ -13,6 +14,16 @@ import {
   phaseShowsSpinner,
   phaseTone,
 } from './uploadStatus';
+
+/**
+ * Minimal `t` bound to the English catalog — mirrors the default i18n context
+ * used in production tests without a provider.
+ */
+function t(key: string, params?: Record<string, string | number>): string {
+  const template = resolveTranslation(key, 'en', null);
+  if (template === undefined) return key;
+  return interpolate(template, params);
+}
 
 describe('status classification', () => {
   it('treats ready/rejected/failed as terminal job statuses', () => {
@@ -41,23 +52,27 @@ describe('status classification', () => {
 
 describe('phaseMessage', () => {
   it('describes in-flight phases', () => {
-    expect(phaseMessage('preparing', null)).toContain('Preparing');
-    expect(phaseMessage('uploading', null)).toContain('Uploading');
-    expect(phaseMessage('queued', null)).toContain('queued');
-    expect(phaseMessage('processing', null)).toContain('processed');
+    expect(phaseMessage('preparing', null, t)).toContain('Preparing');
+    expect(phaseMessage('uploading', null, t)).toContain('Uploading');
+    expect(phaseMessage('queued', null, t)).toContain('queued');
+    expect(phaseMessage('processing', null, t)).toContain('processed');
   });
 
   it('includes the server reason for rejected/failed', () => {
-    expect(phaseMessage('rejected', 'nudity detected')).toBe('The video was rejected: nudity detected');
-    expect(phaseMessage('failed', 'transcode crashed')).toBe('Processing failed: transcode crashed');
-    expect(phaseMessage('rejected', null)).toContain('unknown reason');
-    expect(phaseMessage('failed', null)).toContain('unknown error');
+    expect(phaseMessage('rejected', 'nudity detected', t)).toBe(
+      'The video was rejected: nudity detected',
+    );
+    expect(phaseMessage('failed', 'transcode crashed', t)).toBe(
+      'Processing failed: transcode crashed',
+    );
+    expect(phaseMessage('rejected', null, t)).toContain('unknown reason');
+    expect(phaseMessage('failed', null, t)).toContain('unknown error');
   });
 
   it('falls back for transport errors and stays empty when idle', () => {
-    expect(phaseMessage('error', 'network down')).toBe('network down');
-    expect(phaseMessage('error', null)).toBe('Upload failed.');
-    expect(phaseMessage('idle', null)).toBe('');
+    expect(phaseMessage('error', 'network down', t)).toBe('network down');
+    expect(phaseMessage('error', null, t)).toBe('Upload failed.');
+    expect(phaseMessage('idle', null, t)).toBe('');
   });
 });
 

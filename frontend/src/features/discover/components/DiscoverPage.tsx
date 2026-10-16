@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { contentApi, type TrendItem } from '../api/content';
 import type { Video } from '../../../core/types';
 import { VideoPlayer } from '../../../core/hls/VideoPlayer';
+import { useTranslation } from '../../../core/i18n';
 import { Icon } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { useDebounce } from '../../../core/utils/hooks/useDebounce';
@@ -29,6 +30,7 @@ function mergeUnique(previous: Video[], next: Video[]): Video[] {
 export function DiscoverPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { t } = useTranslation();
   const urlQuery = searchParams.get('q') ?? '';
 
   const [query, setQuery] = useState(urlQuery);
@@ -44,6 +46,13 @@ export function DiscoverPage() {
   const [error, setError] = useState<string | null>(null);
   const [trends, setTrends] = useState<TrendItem[]>([]);
   const requestIdRef = useRef(0);
+
+  // `loadFirstPage` is an effect dependency; reading `t` through a ref keeps
+  // its identity stable so a language switch does not refetch the grid.
+  const translateRef = useRef(t);
+  useEffect(() => {
+    translateRef.current = t;
+  }, [t]);
 
   // External URL changes (sidebar search, deep links) update the input.
   // Deferred to a microtask so the synchronous setState does not run directly
@@ -74,7 +83,9 @@ export function DiscoverPage() {
       }
       setVideos([]);
       setNextCursor(null);
-      setError(reason instanceof Error ? reason.message : 'Could not load videos');
+      setError(
+        reason instanceof Error ? reason.message : translateRef.current('discover.error.load'),
+      );
       logger.warn('[Swipe] DiscoverPage', 'Failed to load discover videos', reason);
     } finally {
       if (requestId === requestIdRef.current) {
@@ -142,8 +153,8 @@ export function DiscoverPage() {
   return (
     <section className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
       <div className="mb-8">
-        <h1 className="text-heading-lg text-text-primary font-semibold">Discover</h1>
-        <p className="text-body-sm text-text-secondary mt-1">Trending videos, creators, and sounds</p>
+        <h1 className="text-heading-lg text-text-primary font-semibold">{t('nav.discover')}</h1>
+        <p className="text-body-sm text-text-secondary mt-1">{t('discover.subtitle')}</p>
       </div>
 
       {/* Search */}
@@ -153,8 +164,8 @@ export function DiscoverPage() {
           className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
         />
         <input
-          aria-label="Search videos"
-          placeholder="Search videos, tags, creators"
+          aria-label={t('discover.search.a11y')}
+          placeholder={t('discover.search.placeholder')}
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -164,7 +175,7 @@ export function DiscoverPage() {
 
       {/* Trending tag chips (server-side trends) */}
       {!isSearching && trends.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-8" role="list" aria-label="Trending tags">
+        <div className="flex flex-wrap gap-2 mb-8" role="list" aria-label={t('discover.trending_tags')}>
           {trends.map((trend) => (
             <button
               key={trend.tag}
@@ -174,7 +185,9 @@ export function DiscoverPage() {
               className="flex h-8 items-center gap-2 whitespace-nowrap rounded-lg border border-hairline bg-surface-raised px-3 text-body-sm font-medium text-text-secondary transition-colors duration-fast hover:border-hairline-strong hover:text-text-primary"
             >
               #{trend.tag}
-              <span className="text-caption-xs text-text-muted">{formatCount(trend.viewCount)} views</span>
+              <span className="text-caption-xs text-text-muted">
+                {t('discover.trend.views', { count: formatCount(trend.viewCount) })}
+              </span>
             </button>
           ))}
         </div>
@@ -182,7 +195,7 @@ export function DiscoverPage() {
 
       {isSearching && (
         <h2 className="text-body-md font-semibold text-text-primary mb-4">
-          Results for “{searchTerm}”
+          {t('discover.results', { term: searchTerm })}
         </h2>
       )}
 
@@ -209,7 +222,11 @@ export function DiscoverPage() {
         </div>
       ) : !error && videos.length === 0 ? (
         <div className="flex min-h-75 items-center justify-center text-text-secondary">
-          <p>{isSearching ? `No videos found for “${searchTerm}”.` : 'No ready videos yet.'}</p>
+          <p>
+            {isSearching
+              ? t('discover.empty.search', { term: searchTerm })
+              : t('discover.empty.ready')}
+          </p>
         </div>
       ) : (
         <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
@@ -218,19 +235,19 @@ export function DiscoverPage() {
               className="group relative overflow-hidden rounded-lg border border-hairline bg-surface-raised transition-all duration-fast hover:border-hairline-strong hover:bg-surface-elevated"
               key={video.id}
               onClick={() => handleCardClick(video)}
-              aria-label={`Watch ${video.title}`}
+              aria-label={t('discover.a11y.watch', { title: video.title })}
               type="button"
             >
               <article className="relative">
                 <div className="relative aspect-card bg-surface-low overflow-hidden">
                   <VideoPlayer className="w-full h-full" paused video={video} />
                   <span className="absolute top-2 left-2 z-10 px-2 py-0.5 text-caption-xs font-medium text-text-primary bg-black/50 backdrop-blur-sm rounded-lg">
-                    {video.tags[0] ? `#${video.tags[0]}` : 'Trending'}
+                    {video.tags[0] ? `#${video.tags[0]}` : t('discover.trending')}
                   </span>
                   {video.status === 'live' && (
                     <span className="absolute top-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 text-caption-xs font-medium text-primary bg-primary/20 border border-primary/30 rounded-lg">
                       <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
-                      Live
+                      {t('nav.live')}
                     </span>
                   )}
                   <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-caption-xs font-medium text-text-primary bg-black/60 rounded">
@@ -248,7 +265,9 @@ export function DiscoverPage() {
                       <Icon name="play_arrow" size={16} />
                       {video.viewsCount?.toLocaleString() ?? 0}
                     </span>
-                    <span className="text-caption-xs font-medium text-primary">#{video.tags[0] ?? 'trending'}</span>
+                    <span className="text-caption-xs font-medium text-primary">
+                      #{video.tags[0] ?? t('discover.tag_fallback')}
+                    </span>
                   </div>
                 </div>
               </article>
@@ -265,7 +284,7 @@ export function DiscoverPage() {
             disabled={isLoadingMore}
             className="px-6 py-2.5 text-body-sm font-semibold rounded-lg border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60"
           >
-            {isLoadingMore ? 'Loading…' : 'Load more'}
+            {isLoadingMore ? t('discover.loading') : t('discover.load_more')}
           </button>
         </div>
       )}

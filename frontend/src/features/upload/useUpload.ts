@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { SseConnection } from '../../core/net/sse';
+import type { I18nContextValue } from '../../core/i18n';
+import { useTranslation } from '../../core/i18n';
 import { logger } from '../../core/logger';
 import { fetchUploadStatus, openUploadEvents, uploadVideo } from './api';
 import type { UploadJobStatus, UploadMetadata, UploadPhase, UploadStatusResponse } from './types';
@@ -43,9 +45,9 @@ export interface UseUploadResult {
   reset: () => void;
 }
 
-function errorMessageOf(error: unknown): string {
+function errorMessageOf(error: unknown, t: I18nContextValue['t']): string {
   if (error instanceof Error && error.message) return error.message;
-  return 'Upload failed.';
+  return t('upload.status.error');
 }
 
 function isAbortError(error: unknown): boolean {
@@ -53,6 +55,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 export function useUpload(): UseUploadResult {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<UploadPhase>('idle');
   const [progress, setProgress] = useState(0);
   const [uploadedPart, setUploadedPart] = useState(0);
@@ -170,10 +173,10 @@ export function useUpload(): UseUploadResult {
         if (!mountedRef.current) return;
         logger.warn('upload failed', error);
         setPhase('error');
-        setErrorMessage(errorMessageOf(error));
+        setErrorMessage(errorMessageOf(error, t));
       }
     },
-    [closeFeed, subscribeToStatus],
+    [closeFeed, subscribeToStatus, t],
   );
 
   const retry = useCallback(async () => {

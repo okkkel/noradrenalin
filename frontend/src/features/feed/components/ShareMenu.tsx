@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Icon } from '../../../core/ui';
+import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
 import { fetchConversations, sendMessage } from '../../chat/api';
 import type { ConversationDto } from '../../chat/types';
@@ -38,6 +39,7 @@ const optionClass =
  * opening or closing the dialog counts nothing.
  */
 export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuProps) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +49,13 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
   const [sendingId, setSendingId] = useState<string | null>(null);
   const countedRef = useRef(false);
   const nativeAvailable = useMemo(() => canNativeShare(), []);
+
+  // The conversation loader is an effect dependency; reading `t` through a
+  // ref keeps it stable so a language switch does not refetch the list.
+  const translateRef = useRef(t);
+  useEffect(() => {
+    translateRef.current = t;
+  }, [t]);
 
   // Escape closes the sheet.
   useEffect(() => {
@@ -70,7 +79,7 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
       .catch((reason: unknown) => {
         if (!cancelled) {
           setConversations([]);
-          setChatError('Could not load your chats.');
+          setChatError(translateRef.current('share.error.load_chats'));
           logger.warn('[Swipe] ShareMenu', 'Failed to load conversations', reason);
         }
       });
@@ -99,23 +108,23 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
-      void completeShare('Link copied');
+      void completeShare(t('share.feedback.copied'));
     } catch (reason) {
       // Never swallow clipboard failures silently.
       logger.warn('[Swipe] ShareMenu', 'Clipboard write failed', reason);
       setFeedback(null);
-      setError('Could not copy the link. Please copy it manually.');
+      setError(t('share.error.copy'));
     }
-  }, [completeShare, url]);
+  }, [completeShare, t, url]);
 
   const handleNativeShare = useCallback(async () => {
     const outcome = await tryNativeShare(url, title);
     if (outcome === 'shared') {
-      void completeShare('Shared');
+      void completeShare(t('share.feedback.shared'));
     } else if (outcome === 'unavailable') {
-      setError('Native sharing is not available in this browser.');
+      setError(t('share.error.native_unavailable'));
     }
-  }, [completeShare, title, url]);
+  }, [completeShare, t, title, url]);
 
   const handleSendToChat = useCallback(
     async (conversation: ConversationDto) => {
@@ -124,15 +133,15 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
       setError(null);
       try {
         await sendMessage(conversation.id, { kind: 'video', videoId, body: title });
-        void completeShare(`Sent to ${conversation.peer.displayName}`);
+        void completeShare(t('share.feedback.sent', { name: conversation.peer.displayName }));
       } catch (reason) {
         logger.warn('[Swipe] ShareMenu', 'Sending the video to a chat failed', reason);
-        setError(`Could not send to ${conversation.peer.displayName}.`);
+        setError(t('share.error.send', { name: conversation.peer.displayName }));
       } finally {
         setSendingId(null);
       }
     },
-    [completeShare, sendingId, title, videoId],
+    [completeShare, sendingId, t, title, videoId],
   );
 
   const filteredConversations = useMemo(() => {
@@ -150,21 +159,21 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
   const telegramHref = `https://t.me/share/url?url=${encodeURIComponent(url)}${
     title ? `&text=${encodeURIComponent(title)}` : ''
   }`;
-  const mailHref = `mailto:?subject=${encodeURIComponent(title ?? 'Shared video')}&body=${encodeURIComponent(url)}`;
+  const mailHref = `mailto:?subject=${encodeURIComponent(title ?? t('share.mail_subject'))}&body=${encodeURIComponent(url)}`;
 
   return (
     <div className="fixed inset-0 z-modal flex items-center justify-center p-4" data-purpose="share-menu">
       <div className="absolute inset-0 bg-canvas/80" onClick={onClose} aria-hidden="true" />
       <div
-        aria-label="Share video"
+        aria-label={t('share.title')}
         aria-modal="true"
         className="relative flex max-h-[85vh] w-full max-w-modal-sm animate-scale-in flex-col overflow-hidden rounded-modal border border-hairline bg-surface-raised"
         role="dialog"
       >
         <header className="flex shrink-0 items-center justify-between border-b border-hairline px-4 py-3">
-          <strong className="text-body-md text-text-primary">Share video</strong>
+          <strong className="text-body-md text-text-primary">{t('share.title')}</strong>
           <button
-            aria-label="Close share menu"
+            aria-label={t('share.a11y.close')}
             className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text-primary"
             onClick={onClose}
             type="button"
@@ -179,13 +188,13 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
           <div className="flex flex-col gap-2">
             <button className={optionClass} onClick={() => void handleCopy()} type="button">
               <Icon name={copied ? 'check' : 'content_copy'} className={copied ? 'text-primary' : ''} />
-              {copied ? 'Copied' : 'Copy link'}
+              {copied ? t('share.copied') : t('share.copy_link')}
             </button>
 
             <a
               className={optionClass}
               href={whatsAppHref}
-              onClick={() => void completeShare('Opened WhatsApp')}
+              onClick={() => void completeShare(t('share.feedback.whatsapp'))}
               rel="noopener noreferrer"
               target="_blank"
             >
@@ -196,7 +205,7 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
             <a
               className={optionClass}
               href={telegramHref}
-              onClick={() => void completeShare('Opened Telegram')}
+              onClick={() => void completeShare(t('share.feedback.telegram'))}
               rel="noopener noreferrer"
               target="_blank"
             >
@@ -207,7 +216,7 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
             <a
               className={optionClass}
               href={mailHref}
-              onClick={() => void completeShare('Opened email')}
+              onClick={() => void completeShare(t('share.feedback.email'))}
             >
               <Icon name="mail" />
               Email
@@ -216,14 +225,16 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
             {nativeAvailable && (
               <button className={optionClass} onClick={() => void handleNativeShare()} type="button">
                 <Icon name="ios_share" />
-                Native share
+                {t('share.native')}
               </button>
             )}
           </div>
 
           {videoId && (
             <section className="mt-4 border-t border-hairline pt-3">
-              <strong className="text-caption-lg font-medium text-text-secondary">Send to chat</strong>
+              <strong className="text-caption-lg font-medium text-text-secondary">
+                {t('share.send_to_chat')}
+              </strong>
               <label className="relative mt-2 block">
                 <Icon
                   name="search"
@@ -231,20 +242,24 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
                   className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
                 />
                 <input
-                  aria-label="Search chats"
+                  aria-label={t('share.search_chats')}
                   className="h-9 w-full rounded-lg border border-hairline bg-surface pl-9 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-primary focus:outline-none"
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search chats"
+                  placeholder={t('share.search_chats')}
                   type="search"
                   value={query}
                 />
               </label>
 
               {conversations === null ? (
-                <p className="mt-2 text-caption-sm text-text-secondary">Loading chats…</p>
+                <p className="mt-2 text-caption-sm text-text-secondary">
+                  {t('share.loading_chats')}
+                </p>
               ) : filteredConversations.length === 0 ? (
                 <p className="mt-2 text-caption-sm text-text-secondary">
-                  {conversations.length === 0 ? 'No conversations yet.' : 'No matching chats.'}
+                  {conversations.length === 0
+                    ? t('share.empty.conversations')
+                    : t('share.empty.matches')}
                 </p>
               ) : (
                 <ul className="mt-1 max-h-44 overflow-y-auto custom-scroll">
@@ -272,7 +287,9 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
                           )}
                         </span>
                         {sendingId === conversation.id && (
-                          <span className="shrink-0 text-caption-sm text-text-secondary">Sending…</span>
+                          <span className="shrink-0 text-caption-sm text-text-secondary">
+                            {t('share.sending')}
+                          </span>
                         )}
                       </button>
                     </li>

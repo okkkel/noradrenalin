@@ -13,5 +13,282 @@
   "settings.language.hint": {
     "en": "Choose the language of the interface. Changes apply instantly.",
     "de": "Wähle die Sprache der Oberfläche. Änderungen gelten sofort."
+  },
+  "sidebar.a11y.primary_nav": { "en": "Primary navigation", "de": "Hauptnavigation" },
+  "topbar.a11y.feed_selection": { "en": "Feed selection", "de": "Feed-Auswahl" },
+  "topbar.a11y.profile": { "en": "Profile", "de": "Profil" },
+  "usermenu.a11y.menu": { "en": "Account menu", "de": "Kontomenü" },
+  "usermenu.settings": { "en": "Settings", "de": "Einstellungen" },
+  "usermenu.logout": { "en": "Log out", "de": "Abmelden" },
+  "auth.admin.email": { "en": "Admin email", "de": "Admin-E-Mail" },
+  "auth.admin.password": { "en": "Password", "de": "Passwort" },
+  "auth.admin.signing_in": { "en": "Signing in...", "de": "Anmeldung läuft…" },
+  "auth.admin.submit": { "en": "Sign in as admin", "de": "Als Admin anmelden" },
+  "auth.admin.failed": { "en": "Admin login failed.", "de": "Admin-Anmeldung fehlgeschlagen." },
+  "auth.google.not_configured": {
+    "en": "Google login is not configured. Set VITE_GOOGLE_CLIENT_ID.",
+    "de": "Google-Anmeldung ist nicht konfiguriert. Setze VITE_GOOGLE_CLIENT_ID."
+  },
+  "auth.google.failed": { "en": "Google login failed.", "de": "Google-Anmeldung fehlgeschlagen." },
+  "feed.retry": { "en": "Retry", "de": "Erneut versuchen" },
+  "feed.empty.following": {
+    "en": "No videos from people you follow yet.",
+    "de": "Noch keine Videos von Leuten, denen du folgst."
+  },
+  "feed.empty.ready": { "en": "No ready videos yet.", "de": "Noch keine fertigen Videos." },
+  "feed.loading_more": { "en": "loading more…", "de": "lädt mehr…" },
+  "feed.error.load": { "en": "Failed to load feed", "de": "Feed konnte nicht geladen werden." },
+  "feed.creator.verified": { "en": "Verified", "de": "Verifiziert" },
+  "feed.creator.follow": { "en": "Follow", "de": "Folgen" },
+  "feed.creator.following": { "en": "Following", "de": "Du folgst" },
+  "feed.creator.loading": { "en": "Loading video...", "de": "Video wird geladen..." },
+  "feed.creator.sound": {
+    "en": "Original sound - {author} • Swipe Sounds",
+    "de": "Originalton - {author} • Swipe Sounds"
+  },
+  "player.a11y.seek": { "en": "Seek", "de": "Spulen" },
+  "player.a11y.unmute": { "en": "Unmute", "de": "Ton an" },
+  "player.a11y.mute": { "en": "Mute", "de": "Ton aus" },
+  "player.a11y.play": { "en": "Play video", "de": "Video abspielen" },
+  "player.a11y.pause": { "en": "Pause video", "de": "Video pausieren" },
+  "player.status.processing": {
+    "en": "Video is still processing",
+    "de": "Das Video wird noch verarbeitet"
+  },
+  "player.status.rejected": { "en": "This video was rejected", "de": "Dieses Video wurde abgelehnt" },
+  "player.status.failed": {
+    "en": "Processing this video failed",
+    "de": "Die Verarbeitung dieses Videos ist fehlgeschlagen"
+  },
+  "player.status.no_stream": {
+    "en": "This video has no playable stream yet",
+    "de": "Dieses Video hat noch keinen abspielbaren Stream"
+  },
+  "player.error.load": {
+    "en": "Couldn't load this video",
+    "de": "Dieses Video konnte nicht geladen werden"
+  },
+  "player.error.retry": { "en": "Retry", "de": "Erneut versuchen" },
+  "share.title": { "en": "Share video", "de": "Video teilen" },
+  "share.a11y.close": { "en": "Close share menu", "de": "Teilen-Menü schließen" },
+  "share.copy_link": { "en": "Copy link", "de": "Link kopieren" },
+  "share.copied": { "en": "Copied", "de": "Kopiert" },
+  "share.feedback.copied": { "en": "Link copied", "de": "Link kopiert" },
+  "share.feedback.shared": { "en": "Shared", "de": "Geteilt" },
+  "share.feedback.whatsapp": { "en": "Opened WhatsApp", "de": "WhatsApp geöffnet" },
+  "share.feedback.telegram": { "en": "Opened Telegram", "de": "Telegram geöffnet" },
+  "share.feedback.email": { "en": "Opened email", "de": "E-Mail geöffnet" },
+  "share.feedback.sent": { "en": "Sent to {name}", "de": "An {name} gesendet" },
+  "share.error.copy": {
+    "en": "Could not copy the link. Please copy it manually.",
+    "de": "Der Link konnte nicht kopiert werden. Bitte kopiere ihn manuell."
+  },
+  "share.error.native_unavailable": {
+    "en": "Native sharing is not available in this browser.",
+    "de": "System-Teilen ist in diesem Browser nicht verfügbar."
+  },
+  "share.error.send": {
+    "en": "Could not send to {name}.",
+    "de": "Konnte nicht an {name} senden."
+  },
+  "share.error.load_chats": {
+    "en": "Could not load your chats.",
+    "de": "Deine Chats konnten nicht geladen werden."
+  },
+  "share.mail_subject": { "en": "Shared video", "de": "Geteiltes Video" },
+  "share.native": { "en": "Native share", "de": "System-Teilen" },
+  "share.send_to_chat": { "en": "Send to chat", "de": "An Chat senden" },
+  "share.search_chats": { "en": "Search chats", "de": "Chats durchsuchen" },
+  "share.loading_chats": { "en": "Loading chats…", "de": "Chats werden geladen…" },
+  "share.empty.conversations": { "en": "No conversations yet.", "de": "Noch keine Unterhaltungen." },
+  "share.empty.matches": { "en": "No matching chats.", "de": "Keine passenden Chats." },
+  "share.sending": { "en": "Sending…", "de": "Wird gesendet…" },
+  "rail.a11y.like": { "en": "Like", "de": "Gefällt mir" },
+  "rail.a11y.unlike": { "en": "Unlike", "de": "Gefällt mir nicht mehr" },
+  "rail.a11y.dislike": { "en": "Dislike", "de": "Gefällt mir nicht" },
+  "rail.a11y.undislike": { "en": "Remove dislike", "de": "Dislike entfernen" },
+  "rail.a11y.comments": { "en": "Show comments", "de": "Kommentare anzeigen" },
+  "rail.a11y.save": { "en": "Save video", "de": "Video speichern" },
+  "rail.a11y.unsave": { "en": "Remove from saved", "de": "Aus „Gespeichert“ entfernen" },
+  "rail.a11y.share": { "en": "Share video", "de": "Video teilen" },
+  "rail.a11y.open_profile": { "en": "Open profile of {name}", "de": "Profil von {name} öffnen" },
+  "rail.creator_fallback": { "en": "Creator", "de": "Creator" },
+  "video.loading": { "en": "Loading video…", "de": "Video wird geladen…" },
+  "video.error.missing_id": { "en": "Missing video id", "de": "Video-ID fehlt" },
+  "video.error.load": { "en": "Could not load video", "de": "Video konnte nicht geladen werden" },
+  "video.error.not_found": { "en": "Video not found.", "de": "Video nicht gefunden." },
+  "video.back": { "en": "Back to feed", "de": "Zurück zum Feed" },
+  "video.views": { "en": "{count} views", "de": "{count} Aufrufe" },
+  "discover.subtitle": {
+    "en": "Trending videos, creators, and sounds",
+    "de": "Angesagte Videos, Creators und Sounds"
+  },
+  "discover.search.a11y": { "en": "Search videos", "de": "Videos suchen" },
+  "discover.search.placeholder": {
+    "en": "Search videos, tags, creators",
+    "de": "Videos, Tags, Creators suchen"
+  },
+  "discover.trending_tags": { "en": "Trending tags", "de": "Angesagte Tags" },
+  "discover.trend.views": { "en": "{count} views", "de": "{count} Aufrufe" },
+  "discover.results": { "en": "Results for “{term}”", "de": "Ergebnisse für „{term}“" },
+  "discover.empty.search": {
+    "en": "No videos found for “{term}”.",
+    "de": "Keine Videos für „{term}“ gefunden."
+  },
+  "discover.empty.ready": { "en": "No ready videos yet.", "de": "Noch keine fertigen Videos." },
+  "discover.a11y.watch": { "en": "Watch {title}", "de": "{title} ansehen" },
+  "discover.trending": { "en": "Trending", "de": "Trending" },
+  "discover.tag_fallback": { "en": "trending", "de": "trending" },
+  "discover.loading": { "en": "Loading…", "de": "Wird geladen…" },
+  "discover.load_more": { "en": "Load more", "de": "Mehr laden" },
+  "discover.error.load": { "en": "Could not load videos", "de": "Videos konnten nicht geladen werden" },
+  "comments.title": { "en": "Comments · {count}", "de": "Kommentare · {count}" },
+  "comments.a11y.drawer": { "en": "Comments", "de": "Kommentare" },
+  "comments.a11y.close": { "en": "Close comments", "de": "Kommentare schließen" },
+  "comments.sort.newest": { "en": "Newest", "de": "Neueste" },
+  "comments.sort.top": { "en": "Top", "de": "Top" },
+  "comments.a11y.sort_newest": { "en": "Sort by newest", "de": "Nach Neuesten sortieren" },
+  "comments.a11y.sort_top": { "en": "Sort by top", "de": "Nach Top sortieren" },
+  "comments.loading": { "en": "Loading comments…", "de": "Kommentare werden geladen…" },
+  "comments.empty": {
+    "en": "No comments yet — be the first!",
+    "de": "Noch keine Kommentare — sei die erste Person!"
+  },
+  "comments.loading_more": { "en": "Loading…", "de": "Wird geladen…" },
+  "comments.load_more": { "en": "Load more", "de": "Mehr laden" },
+  "comments.a11y.mentions": { "en": "Mention suggestions", "de": "Erwähnungsvorschläge" },
+  "comments.a11y.remove_image": { "en": "Remove image", "de": "Bild entfernen" },
+  "comments.placeholder": {
+    "en": "Add a comment… use @ to mention",
+    "de": "Kommentar hinzufügen… nutze @ zum Erwähnen"
+  },
+  "comments.a11y.text": { "en": "Comment text", "de": "Kommentartext" },
+  "comments.a11y.attach_image": { "en": "Attach image", "de": "Bild anhängen" },
+  "comments.a11y.post": { "en": "Post comment", "de": "Kommentar posten" },
+  "comments.posting": { "en": "Posting…", "de": "Wird gepostet…" },
+  "comments.post": { "en": "Post", "de": "Posten" },
+  "comments.a11y.like": { "en": "Like comment", "de": "Kommentar liken" },
+  "comments.a11y.unlike": { "en": "Unlike comment", "de": "Kommentar-Like entfernen" },
+  "comments.replies.one": { "en": "{count} reply", "de": "{count} Antwort" },
+  "comments.replies.other": { "en": "{count} replies", "de": "{count} Antworten" },
+  "comments.delete": { "en": "Delete", "de": "Löschen" },
+  "comments.a11y.delete": { "en": "Delete comment", "de": "Kommentar löschen" },
+  "comments.image_alt": { "en": "Comment attachment", "de": "Kommentar-Anhang" },
+  "comments.error.image_type": {
+    "en": "Only JPEG, PNG or WebP images are allowed.",
+    "de": "Nur JPEG, PNG oder WebP sind erlaubt."
+  },
+  "comments.error.image_size": {
+    "en": "Images must be 5 MB or smaller.",
+    "de": "Bilder dürfen höchstens 5 MB groß sein."
+  },
+  "comments.error.image_rejected": {
+    "en": "Image rejected by moderation.",
+    "de": "Das Bild wurde von der Moderation abgelehnt."
+  },
+  "comments.error.network": {
+    "en": "Network error — please try again.",
+    "de": "Netzwerkfehler — bitte versuche es erneut."
+  },
+  "comments.error.auth": { "en": "Please sign in again.", "de": "Bitte melde dich erneut an." },
+  "comments.error.request": {
+    "en": "Request failed ({status}).",
+    "de": "Anfrage fehlgeschlagen ({status})."
+  },
+  "comments.you": { "en": "You", "de": "Du" },
+  "upload.a11y.close": { "en": "Close upload", "de": "Upload schließen" },
+  "upload.drop.before": { "en": "Drop your video here, or ", "de": "Ziehe dein Video hierher oder " },
+  "upload.drop.browse": { "en": "browse files", "de": "durchsuche deine Dateien" },
+  "upload.drop.formats": {
+    "en": "MP4, WebM, MOV, MKV · portrait orientation (reels) · 3GB max",
+    "de": "MP4, WebM, MOV, MKV · Hochformat (Reels) · max. 3 GB"
+  },
+  "upload.a11y.remove_file": { "en": "Remove file", "de": "Datei entfernen" },
+  "upload.field.title": { "en": "Title", "de": "Titel" },
+  "upload.field.title_placeholder": { "en": "Add a title…", "de": "Titel hinzufügen…" },
+  "upload.field.description": { "en": "Description", "de": "Beschreibung" },
+  "upload.field.description_placeholder": {
+    "en": "Describe your video…",
+    "de": "Beschreibe dein Video…"
+  },
+  "upload.field.tags": { "en": "Tags", "de": "Tags" },
+  "upload.field.tags_placeholder": {
+    "en": "Add tags (press Enter or comma)",
+    "de": "Tags hinzufügen (Enter oder Komma)"
+  },
+  "upload.field.tags_hint": {
+    "en": "{count}/10 tags • max 30 chars each",
+    "de": "{count}/10 Tags • max. 30 Zeichen pro Tag"
+  },
+  "upload.field.privacy": { "en": "Privacy", "de": "Sichtbarkeit" },
+  "upload.privacy.public": { "en": "Public", "de": "Öffentlich" },
+  "upload.privacy.unlisted": { "en": "Friends Only", "de": "Nur Freunde" },
+  "upload.privacy.private": { "en": "Private", "de": "Privat" },
+  "upload.field.category": { "en": "Category", "de": "Kategorie" },
+  "upload.category.pets": { "en": "Pets", "de": "Haustiere" },
+  "upload.category.tech": { "en": "Tech", "de": "Technik" },
+  "upload.category.food": { "en": "Food", "de": "Essen" },
+  "upload.category.skate": { "en": "Skate", "de": "Skate" },
+  "upload.category.music": { "en": "Music", "de": "Musik" },
+  "upload.category.diy": { "en": "DIY", "de": "DIY" },
+  "upload.category.style": { "en": "Style", "de": "Style" },
+  "upload.category.travel": { "en": "Travel", "de": "Reisen" },
+  "upload.category.comedy": { "en": "Comedy", "de": "Comedy" },
+  "upload.category.gaming": { "en": "Gaming", "de": "Gaming" },
+  "upload.status.preparing": {
+    "en": "Preparing upload session…",
+    "de": "Upload-Sitzung wird vorbereitet…"
+  },
+  "upload.status.uploading": { "en": "Uploading…", "de": "Wird hochgeladen…" },
+  "upload.status.queued": {
+    "en": "Upload complete. Your video is queued for processing…",
+    "de": "Upload abgeschlossen. Dein Video wird für die Verarbeitung eingereiht…"
+  },
+  "upload.status.processing": {
+    "en": "Your video is being processed (transcoding and moderation)…",
+    "de": "Dein Video wird verarbeitet (Transkodierung und Moderation)…"
+  },
+  "upload.status.ready": {
+    "en": "Your video has been published! ✓",
+    "de": "Dein Video wurde veröffentlicht! ✓"
+  },
+  "upload.status.rejected": {
+    "en": "The video was rejected: {reason}",
+    "de": "Das Video wurde abgelehnt: {reason}"
+  },
+  "upload.status.failed": {
+    "en": "Processing failed: {reason}",
+    "de": "Verarbeitung fehlgeschlagen: {reason}"
+  },
+  "upload.status.error": { "en": "Upload failed.", "de": "Upload fehlgeschlagen." },
+  "upload.status.unknown_reason": { "en": "unknown reason", "de": "unbekannter Grund" },
+  "upload.status.unknown_error": { "en": "unknown error", "de": "unbekannter Fehler" },
+  "upload.status.parts": {
+    "en": "Part {part} of {total} · {progress}%",
+    "de": "Teil {part} von {total} · {progress}%"
+  },
+  "upload.a11y.progress": { "en": "Upload progress", "de": "Upload-Fortschritt" },
+  "upload.retry": { "en": "Try again", "de": "Erneut versuchen" },
+  "upload.save_draft": { "en": "Save draft", "de": "Als Entwurf speichern" },
+  "upload.submit.preparing": { "en": "Preparing…", "de": "Wird vorbereitet…" },
+  "upload.submit.processing": { "en": "Processing…", "de": "Wird verarbeitet…" },
+  "upload.submit.published": { "en": "Published", "de": "Veröffentlicht" },
+  "upload.submit.publish": { "en": "Publish", "de": "Veröffentlichen" },
+  "upload.cancel.title": { "en": "Cancel upload?", "de": "Upload abbrechen?" },
+  "upload.cancel.body": {
+    "en": "Your upload progress will be lost. Are you sure you want to leave?",
+    "de": "Dein Upload-Fortschritt geht verloren. Möchtest du die Seite wirklich verlassen?"
+  },
+  "upload.cancel.stay": { "en": "Stay", "de": "Bleiben" },
+  "upload.cancel.leave": { "en": "Leave", "de": "Verlassen" },
+  "upload.error.no_file": { "en": "Choose a video file first.", "de": "Wähle zuerst eine Videodatei aus." },
+  "upload.error.invalid_file": { "en": "Invalid file.", "de": "Ungültige Datei." },
+  "upload.file.error.type": {
+    "en": "Unsupported file type. Please upload MP4, WebM, MOV, or MKV.",
+    "de": "Nicht unterstützter Dateityp. Bitte lade MP4, WebM, MOV oder MKV hoch."
+  },
+  "upload.file.error.size": {
+    "en": "File size exceeds 3GB limit.",
+    "de": "Die Dateigröße überschreitet das Limit von 3 GB."
   }
 }

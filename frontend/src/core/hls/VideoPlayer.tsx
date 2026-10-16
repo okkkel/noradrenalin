@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import type { Video } from '../types';
+import { useTranslation } from '../i18n';
 import { Button, Icon } from '../ui';
 import { logger } from '../logger';
 
@@ -59,19 +60,19 @@ interface VideoPlayerProps {
  */
 const MAX_HLS_RETRIES = 3;
 
-/** Returns a user-facing message for a not-yet-playable video status. */
-function playbackStatusMessage(status?: string): string {
+/** Returns the i18n key of the message for a not-yet-playable video status. */
+function playbackStatusKey(status?: string): string {
   switch (status) {
     case 'pending':
     case 'processing':
     case 'queued':
-      return 'Video is still processing';
+      return 'player.status.processing';
     case 'rejected':
-      return 'This video was rejected';
+      return 'player.status.rejected';
     case 'failed':
-      return 'Processing this video failed';
+      return 'player.status.failed';
     default:
-      return 'This video has no playable stream yet';
+      return 'player.status.no_stream';
   }
 }
 
@@ -91,6 +92,7 @@ function LoadingSpinner() {
 
 /** Progress note for videos whose stream is not ready yet. */
 function StatusOverlay({ status }: { status?: string }) {
+  const { t } = useTranslation();
   const processing = isProcessingStatus(status);
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-video-bg z-10 p-4 text-center">
@@ -100,7 +102,7 @@ function StatusOverlay({ status }: { status?: string }) {
         className={processing ? 'text-primary/80' : 'text-text-primary/60'}
       />
       <p className="text-text-primary/70 text-body-sm" role="status">
-        {playbackStatusMessage(status)}
+        {t(playbackStatusKey(status))}
       </p>
     </div>
   );
@@ -112,14 +114,15 @@ interface ErrorOverlayProps {
 }
 
 function ErrorOverlay({ onRetry }: ErrorOverlayProps) {
+  const { t } = useTranslation();
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-video-bg z-10 p-4 text-center">
       <Icon name="error" size={40} className="text-text-primary/60" />
       <p className="text-text-primary/70 text-body-sm" role="alert">
-        Couldn&apos;t load this video
+        {t('player.error.load')}
       </p>
       <Button variant="primary" size="md" onClick={onRetry}>
-        Retry
+        {t('player.error.retry')}
       </Button>
     </div>
   );

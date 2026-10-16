@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Video } from '../../../core/types';
+import { useTranslation } from '../../../core/i18n';
 import { useFeedContext } from '../state/useFeedContext';
 import { feedService } from '../api/feedService';
 import type { FeedMode } from '../api/feed';
@@ -60,6 +61,15 @@ export function useFeed(mode: FeedMode = 'foryou'): {
   const generationRef = useRef(0);
   const previousModeRef = useRef(mode);
 
+  // The translate function is read through a ref: `loadMore` is a dependency
+  // of the initial-load effect, so its identity must not change when the i18n
+  // bundle arrives (or the feed would reload).
+  const { t } = useTranslation();
+  const translateRef = useRef(t);
+  useEffect(() => {
+    translateRef.current = t;
+  }, [t]);
+
   const loadMore = useCallback(async (): Promise<void> => {
     if (isFetchingRef.current || !hasMore) {
       return;
@@ -88,7 +98,7 @@ export function useFeed(mode: FeedMode = 'foryou'): {
       if (generation !== generationRef.current) {
         return;
       }
-      const message = err instanceof Error ? err.message : 'Failed to load feed';
+      const message = err instanceof Error ? err.message : translateRef.current('feed.error.load');
       setError(message);
     } finally {
       if (generation === generationRef.current) {
