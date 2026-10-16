@@ -338,3 +338,53 @@ changes → stop and report to the orchestrator instead of editing silently.
   `getConversation(id)`, `getUnreadCount()`,
   `sendMessage(conversationId, { kind, body?, videoId? })` (delegates to the
   existing `postMessage`).
+
+---
+
+## 14. Wave 3 Addendum (agent D: E2E message encryption)
+
+Branch `wave3-e2e` (merged into `main` as `a2f4a72`). This section supersedes
+the wave-2 note in §13.2: **the message body limit is now 8192 characters**
+(Unicode scalar values, multibyte-safe; video messages unchanged). Everything
+else stays as defined in §1–§13.
+
+### 14.1 New routes (users)
+
+- `PUT /api/users/me/public-key` — body
+  `{ publicKey: string (base64url, 1–128 chars), alg: 'ecdh-p256' }` → `204`.
+  Validation: `alg` whitelist + base64url shape + length; 422 on violation,
+  404 for soft-deleted users. Idempotent (re-publishing overwrites, key
+  rotation possible); the value is stored verbatim and never logged.
+- `GET /api/users/{id}/public-key` →
+  `{ publicKey?: string | null, alg?: string | null, updatedAt?: number | null }`.
+  404 for unknown/soft-deleted users; active users without a key answer
+  all-`null` fields (200).
+
+### 14.2 Message bodies are opaque
+
+- `messages.body` carries either plaintext (peer without a published key) or
+  an `enc:v1:` envelope. The server validates length only and never parses,
+  rewrites or logs bodies; WS and REST paths forward them byte-identically.
+- Envelope grammar v1 (exact, unpadded base64url segments `[A-Za-z0-9_-]+`):
+  `enc:v1:<ephPub>:<iv>:<ciphertext>`
+  - `ephPub` — raw uncompressed ECDH P-256 public point of the sender's
+    ephemeral key (65 bytes → 87 chars)
+  - `iv` — 12-byte AES-GCM nonce (16 chars)
+  - `ciphertext` — AES-256-GCM output including the 16-byte tag
+- Crypto: ephemeral-static ECDH P-256 → `deriveBits(256)` → HKDF-SHA256
+  (empty salt, info `swipe-e2e-v1`) → AES-256-GCM. Sender uses a fresh
+  ephemeral key per message; the recipient's published identity key is the
+  static part. Frontend detection is a prefix check (`isEnvelope`).
+- Private identity keys are non-extractable and client-side only (IndexedDB
+  `swipe-crypto.identity`); identity is created/published idempotently on the
+  messages page. Own outgoing plaintexts are recalled from a local,
+  device-only cache (sealed boxes address the recipient only).
+
+### 14.3 Documented limits (deliberate MVP scope)
+
+- No multi-device (identity lives per browser profile), no key verification
+  (no safety numbers), no forward secrecy, no encrypted metadata (who, when,
+  to whom, length, receipts).
+- Losing the browser profile/site data makes old ciphertexts unreadable.
+- Video messages (`kind: 'video'`) stay unencrypted — the video is served
+  server-side and only linked in the message.

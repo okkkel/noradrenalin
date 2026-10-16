@@ -663,6 +663,8 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Users | `POST /api/users/me/avatar/presign` | Avatar upload URL (presigned S3 or local PUT route) |
 | Users | `PUT /api/users/me/avatar/local/{key}` | Local-fallback avatar upload |
 | Users | `POST /api/users/me/password` | Change password (current password required, revokes refresh tokens) |
+| Users | `PUT /api/users/me/public-key` | Publish the caller's E2E identity public key (base64url, alg `ecdh-p256`) |
+| Users | `GET /api/users/{id}/public-key` | E2E identity public key of a user (all fields `null` when unpublished) |
 | Users | `GET /api/users/{id}` | Profile incl. follower counts and `is_following` |
 | Users | `GET /api/users/me/videos` | Own videos |
 | Users | `GET /api/users/{id}/videos` | Public videos of a user |
@@ -779,6 +781,21 @@ usable when the peer switches to `nobody` (Bestandsschutz). Wave-2 clients
 also receive a `conversations-changed` server frame so new conversations
 appear immediately, and `GET /api/chat/conversations/{id}` backs the
 `/messages/:conversationId` deep link.
+
+Wave 3 adds end-to-end encryption for text messages: the sender encrypts the
+body client-side (sealed-box style: ephemeral ECDH P-256 → HKDF-SHA256 →
+AES-256-GCM) and sends the opaque envelope
+`enc:v1:<ephPubB64url>:<ivB64url>:<ciphertextB64url>` as `messages.body`. The
+server stores and forwards only this ciphertext plus metadata (who, when, to
+whom, length, receipts); it never parses, rewrites or logs bodies. Private
+keys are non-extractable and stay in the browser (IndexedDB `swipe-crypto`);
+identity public keys are published via `PUT /api/users/me/public-key` and
+looked up through `GET /api/users/{id}/public-key`. Encrypted bubbles show a
+lock badge; a body that cannot be decrypted on the current device renders as
+"Encrypted message (cannot be decrypted on this device)". While the peer has
+no published key, the composer hints "Not encrypted yet — …" and messages are
+sent as plaintext. Own sent plaintexts are recalled from a local device-only
+cache (the sealed box addresses only the recipient).
 
 ## Video upload and processing architecture
 
@@ -907,6 +924,10 @@ Wave 2:
 - `user_settings`: private account, DM policy, download/notification/autoplay preferences
 - `users.bio` and `users.deleted_at`: editable biography and soft-delete marker
 
+Wave 3:
+
+- `users.identity_public_key`, `users.identity_key_alg`, `users.identity_key_updated_at`: the published E2E identity key material (public part only; private keys never leave the browser)
+
 SQLite migrations are embedded through `sqlx::migrate!("./migrations")` and run when the backend starts.
 
 ## Storage configuration
@@ -964,7 +985,14 @@ Wave 2 adds:
 - messages/friends overhaul: unread badge from `GET /api/chat/unread`, user-picker instead of raw UUIDs, `/messages/:conversationId` deep links, profile→DM button, conversation details endpoint
 - soft-delete account flow (`users.deleted_at`): login/refresh blocked, public profile `404`, feed/discover hidden, chat history stays readable
 
-Known limitations after wave 2:
+Wave 3 adds:
+
+- end-to-end encrypted 1:1 text messages: WebCrypto sealed box (ephemeral ECDH P-256 → HKDF-SHA256 → AES-256-GCM), `enc:v1:` envelopes stored opaquely in `messages.body` (server never parses, rewrites or logs bodies)
+- E2E identity keys: non-extractable per-browser key pair (IndexedDB `swipe-crypto`), published via `PUT /api/users/me/public-key`, looked up via `GET /api/users/{id}/public-key`; key setup is idempotent per session
+- chat UI: lock badge on encrypted bubbles, "cannot be decrypted on this device" placeholder for locked messages, composer hint while the peer has no published key (plaintext in that case)
+- message body limit raised from 4000 to 8192 characters (character count, multibyte-safe)
+
+Known limitations after wave 3:
 
 - Image-only comments: the frontend allows an image attachment without text, but the backend still rejects an empty body with `400`. Text comments and image+text comments work; the image-only fix is pending.
 - Comment replies/threads are not implemented; reply counts are rendered as text only.
@@ -973,7 +1001,7 @@ Known limitations after wave 2:
 - The OpenAPI/Swagger document does not yet list the new wave-2 paths (`PATCH/DELETE /api/users/me`, settings, saved/liked, avatar, password, save).
 - After a profile edit, the TopBar/UserMenu chip refreshes only after reload (`AuthContext` updates on token change); profile and settings screens show the server state immediately.
 - There are no background notifications while the app is closed (chat delivers offline messages on reconnect), and live streaming is out of scope for this cycle.
-- End-to-end encryption for messages is planned for wave 3.
+- End-to-end encryption is an honest MVP: it covers text messages of one browser profile. There is no multi-device support (the identity key lives in one browser profile), no key verification (no safety numbers), no forward secrecy, and metadata (who, when, to whom, length, receipts) stays visible to the server. Losing the browser profile/site data makes old ciphertexts unreadable. Video messages stay unencrypted (video files are server-hosted), and while the peer has no published key text messages are sent as plaintext with a composer hint.
 
 The upload page follows processing live, but there is no persistent
 processing-status history. A successful upload is queued immediately; the
@@ -989,4 +1017,5 @@ feed displays it once the worker marks it `ready`.
 - Set `COOKIE_SECURE=true` behind HTTPS.
 - Restrict CORS origins to the real frontend origin.
 - Keep R2 credentials server-side; the frontend receives only presigned upload URLs.
+- Message bodies are opaque to the backend: they hold either plaintext or `enc:v1:` E2E ciphertext and are never parsed, rewritten or logged. E2E private keys are non-extractable and never leave the browser; published identity public keys are public by design.
 - Do not trust a user ID supplied by the browser when the same identity is available from the JWT.
