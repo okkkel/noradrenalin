@@ -218,6 +218,9 @@ async fn moderate_image(
     }
 
     match moderation {
+        // `public_url` is storage-mode aware (local canon, wave 2): local mode
+        // yields `{LOCAL_MEDIA_BASE_URL}/videos/comments/…`, which the
+        // `/media/videos` mount serves directly.
         Ok(()) => Ok(state.r2_client.public_url(object_key)),
         Err(reason) => {
             if let Err(err) = state.r2_client.delete_file(object_key).await {

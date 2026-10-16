@@ -43,6 +43,11 @@ struct PendingVideoMetadata {
 /// transcoding and moderation. Writing `videos`, `video_tags`, `upload_jobs`
 /// and `upload_job_events` together guarantees the status endpoint and SSE
 /// stream never observe a video without its job.
+///
+/// Until the pipeline flips the video to `ready`, `hls_playlist_url` stays
+/// `NULL`; the feed/detail DTOs therefore expose an **empty** `streamUrl` for
+/// pending/processing videos and clients must render a "processing" state
+/// instead of attempting playback (wave-2 agent B builds it).
 async fn create_pending_video(
     state: &AppState,
     metadata: PendingVideoMetadata,
@@ -65,7 +70,11 @@ async fn create_pending_video(
         status: VideoStatus::Pending,
         raw_file_key,
         hls_playlist_url: None,
-        thumbnail_url: metadata.custom_thumbnail_key,
+        // Custom thumbnails arrive as raw object keys; store public URLs so
+        // upload status, feed and detail DTOs always expose a loadable URL.
+        thumbnail_url: metadata
+            .custom_thumbnail_key
+            .map(|key| state.r2_client.public_url(&key)),
         views_count: 0,
         likes_count: 0,
         duration_seconds: 0,
@@ -485,5 +494,56 @@ fn validate_content_type(content_type: &str) -> Result<(), AppError> {
         Ok(())
     } else {
         Err(UploadError::InvalidContentType(normalized.to_string()).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::upload::test_support::{seed_user, test_state};
+    use sqlx::SqlitePool;
+
+    /// Custom thumbnails must be persisted as public URLs, not raw object keys,
+    /// so upload status/feed/detail DTOs always expose a loadable URL.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_pending_video_stores_custom_thumbnail_as_public_url(pool: SqlitePool) {
+        let user = Uuid::new_v4();
+        seed_user(&pool, user, "Uploader").await;
+        let state = test_state(pool.clone()).await;
+
+        let (video, _outcome) = create_pending_video(
+            &state,
+            PendingVideoMetadata {
+                title: "Clip".to_string(),
+                description: None,
+                hashtags: vec![],
+                visibility: None,
+                allow_comments: None,
+                language: None,
+                custom_thumbnail_key: Some("videos/custom/thumb.jpg".to_string()),
+                category: None,
+                tags: None,
+            },
+            user,
+            "uploads/raw.mp4".to_string(),
+        )
+        .await
+        .expect("pending video created");
+
+        let expected = state.r2_client.public_url("videos/custom/thumb.jpg");
+        assert_eq!(video.thumbnail_url.as_deref(), Some(expected.as_str()));
+        assert!(
+            video.hls_playlist_url.is_none(),
+            "non-ready videos must not expose a stream URL"
+        );
+
+        let stored = sqlx::query_scalar!(
+            r#"SELECT thumbnail_url FROM videos WHERE id = ?"#,
+            video.id.to_string(),
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored.as_deref(), Some(expected.as_str()));
     }
 }
