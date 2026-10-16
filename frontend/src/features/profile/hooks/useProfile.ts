@@ -1,18 +1,11 @@
-import { useState, useCallback, useEffect } from 'react';
-import { usersApi } from '../../../core/api/users';
-import type { Video } from '../../../core/types';
+import { useCallback, useEffect, useState } from 'react';
+import type { Video, VideoAuthor } from '../../../core/types';
 import { logger } from '../../../core/logger';
+import { profileService, type ProfileData } from '../api/profileService';
+import { socialApi } from '../../friends/api/friends';
+import { useFollow } from '../../friends/hooks/useFollow';
 
-export interface ProfileData {
-  id: string;
-  username: string | null;
-  displayName: string;
-  avatarUrl: string | null;
-  videosCount: number;
-  followersCount: number;
-  followingCount: number;
-  bio?: string | null;
-}
+export type { ProfileData } from '../api/profileService';
 
 export interface UseProfileReturn {
   /** Profile data */
@@ -27,21 +20,38 @@ export interface UseProfileReturn {
   isOwnProfile: boolean;
   /** Refresh profile data */
   refresh: () => Promise<void>;
-  /** Follow/unfollow user */
+  /** Follow/unfollow user (optimistic with rollback) */
   toggleFollow: () => Promise<void>;
   /** Follow state */
   isFollowing: boolean;
+  /** True while a follow request is in flight */
+  isFollowPending: boolean;
+  /** Users this profile follows (keyset paginated, loaded lazily) */
+  following: VideoAuthor[];
+  /** Whether another following page is available */
+  hasMoreFollowing: boolean;
+  /** True while a following page is loading */
+  isLoadingFollowing: boolean;
+  /** Loads the next page of the following list */
+  loadFollowing: () => Promise<void>;
 }
 
 /**
- * Hook for fetching and managing profile data
+ * Hook for fetching and managing profile data.
+ *
+ * Videos are normalized from the `{ videos, total }` payload of
+ * `/api/users/{id}/videos`; follow mutations go through the shared social API
+ * with optimistic updates and rollback.
  */
 export function useProfile(userId?: string, currentUser?: { id: string } | null): UseProfileReturn {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [videos, setVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isFollowing, setIsFollowing] = useState(false);
+  const [following, setFollowing] = useState<VideoAuthor[]>([]);
+  const [followingCursor, setFollowingCursor] = useState<string | null>(null);
+  const [followingLoaded, setFollowingLoaded] = useState(false);
+  const [isLoadingFollowing, setIsLoadingFollowing] = useState(false);
 
   const isOwnProfile = !userId;
   const targetUserId = userId ?? currentUser?.id;
@@ -56,55 +66,11 @@ export function useProfile(userId?: string, currentUser?: { id: string } | null)
     setError(null);
 
     try {
-      if (isOwnProfile) {
-        const [profileResult, videosResult] = await Promise.all([
-          usersApi.getMe(),
-          usersApi.getMyVideos(),
-        ]);
-
-        if (!profileResult.ok) {
-          throw new Error(profileResult.error.message || 'Could not load profile');
-        }
-
-        setProfile({
-          id: profileResult.data.id,
-          username: profileResult.data.username,
-          displayName: profileResult.data.displayName,
-          avatarUrl: profileResult.data.avatarUrl,
-          videosCount: profileResult.data.videosCount,
-          followersCount: profileResult.data.followersCount ?? 0,
-          followingCount: profileResult.data.followingCount ?? 0,
-          bio: profileResult.data.bio,
-        });
-
-        if (videosResult.ok) {
-          setVideos(videosResult.data);
-        }
-      } else {
-        const [profileResult, videosResult] = await Promise.all([
-          usersApi.getUser(targetUserId),
-          usersApi.getUserVideos(targetUserId),
-        ]);
-
-        if (!profileResult.ok) {
-          throw new Error(profileResult.error.message || 'Could not load profile');
-        }
-
-        setProfile({
-          id: profileResult.data.id,
-          username: profileResult.data.username,
-          displayName: profileResult.data.displayName,
-          avatarUrl: profileResult.data.avatarUrl,
-          videosCount: profileResult.data.videosCount,
-          followersCount: profileResult.data.followersCount ?? 0,
-          followingCount: profileResult.data.followingCount ?? 0,
-          bio: profileResult.data.bio,
-        });
-
-        if (videosResult.ok) {
-          setVideos(videosResult.data);
-        }
-      }
+      const result = isOwnProfile
+        ? await profileService.fetchOwnProfile()
+        : await profileService.fetchUserProfile(targetUserId);
+      setProfile(result.profile);
+      setVideos(result.videos);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Could not load profile';
       setError(message);
@@ -118,10 +84,60 @@ export function useProfile(userId?: string, currentUser?: { id: string } | null)
     await fetchProfile();
   }, [fetchProfile]);
 
-  const toggleFollow = useCallback(async () => {
-    // TODO: Implement follow API call
-    setIsFollowing((prev) => !prev);
+  // Keep follow state and follower counter in sync with the confirmed server state.
+  const handleFollowSettled = useCallback((confirmed: boolean) => {
+    setProfile((prev) => {
+      if (!prev || prev.isFollowing === confirmed) {
+        return prev;
+      }
+      return {
+        ...prev,
+        isFollowing: confirmed,
+        followersCount: Math.max(0, prev.followersCount + (confirmed ? 1 : -1)),
+      };
+    });
   }, []);
+
+  const {
+    isFollowing,
+    isPending: isFollowPending,
+    toggle,
+  } = useFollow({
+    userId: isOwnProfile ? null : targetUserId,
+    initialIsFollowing: profile?.isFollowing ?? false,
+    onSettled: handleFollowSettled,
+  });
+
+  const toggleFollow = useCallback(async () => {
+    await toggle();
+  }, [toggle]);
+
+  const loadFollowing = useCallback(async () => {
+    const loadMore = followingCursor !== null;
+    if (!targetUserId || isLoadingFollowing || (followingLoaded && !loadMore)) {
+      return;
+    }
+
+    setIsLoadingFollowing(true);
+    try {
+      const response = await socialApi.fetchFollowing(
+        targetUserId,
+        loadMore ? followingCursor : null
+      );
+      setFollowing((prev) => {
+        const known = new Set(prev.map((user) => user.id));
+        return loadMore
+          ? [...prev, ...response.users.filter((user) => !known.has(user.id))]
+          : response.users;
+      });
+      setFollowingCursor(response.nextCursor);
+      setFollowingLoaded(true);
+    } catch (err) {
+      logger.warn('[Swipe] useProfile', 'Failed to load following list', err);
+    } finally {
+      setIsLoadingFollowing(false);
+    }
+  }, [targetUserId, followingCursor, followingLoaded, isLoadingFollowing]);
 
   // Fetch profile when the target user changes.
   // Deferred to a microtask so the initial synchronous setState does not
@@ -132,6 +148,17 @@ export function useProfile(userId?: string, currentUser?: { id: string } | null)
     }
   }, [targetUserId, fetchProfile]);
 
+  // Reset the following list when the target user changes.
+  // Deferred to a microtask so the synchronous setState does not run directly
+  // inside the effect body (avoids cascading renders).
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      setFollowing([]);
+      setFollowingCursor(null);
+      setFollowingLoaded(false);
+    });
+  }, [targetUserId]);
+
   return {
     profile,
     videos,
@@ -141,5 +168,10 @@ export function useProfile(userId?: string, currentUser?: { id: string } | null)
     refresh,
     toggleFollow,
     isFollowing,
+    isFollowPending,
+    following,
+    hasMoreFollowing: followingCursor !== null,
+    isLoadingFollowing,
+    loadFollowing,
   };
 }

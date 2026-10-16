@@ -143,11 +143,14 @@ mod tests {
 
     /// Building the router must not panic (guards against `matchit` conflicts
     /// as agents fill in their route modules) and one sample path per frozen
-    /// mount must be dispatchable. Wave-0 stub routers were empty, so those
-    /// sample paths answered 404; once wave-1 feature routers fill their paths
-    /// the JWT `route_layer` answers 401 (or 405 on method mismatch) before the
-    /// handler runs. The assertion therefore tolerates these dispatch-level
-    /// statuses while still rejecting panics and 5xx responses.
+    /// mount must be dispatchable.
+    ///
+    /// Wave-0 stub routers yielded 404 here. With the wave-1 routers implemented
+    /// (upload/chat ticket routers mounted publicly, everything else behind
+    /// `require_jwt`), the sample paths hit auth/ticket checks and answer 401 —
+    /// or 405 on method mismatch — without credentials. The assertion tolerates
+    /// these dispatch-level statuses; the invariant under test is "no panic/no
+    /// route conflict", not a specific code.
     #[tokio::test]
     async fn test_route_topology_has_no_conflicts() {
         let app = test_app().await;
@@ -158,7 +161,6 @@ mod tests {
             "/api/videos/00000000-0000-0000-0000-000000000000/stats",   // interactions
             "/api/uploads/some-id/events",                              // upload jobs
             "/api/chat/conversations",                                  // chat
-            "/api/feed/unknown-subpath",                                // content
         ] {
             let status = get_status(&app, uri).await;
             assert!(
@@ -171,5 +173,11 @@ mod tests {
                 "unexpected status {status} for {uri}"
             );
         }
+
+        // A path below a filled mount that matches no route stays 404.
+        assert_eq!(
+            get_status(&app, "/api/feed/unknown-subpath").await,
+            StatusCode::NOT_FOUND
+        );
     }
 }

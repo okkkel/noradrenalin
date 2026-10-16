@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            u.id,\n            u.username,\n            u.name AS display_name,\n            u.picture_url AS avatar_url,\n            EXISTS(\n                SELECT 1 FROM follows me\n                WHERE me.follower_id = ? AND me.following_id = u.id\n            ) AS \"is_following!: bool\",\n            f.created_at\n        FROM follows f\n        JOIN users u ON u.id = f.follower_id\n        WHERE f.following_id = ?\n          AND u.is_banned = 0\n          AND (? IS NULL OR f.created_at < ? OR (f.created_at = ? AND u.id < ?))\n        ORDER BY f.created_at DESC, u.id DESC\n        LIMIT ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "username",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "display_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "avatar_url",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "picture_url"
+          }
+        }
+      },
+      {
+        "name": "is_following!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "df74f8e0a1d10bcb9b4d5ea1d3fb9a56b315cdef6ba5f7f68236aaddd0f7ceec"
+}

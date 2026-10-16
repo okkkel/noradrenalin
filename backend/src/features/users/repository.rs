@@ -1,6 +1,7 @@
 use sqlx::SqlitePool;
-use tracing::{debug, info, instrument};
+use tracing::{debug, instrument};
 
+use crate::features::content::repository::build_share_url;
 use crate::features::content::types::{FeedVideo, VideoAuthor};
 use crate::features::users::types::UserProfile;
 
@@ -173,7 +174,7 @@ struct VideoRow {
 }
 
 impl VideoRow {
-    fn into_feed_video(self) -> FeedVideo {
+    fn into_feed_video(self, share_base: &str) -> FeedVideo {
         let stream_url = self.hls_playlist_url.unwrap_or_default();
         FeedVideo {
             id: self.video_id.clone(),
@@ -183,7 +184,7 @@ impl VideoRow {
             duration_seconds: self.duration_seconds,
             thumbnail_url: self.thumbnail_url,
             stream_url,
-            share_url: format!("/video/{}", self.video_id),
+            share_url: build_share_url(share_base, &self.video_id),
             author: VideoAuthor {
                 id: self.author_id,
                 username: self.author_username,
@@ -205,11 +206,13 @@ impl VideoRow {
 
 /// Fetches all videos for a specific user (including non-public statuses for authenticated user).
 /// If `is_owner` is true, returns videos with all statuses. Otherwise, only public/ready videos.
+/// `share_base` is the absolute base URL used for share/deep links.
 #[instrument(skip(pool), fields(user_id = %user_id, is_owner = %is_owner))]
 pub async fn get_user_videos(
     pool: &SqlitePool,
     user_id: &str,
     is_owner: bool,
+    share_base: &str,
 ) -> Result<Vec<FeedVideo>, sqlx::Error> {
     debug!("Users repository: Fetching user videos");
 
@@ -292,7 +295,10 @@ pub async fn get_user_videos(
     let count = rows.len();
     debug!(user_id = %user_id, is_owner = %is_owner, video_count = %count, "Users repository: User videos fetched");
 
-    Ok(rows.into_iter().map(VideoRow::into_feed_video).collect())
+    Ok(rows
+        .into_iter()
+        .map(|row| row.into_feed_video(share_base))
+        .collect())
 }
 
 #[cfg(test)]

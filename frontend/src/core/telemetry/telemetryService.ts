@@ -2,14 +2,19 @@ import { telemetryApi } from './api';
 import type { TelemetryEvent, TelemetryEventType } from '../types';
 import { TELEMETRY_MIN_WATCH_MS, TELEMETRY_VIEW_FLUSH_THRESHOLD } from '../../constants/telemetry';
 import { logger } from '../logger';
+import { getAccessToken } from '../api-client';
 
 const STORAGE_KEY = 'swipe:telemetry:buffer';
+const VIEW_COUNTED_STORAGE_PREFIX = 'swipe:viewcounted:';
 
 /**
  * Buffers telemetry events and sends them to the API in batches.
  * Persists buffer to localStorage for offline resilience.
  * Flushes every 30 seconds or after TELEMETRY_VIEW_FLUSH_THRESHOLD tracked view events.
  * Uses navigator.sendBeacon on page unload for guaranteed delivery.
+ *
+ * Additionally fires fire-and-forget `POST /api/videos/{id}/view` calls for
+ * buffered view events (1× per video per session, see `reportViewCounts`).
  */
 export class TelemetryService {
   private buffer: TelemetryEvent[] = [];
@@ -162,6 +167,9 @@ export class TelemetryService {
     this.viewsSinceFlush = 0;
     this.saveToStorage();
 
+    // View counting is independent of the batch result (fire-and-forget).
+    this.reportViewCounts(eventsToSend);
+
     // timestamp is local only; the backend expects TelemetryEventPayload without it.
     const payload = {
       events: eventsToSend.map(({ videoId, eventType, watchTimeMs, userId }) => ({
@@ -198,6 +206,9 @@ export class TelemetryService {
     this.viewsSinceFlush = 0;
     this.saveToStorage();
 
+    // Views are still counted when the page is closing (keepalive fetch).
+    this.reportViewCounts(eventsToSend, { keepalive: true });
+
     const payload = {
       events: eventsToSend.map(({ videoId, eventType, watchTimeMs, userId }) => ({
         videoId,
@@ -216,6 +227,83 @@ export class TelemetryService {
       logger.warn('[Swipe] Telemetry', 'sendBeacon failed, events re-queued', { count: eventsToSend.length });
     } else {
       logger.telemetry('flushSync sent via sendBeacon', { count: eventsToSend.length });
+    }
+  }
+
+  /**
+   * Fires fire-and-forget `POST /api/videos/{id}/view` calls for buffered view
+   * events (review fix #1). Duplicates within the same flush are collapsed and
+   * each video is counted at most once per browser session (sessionStorage key
+   * `swipe:viewcounted:<videoId>`). Failures are logged, never retried; a 404
+   * means the endpoint is not deployed yet.
+   */
+  private reportViewCounts(events: TelemetryEvent[], options: { keepalive?: boolean } = {}): void {
+    // View counting needs browser storage and auth; skip in non-browser environments.
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const seen = new Set<string>();
+    for (const event of events) {
+      if (event.eventType !== 'view' || seen.has(event.videoId)) {
+        continue;
+      }
+      seen.add(event.videoId);
+      this.reportViewCount(event.videoId, options.keepalive === true);
+    }
+  }
+
+  /** Reports one view unless the video was already counted in this session. */
+  private reportViewCount(videoId: string, keepalive: boolean): void {
+    if (!this.markViewCounted(videoId)) {
+      return;
+    }
+    void this.sendViewCount(videoId, keepalive);
+  }
+
+  /**
+   * Marks the video as counted in sessionStorage.
+   * Returns false when it was already counted; storage failures still count
+   * the view (at-least-once) instead of dropping it.
+   */
+  private markViewCounted(videoId: string): boolean {
+    const key = `${VIEW_COUNTED_STORAGE_PREFIX}${videoId}`;
+    try {
+      if (sessionStorage.getItem(key)) {
+        return false;
+      }
+      sessionStorage.setItem(key, '1');
+      return true;
+    } catch (error) {
+      logger.warn('[Swipe] Telemetry', 'sessionStorage unavailable for view dedup; counting anyway', error);
+      return true;
+    }
+  }
+
+  /** Sends the view-count request; no refresh/retry by design. */
+  private async sendViewCount(videoId: string, keepalive: boolean): Promise<void> {
+    try {
+      const headers: Record<string, string> = {};
+      const accessToken = getAccessToken();
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+
+      const response = await fetch(`/api/videos/${encodeURIComponent(videoId)}/view`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        keepalive,
+      });
+      if (response.ok) {
+        logger.telemetry('View counted', { videoId });
+      } else if (response.status === 404) {
+        logger.warn('[Swipe] Telemetry', 'View-count endpoint pending (404)', { videoId });
+      } else {
+        logger.warn('[Swipe] Telemetry', 'View-count POST failed', { videoId, status: response.status });
+      }
+    } catch (error) {
+      logger.warn('[Swipe] Telemetry', 'View-count POST failed', { videoId, error });
     }
   }
 

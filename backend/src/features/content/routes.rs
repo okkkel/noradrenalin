@@ -6,4 +6,6 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(handler::feed))
         .route("/discover", get(handler::discover))
+        .route("/discover/search", get(handler::search_videos))
+        .route("/discover/trends", get(handler::trends))
 }

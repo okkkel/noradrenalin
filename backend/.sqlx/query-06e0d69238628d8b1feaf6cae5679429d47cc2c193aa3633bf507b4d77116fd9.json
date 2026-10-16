@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE videos SET description = 'kickflip tutorial' WHERE id = 'v2'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "06e0d69238628d8b1feaf6cae5679429d47cc2c193aa3633bf507b4d77116fd9"
+}

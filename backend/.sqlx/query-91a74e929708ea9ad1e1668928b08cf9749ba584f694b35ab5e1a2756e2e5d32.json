@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT u.id, u.username, u.name AS display_name, u.picture_url AS avatar_url\n        FROM users u\n        WHERE u.is_banned = 0\n          AND (u.username LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\')\n        ORDER BY (LOWER(COALESCE(u.username, '')) = LOWER(?)) DESC,\n                 COALESCE(u.username, u.name) COLLATE NOCASE ASC\n        LIMIT ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "username",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "display_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "avatar_url",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "picture_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "91a74e929708ea9ad1e1668928b08cf9749ba584f694b35ab5e1a2756e2e5d32"
+}

@@ -1,7 +1,10 @@
 import { usersApi } from '../../../core/api/users';
 import type { Video } from '../../../core/types';
+import type { UserProfile } from '../../../core/auth/types/auth.types';
 import { logger } from '../../../core/logger';
+import { socialApi } from '../../friends/api/friends';
 
+/** Profile view model used by {@link useProfile} and the profile page. */
 export interface ProfileData {
   id: string;
   username: string | null;
@@ -10,124 +13,96 @@ export interface ProfileData {
   videosCount: number;
   followersCount: number;
   followingCount: number;
+  /** Whether the current user follows this profile (`false` for own profile). */
+  isFollowing: boolean;
   bio?: string | null;
 }
 
-export interface ProfileServiceCallbacks {
-  onSuccess?: (profile: ProfileData, videos: Video[]) => void;
-  onError?: (error: Error) => void;
+/**
+ * Normalizes the user-videos payload.
+ *
+ * `GET /api/users/me/videos` and `GET /api/users/{id}/videos` return
+ * `{ videos, total }`, but `core/api/users.ts` still types them as `Video[]`
+ * (frozen core file). This helper accepts both shapes.
+ */
+export function extractVideoList(data: unknown): Video[] {
+  if (Array.isArray(data)) {
+    return data as Video[];
+  }
+  if (data && typeof data === 'object') {
+    const nested = (data as { videos?: unknown }).videos;
+    if (Array.isArray(nested)) {
+      return nested as Video[];
+    }
+  }
+  return [];
 }
 
-/**
- * Service for handling profile data fetching
- */
+/** Maps the backend `UserProfile` payload onto the view model. */
+function toProfileData(source: UserProfile & { isFollowing?: boolean }): ProfileData {
+  return {
+    id: source.id,
+    username: source.username,
+    displayName: source.displayName,
+    avatarUrl: source.avatarUrl,
+    videosCount: source.videosCount,
+    followersCount: source.followersCount ?? 0,
+    followingCount: source.followingCount ?? 0,
+    isFollowing: source.isFollowing ?? false,
+    bio: source.bio,
+  };
+}
+
+/** Service for handling profile data fetching and follow mutations. */
 export const profileService = {
-  /**
-   * Fetch current user's profile and videos
-   */
-  async fetchOwnProfile(
-    accessToken: string | null,
-    callbacks: ProfileServiceCallbacks = {}
-  ): Promise<{ profile: ProfileData; videos: Video[] }> {
-    if (!accessToken) {
-      throw new Error('Not authenticated');
+  /** Fetches the current user's profile and videos. */
+  async fetchOwnProfile(): Promise<{ profile: ProfileData; videos: Video[] }> {
+    const [profileResult, videosResult] = await Promise.all([
+      usersApi.getMe(),
+      usersApi.getMyVideos(),
+    ]);
+
+    if (!profileResult.ok) {
+      throw new Error(profileResult.error.message || 'Could not load profile');
     }
 
-    try {
-      const [profileResult, videosResult] = await Promise.all([
-        usersApi.getMe(),
-        usersApi.getMyVideos(),
-      ]);
-
-      if (!profileResult.ok) {
-        throw new Error(profileResult.error.message || 'Could not load profile');
-      }
-
-      const profile: ProfileData = {
-        id: profileResult.data.id,
-        username: profileResult.data.username,
-        displayName: profileResult.data.displayName,
-        avatarUrl: profileResult.data.avatarUrl,
-        videosCount: profileResult.data.videosCount,
-        followersCount: profileResult.data.followersCount ?? 0,
-        followingCount: profileResult.data.followingCount ?? 0,
-        bio: profileResult.data.bio,
-      };
-
-      const videos = videosResult.ok ? videosResult.data : [];
-
-      callbacks.onSuccess?.(profile, videos);
-      return { profile, videos };
-    } catch (error) {
-      const err = error instanceof Error ? error : new Error('Failed to fetch profile');
-      callbacks.onError?.(err);
-      logger.error('[Swipe] profileService', 'Error fetching own profile', error);
-      throw err;
-    }
+    return {
+      profile: toProfileData(profileResult.data),
+      videos: videosResult.ok ? extractVideoList(videosResult.data) : [],
+    };
   },
 
-  /**
-   * Fetch another user's profile and videos
-   */
-  async fetchUserProfile(
-    userId: string,
-    callbacks: ProfileServiceCallbacks = {}
-  ): Promise<{ profile: ProfileData; videos: Video[] }> {
-    try {
-      const [profileResult, videosResult] = await Promise.all([
-        usersApi.getUser(userId),
-        usersApi.getUserVideos(userId),
-      ]);
+  /** Fetches another user's profile and public videos. */
+  async fetchUserProfile(userId: string): Promise<{ profile: ProfileData; videos: Video[] }> {
+    const [profileResult, videosResult] = await Promise.all([
+      usersApi.getUser(userId),
+      usersApi.getUserVideos(userId),
+    ]);
 
-      if (!profileResult.ok) {
-        throw new Error(profileResult.error.message || 'Could not load profile');
-      }
-
-      const profile: ProfileData = {
-        id: profileResult.data.id,
-        username: profileResult.data.username,
-        displayName: profileResult.data.displayName,
-        avatarUrl: profileResult.data.avatarUrl,
-        videosCount: profileResult.data.videosCount,
-        followersCount: profileResult.data.followersCount ?? 0,
-        followingCount: profileResult.data.followingCount ?? 0,
-        bio: profileResult.data.bio,
-      };
-
-      const videos = videosResult.ok ? videosResult.data : [];
-
-      callbacks.onSuccess?.(profile, videos);
-      return { profile, videos };
-    } catch (error) {
-      const err = error instanceof Error ? error : new Error('Failed to fetch profile');
-      callbacks.onError?.(err);
-      logger.error('[Swipe] profileService', 'Error fetching user profile', error);
-      throw err;
+    if (!profileResult.ok) {
+      throw new Error(profileResult.error.message || 'Could not load profile');
     }
+
+    return {
+      profile: toProfileData(profileResult.data),
+      videos: videosResult.ok ? extractVideoList(videosResult.data) : [],
+    };
   },
 
-  /**
-   * Follow a user
-   */
+  /** Follows a user (idempotent server-side). */
   async followUser(userId: string): Promise<void> {
-    // TODO: Implement follow API call
-    logger.info('[Swipe] profileService', 'Follow user', { userId });
+    await socialApi.follow(userId);
   },
 
-  /**
-   * Unfollow a user
-   */
+  /** Unfollows a user (idempotent server-side). */
   async unfollowUser(userId: string): Promise<void> {
-    // TODO: Implement unfollow API call
-    logger.info('[Swipe] profileService', 'Unfollow user', { userId });
+    await socialApi.unfollow(userId);
   },
 
-  /**
-   * Update user profile
-   */
+  /** Updates the user profile (no contract in this wave yet). */
   async updateProfile(data: Partial<ProfileData>): Promise<ProfileData> {
-    // TODO: Implement update profile API call
-    logger.info('[Swipe] profileService', 'Update profile', data);
+    void data;
+    logger.warn('[Swipe] profileService', 'updateProfile is not implemented yet');
     throw new Error('Not implemented');
   },
 };

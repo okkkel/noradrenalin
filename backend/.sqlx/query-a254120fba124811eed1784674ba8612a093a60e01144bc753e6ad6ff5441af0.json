@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO user_interests (user_id, tag, weight, updated_at) VALUES (?, ?, ?, 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a254120fba124811eed1784674ba8612a093a60e01144bc753e6ad6ff5441af0"
+}

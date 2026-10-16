@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT OR IGNORE INTO follows (follower_id, following_id, created_at)\n        VALUES (?, ?, CAST(strftime('%s','now') AS INTEGER))\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c79ebc00447c9cc08d51028b1bd89cd2a265b2aacc0c4e3ab97783af82170298"
+}

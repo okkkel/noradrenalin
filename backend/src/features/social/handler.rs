@@ -1,0 +1,234 @@
+use axum::{
+    Extension, Json,
+    extract::{Path, Query, State},
+};
+use uuid::Uuid;
+
+use crate::core::config::AppState;
+use crate::features::social::error::SocialError;
+use crate::features::social::service;
+use crate::features::social::types::{
+    FollowResponse, FriendRequestBody, FriendRequestsResponse, FriendshipStatusResponse,
+    UserListQuery, UserListResponse, UserSearchItem, UserSearchQuery,
+};
+
+#[utoipa::path(
+    post,
+    path = "/api/users/{id}/follow",
+    params(("id" = String, Path, description = "User ID to follow")),
+    responses(
+        (status = 200, description = "Followed (idempotent)", body = FollowResponse),
+        (status = 400, description = "Cannot follow yourself"),
+        (status = 404, description = "User not found")
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn follow_user(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+    Path(id): Path<String>,
+) -> Result<Json<FollowResponse>, SocialError> {
+    let response = service::follow_user(&state.db, &viewer_id.to_string(), &id).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/users/{id}/follow",
+    params(("id" = String, Path, description = "User ID to unfollow")),
+    responses(
+        (status = 200, description = "Unfollowed (idempotent)", body = FollowResponse),
+        (status = 400, description = "Cannot unfollow yourself"),
+        (status = 404, description = "User not found")
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn unfollow_user(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+    Path(id): Path<String>,
+) -> Result<Json<FollowResponse>, SocialError> {
+    let response = service::unfollow_user(&state.db, &viewer_id.to_string(), &id).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/users/{id}/followers",
+    params(
+        ("id" = String, Path, description = "User ID"),
+        UserListQuery
+    ),
+    responses(
+        (status = 200, description = "Followers page", body = UserListResponse),
+        (status = 400, description = "Invalid cursor"),
+        (status = 404, description = "User not found")
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn list_followers(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+    Path(id): Path<String>,
+    Query(query): Query<UserListQuery>,
+) -> Result<Json<UserListResponse>, SocialError> {
+    let response = service::list_followers(&state.db, &viewer_id.to_string(), &id, query).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/users/{id}/following",
+    params(
+        ("id" = String, Path, description = "User ID"),
+        UserListQuery
+    ),
+    responses(
+        (status = 200, description = "Following page", body = UserListResponse),
+        (status = 400, description = "Invalid cursor"),
+        (status = 404, description = "User not found")
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn list_following(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+    Path(id): Path<String>,
+    Query(query): Query<UserListQuery>,
+) -> Result<Json<UserListResponse>, SocialError> {
+    let response = service::list_following(&state.db, &viewer_id.to_string(), &id, query).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/users/search",
+    params(UserSearchQuery),
+    responses(
+        (status = 200, description = "Matching users", body = Vec<UserSearchItem>),
+        (status = 400, description = "Query too short")
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn search_users(
+    State(state): State<AppState>,
+    Query(query): Query<UserSearchQuery>,
+) -> Result<Json<Vec<UserSearchItem>>, SocialError> {
+    let users = service::search_users(&state.db, &query.q, query.limit).await?;
+    Ok(Json(users))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/friends",
+    responses(
+        (status = 200, description = "Accepted friends", body = UserListResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn list_friends(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+) -> Result<Json<UserListResponse>, SocialError> {
+    let response = service::list_friends(&state.db, &viewer_id.to_string()).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/friends/requests",
+    responses(
+        (status = 200, description = "Incoming pending friend requests", body = FriendRequestsResponse)
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn list_friend_requests(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+) -> Result<Json<FriendRequestsResponse>, SocialError> {
+    let response = service::list_friend_requests(&state.db, &viewer_id.to_string()).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/friends/requests",
+    request_body = FriendRequestBody,
+    responses(
+        (status = 200, description = "Request sent or already known (idempotent)", body = FriendshipStatusResponse),
+        (status = 400, description = "Cannot send a request to yourself"),
+        (status = 404, description = "User not found")
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn send_friend_request(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+    Json(body): Json<FriendRequestBody>,
+) -> Result<Json<FriendshipStatusResponse>, SocialError> {
+    let response =
+        service::request_friend(&state.db, &viewer_id.to_string(), &body.user_id).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/friends/requests/{id}/accept",
+    params(("id" = String, Path, description = "User ID of the requester")),
+    responses(
+        (status = 200, description = "Accepted (idempotent)", body = FriendshipStatusResponse),
+        (status = 403, description = "Only the recipient can accept"),
+        (status = 404, description = "Friend request not found"),
+        (status = 409, description = "Request is no longer pending")
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn accept_friend_request(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+    Path(id): Path<String>,
+) -> Result<Json<FriendshipStatusResponse>, SocialError> {
+    let response = service::accept_friend_request(&state.db, &viewer_id.to_string(), &id).await?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/friends/requests/{id}/decline",
+    params(("id" = String, Path, description = "User ID of the requester")),
+    responses(
+        (status = 200, description = "Declined (idempotent)", body = FriendshipStatusResponse),
+        (status = 403, description = "Only the recipient can decline"),
+        (status = 404, description = "Friend request not found"),
+        (status = 409, description = "Already friends")
+    ),
+    security(("bearer_auth" = [])),
+    tag = "social"
+)]
+#[tracing::instrument(skip(state))]
+pub async fn decline_friend_request(
+    State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
+    Path(id): Path<String>,
+) -> Result<Json<FriendshipStatusResponse>, SocialError> {
+    let response = service::decline_friend_request(&state.db, &viewer_id.to_string(), &id).await?;
+    Ok(Json(response))
+}

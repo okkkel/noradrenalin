@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)\n        VALUES (?, ?, 'pending', ?, CAST(strftime('%s','now') AS INTEGER), CAST(strftime('%s','now') AS INTEGER))\n        ON CONFLICT(user_low, user_high) DO UPDATE SET\n          status = 'pending',\n          requested_by = excluded.requested_by,\n          updated_at = excluded.updated_at\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "58293cfc77617073bc76f0e3c3ba43bf46d3b6ed3c2cb9b63ff2c51bae38f5c3"
+}

@@ -40,8 +40,49 @@ pub struct FeedResponse {
     pub next_cursor: Option<String>,
 }
 
+/// Feed ranking mode. `foryou` is the personalised score feed (default),
+/// `following` restricts the same score order to followed creators.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedMode {
+    #[default]
+    ForYou,
+    Following,
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct FeedQuery {
     pub cursor: Option<String>,
     pub limit: Option<i64>,
+    /// `foryou` (default) or `following`.
+    pub mode: Option<FeedMode>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct DiscoverSearchQuery {
+    /// Free-text query matched against title, description and tags.
+    pub q: Option<String>,
+    pub cursor: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct TrendsQuery {
+    /// Window like `24h` or `7d` (default `24h`, clamped to 1h…30d).
+    pub window: Option<String>,
+}
+
+/// One trending tag with its aggregate metadata.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TrendItem {
+    pub tag: String,
+    pub video_count: i64,
+    pub view_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TrendsResponse {
+    pub trends: Vec<TrendItem>,
 }

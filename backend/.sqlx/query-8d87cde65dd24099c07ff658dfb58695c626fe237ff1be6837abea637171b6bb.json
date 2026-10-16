@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            u.id,\n            u.username,\n            u.name AS display_name,\n            u.picture_url AS avatar_url,\n            EXISTS(\n                SELECT 1 FROM follows me\n                WHERE me.follower_id = ? AND me.following_id = u.id\n            ) AS \"is_following!: bool\"\n        FROM friendships fr\n        JOIN users u\n          ON u.id = CASE WHEN fr.user_low = ? THEN fr.user_high ELSE fr.user_low END\n        WHERE (fr.user_low = ? OR fr.user_high = ?)\n          AND fr.status = 'accepted'\n          AND u.is_banned = 0\n        ORDER BY fr.updated_at DESC, u.id ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "username",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "display_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "avatar_url",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "picture_url"
+          }
+        }
+      },
+      {
+        "name": "is_following!: bool",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "8d87cde65dd24099c07ff658dfb58695c626fe237ff1be6837abea637171b6bb"
+}
