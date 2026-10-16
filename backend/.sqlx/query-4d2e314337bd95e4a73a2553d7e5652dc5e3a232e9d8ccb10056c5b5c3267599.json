@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO saved_videos (user_id, video_id, created_at) VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "4d2e314337bd95e4a73a2553d7e5652dc5e3a232e9d8ccb10056c5b5c3267599"
+}

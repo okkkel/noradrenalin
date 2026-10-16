@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            COALESCE(vs.view_count, 0) as view_count,\n            COALESCE(vs.like_count, 0) as like_count,\n            COALESCE(vs.dislike_count, 0) as dislike_count,\n            COALESCE(vs.share_count, 0) as share_count,\n            COALESCE(vs.comment_count, 0) as comment_count,\n            EXISTS(SELECT 1 FROM likes l WHERE l.video_id = v.id AND l.user_id = ?) as \"liked!: bool\",\n            EXISTS(SELECT 1 FROM dislikes d WHERE d.video_id = v.id AND d.user_id = ?) as \"disliked!: bool\"\n        FROM videos v\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE v.id = ?\n        ",
+  "query": "\n        SELECT\n            COALESCE(vs.view_count, 0) as view_count,\n            COALESCE(vs.like_count, 0) as like_count,\n            COALESCE(vs.dislike_count, 0) as dislike_count,\n            COALESCE(vs.share_count, 0) as share_count,\n            COALESCE(vs.comment_count, 0) as comment_count,\n            EXISTS(SELECT 1 FROM likes l WHERE l.video_id = v.id AND l.user_id = ?) as \"liked!: bool\",\n            EXISTS(SELECT 1 FROM dislikes d WHERE d.video_id = v.id AND d.user_id = ?) as \"disliked!: bool\",\n            EXISTS(SELECT 1 FROM saved_videos s WHERE s.video_id = v.id AND s.user_id = ?) as \"saved!: bool\"\n        FROM videos v\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE v.id = ?\n        ",
   "describe": {
     "columns": [
       {
@@ -44,12 +44,19 @@
         "ordinal": 6,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "saved!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 4
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -59,5 +66,5 @@
       false
     ]
   },
-  "hash": "2688d1a2db24fdf50aac4b693e99f73eb334e9005637024495af9c29ec33af60"
+  "hash": "98a0a0812aeb6e17a7f9ac0edf5bea63afec582919856d1b32235b05fa8c42a9"
 }

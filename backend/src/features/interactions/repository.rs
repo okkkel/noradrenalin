@@ -118,8 +118,9 @@ async fn bump_counter(
 ///
 /// Returns `None` when the video itself does not exist. All counters come from
 /// `video_stats` and default to `0` when the row is missing; the viewer flags
-/// are derived from the `likes` / `dislikes` tables (one snapshot only, so
-/// they cannot disagree with the counters inside a transaction).
+/// are derived from the `likes` / `dislikes` / `saved_videos` tables (one
+/// snapshot only, so they cannot disagree with the counters inside a
+/// transaction).
 async fn read_stats(
     conn: &mut SqliteConnection,
     video_id: &str,
@@ -134,11 +135,13 @@ async fn read_stats(
             COALESCE(vs.share_count, 0) as share_count,
             COALESCE(vs.comment_count, 0) as comment_count,
             EXISTS(SELECT 1 FROM likes l WHERE l.video_id = v.id AND l.user_id = ?) as "liked!: bool",
-            EXISTS(SELECT 1 FROM dislikes d WHERE d.video_id = v.id AND d.user_id = ?) as "disliked!: bool"
+            EXISTS(SELECT 1 FROM dislikes d WHERE d.video_id = v.id AND d.user_id = ?) as "disliked!: bool",
+            EXISTS(SELECT 1 FROM saved_videos s WHERE s.video_id = v.id AND s.user_id = ?) as "saved!: bool"
         FROM videos v
         LEFT JOIN video_stats vs ON vs.video_id = v.id
         WHERE v.id = ?
         "#,
+        user_id,
         user_id,
         user_id,
         video_id
@@ -154,6 +157,7 @@ async fn read_stats(
         comment_count: row.comment_count,
         liked: row.liked,
         disliked: row.disliked,
+        saved: row.saved,
     }))
 }
 
@@ -282,6 +286,48 @@ pub async fn set_reaction(
     Ok(stats)
 }
 
+/// Applies an idempotent save/un-save for one user and video.
+///
+/// Saves are a pure bookmark table (`saved_videos`, wave-2 migration) with no
+/// counter movement: repeating a save or an un-save is a no-op. Returns the
+/// resulting state, or `None` when the video does not exist (→ 404).
+pub async fn set_saved(
+    pool: &SqlitePool,
+    video_id: &str,
+    user_id: &str,
+    saved: bool,
+) -> Result<Option<bool>, sqlx::Error> {
+    let now = chrono::Utc::now().timestamp();
+    let mut tx = pool.begin().await?;
+
+    if !video_exists(&mut tx, video_id).await? {
+        return Ok(None);
+    }
+
+    if saved {
+        sqlx::query!(
+            "INSERT OR IGNORE INTO saved_videos (user_id, video_id, created_at) VALUES (?, ?, ?)",
+            user_id,
+            video_id,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query!(
+            "DELETE FROM saved_videos WHERE user_id = ? AND video_id = ?",
+            user_id,
+            video_id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
+
+    Ok(Some(saved))
+}
+
 /// Records one share event and increments `share_count` in the same transaction.
 ///
 /// Returns the new share count, or `None` when the video does not exist.
@@ -309,10 +355,12 @@ pub async fn insert_share(
 
     bump_counter(&mut tx, video_id, Counter::Share, 1, now).await?;
 
-    let share_count =
-        sqlx::query_scalar!("SELECT share_count FROM video_stats WHERE video_id = ?", video_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let share_count = sqlx::query_scalar!(
+        "SELECT share_count FROM video_stats WHERE video_id = ?",
+        video_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
 
     tx.commit().await?;
 
@@ -334,10 +382,12 @@ pub async fn record_view(pool: &SqlitePool, video_id: &str) -> Result<Option<i64
 
     bump_counter(&mut tx, video_id, Counter::View, 1, now).await?;
 
-    let view_count =
-        sqlx::query_scalar!("SELECT view_count FROM video_stats WHERE video_id = ?", video_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let view_count = sqlx::query_scalar!(
+        "SELECT view_count FROM video_stats WHERE video_id = ?",
+        video_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
 
     tx.commit().await?;
 
@@ -347,7 +397,10 @@ pub async fn record_view(pool: &SqlitePool, video_id: &str) -> Result<Option<i64
 /// Reads the current `view_count` without incrementing (de-duplicated views).
 ///
 /// Returns `None` when the video does not exist.
-pub async fn read_view_count(pool: &SqlitePool, video_id: &str) -> Result<Option<i64>, sqlx::Error> {
+pub async fn read_view_count(
+    pool: &SqlitePool,
+    video_id: &str,
+) -> Result<Option<i64>, sqlx::Error> {
     let row = sqlx::query!(
         r#"
         SELECT COALESCE(vs.view_count, 0) as view_count

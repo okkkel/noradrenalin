@@ -91,6 +91,33 @@ pub async fn require_jwt(
             .into_response();
     }
 
+    // Wave-2 soft delete: a still-valid access token must not keep a deleted
+    // account alive, so the middleware rejects it here (login/refresh are
+    // rejected separately in the auth service).
+    let user_id_string = user_id.to_string();
+    let deleted = match sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NOT NULL) AS "deleted!: bool""#,
+        user_id_string
+    )
+    .fetch_one(&state.db)
+    .await
+    {
+        Ok(deleted) => deleted,
+        Err(error) => {
+            tracing::error!(user_id = %user_id, error = %error, "JWT middleware: Failed to check soft-delete state");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Authentication service unavailable" })),
+            )
+                .into_response();
+        }
+    };
+
+    if deleted {
+        tracing::warn!(user_id = %user_id, "JWT middleware: Deleted account attempted access");
+        return unauthorized("Account deleted");
+    }
+
     request.extensions_mut().insert(user_id);
     next.run(request).await
 }

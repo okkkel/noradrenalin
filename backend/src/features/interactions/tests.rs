@@ -423,7 +423,10 @@ async fn video_detail_returns_the_feed_shape_with_tags_and_counters() {
     assert_eq!(detail.likes_count, 1);
     assert_eq!(detail.author.id, creator);
     assert_eq!(detail.author.username.as_deref(), Some("creator.one"));
-    assert_eq!(detail.share_url, format!("https://app.example/video/{video}"));
+    assert_eq!(
+        detail.share_url,
+        format!("https://app.example/video/{video}")
+    );
 }
 
 /// Consistency guard for the wave-1 contract: telemetry ingestion must never
@@ -525,4 +528,130 @@ async fn public_router_serves_video_detail_without_jwt() {
         .await
         .expect("router responds");
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+// --- Wave 2 (agent C2): saved/bookmarked videos -----------------------------
+
+/// Save is idempotent: repeating a save keeps exactly one membership row, and
+/// un-save (also idempotent) removes it without touching any counter.
+#[tokio::test]
+async fn save_is_idempotent_and_un_save_removes_the_row() {
+    let pool = test_pool().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    let first = repository::set_saved(&pool, &video, &user, true)
+        .await
+        .expect("save ok")
+        .expect("video exists");
+    assert!(first, "save answers saved=true");
+
+    let repeated = repository::set_saved(&pool, &video, &user, true)
+        .await
+        .expect("repeat save ok")
+        .expect("video exists");
+    assert!(repeated, "repeat save stays saved=true");
+
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM saved_videos WHERE user_id = ? AND video_id = ?")
+            .bind(&user)
+            .bind(&video)
+            .fetch_one(&pool)
+            .await
+            .expect("count saves");
+    assert_eq!(
+        count, 1,
+        "repeat save must not duplicate the membership row"
+    );
+
+    let removed = repository::set_saved(&pool, &video, &user, false)
+        .await
+        .expect("un-save ok")
+        .expect("video exists");
+    assert!(!removed);
+
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM saved_videos WHERE user_id = ? AND video_id = ?")
+            .bind(&user)
+            .bind(&video)
+            .fetch_one(&pool)
+            .await
+            .expect("count saves");
+    assert_eq!(count, 0);
+
+    let repeat = repository::set_saved(&pool, &video, &user, false)
+        .await
+        .expect("repeat un-save ok")
+        .expect("video exists");
+    assert!(!repeat, "repeat un-save stays saved=false");
+
+    let stats = repository::get_stats(&pool, &video, &user)
+        .await
+        .expect("stats read")
+        .expect("video exists");
+    assert_eq!(stats.like_count, 0, "saving must not move counters");
+    assert_eq!(stats.view_count, 0);
+}
+
+/// Saving an unknown video answers `None` (→ 404), like every other toggle.
+#[tokio::test]
+async fn save_for_a_missing_video_reports_not_found() {
+    let pool = test_pool().await;
+    let user = seed_user(&pool, None).await;
+
+    let result = repository::set_saved(&pool, "00000000-0000-0000-0000-000000000000", &user, true)
+        .await
+        .expect("query ok");
+    assert!(result.is_none());
+}
+
+/// The stats snapshot exposes the viewer's bookmark as `saved` (per viewer),
+/// and the service wrapper answers the frozen `{ saved }` shape.
+#[tokio::test]
+async fn stats_and_service_expose_the_saved_flag() {
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+    let user_uuid = Uuid::parse_str(&user).expect("user uuid");
+
+    let before = service::video_stats(&state, user_uuid, &video)
+        .await
+        .expect("stats before");
+    assert!(!before.saved, "unsaved video must report saved=false");
+
+    let saved = service::save_video(&state, user_uuid, &video, true)
+        .await
+        .expect("save");
+    assert!(saved.saved);
+
+    let after = service::video_stats(&state, user_uuid, &video)
+        .await
+        .expect("stats after");
+    assert!(after.saved, "bookmark must show up in the stats snapshot");
+
+    let other_viewer = service::video_stats(&state, Uuid::new_v4(), &video)
+        .await
+        .expect("other viewer");
+    assert!(!other_viewer.saved, "bookmarks are per viewer");
+
+    let unsaved = service::save_video(&state, user_uuid, &video, false)
+        .await
+        .expect("un-save");
+    assert!(!unsaved.saved);
+}
+
+/// Unknown videos map to 404 through the service (same contract as likes).
+#[tokio::test]
+async fn saving_an_unknown_video_maps_to_not_found() {
+    let (state, _pool) = test_env().await;
+    let missing = "00000000-0000-0000-0000-000000000000";
+
+    assert!(matches!(
+        service::save_video(&state, Uuid::new_v4(), missing, true).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service::save_video(&state, Uuid::new_v4(), missing, false).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
 }

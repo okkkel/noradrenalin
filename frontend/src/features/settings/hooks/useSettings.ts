@@ -1,184 +1,220 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
-import { useAuth } from '../../../core/auth/context/AuthContext';
+import { useCallback, useEffect, useState } from 'react';
 import { logger } from '../../../core/logger';
+import {
+  profileService,
+  type ProfileData,
+  type UpdateProfilePatch,
+} from '../../profile/api/profileService';
+import {
+  settingsService,
+  type UpdateSettingsPatch,
+  type UserSettingsDto,
+} from '../api/settingsService';
 
-export interface SettingsFormData {
-  displayName: string;
-  username: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-  avatarUrl: string;
-  privateAccount: boolean;
-  directMessages: 'everyone' | 'friends' | 'nobody';
-  allowDownloads: boolean;
-  pushNotifications: boolean;
-  emailNotifications: boolean;
-  mentionsAndTags: boolean;
-}
+/** Settings sections; every section owns its inline save status. */
+export type SettingsSectionId = 'account' | 'privacy' | 'notifications' | 'playback' | 'danger';
+
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 export interface UseSettingsReturn {
-  /** Form data */
-  formData: SettingsFormData;
-  /** Active tab */
-  activeTab: 'account' | 'privacy' | 'notifications' | 'app-icon';
-  /** Set active tab */
-  setActiveTab: (tab: 'account' | 'privacy' | 'notifications' | 'app-icon') => void;
-  /** Save status */
-  saveStatus: 'idle' | 'saving' | 'saved' | 'error';
-  /** Error message */
-  error: string | null;
-  /** Update a single field */
-  updateField: <K extends keyof SettingsFormData>(field: K, value: SettingsFormData[K]) => void;
-  /** Update multiple fields */
-  updateFields: (fields: Partial<SettingsFormData>) => void;
-  /** Handle avatar change */
-  handleAvatarChange: (file: File) => void;
-  /** Trigger file input */
-  triggerFileInput: () => void;
-  /** File input ref */
-  fileInputRef: React.RefObject<HTMLInputElement | null>;
-  /** Submit form */
-  handleSubmit: (onSave?: (data: SettingsFormData) => Promise<void>) => Promise<void>;
-  /** Reset form to initial values */
-  resetForm: () => void;
-  /** Check if form is dirty */
-  isDirty: boolean;
+  /** Fresh `/api/users/me` profile (email, bio, hasPassword). */
+  profile: ProfileData | null;
+  /** Persisted settings (`null` while loading). */
+  settings: UserSettingsDto | null;
+  /** True while the initial profile+settings load is running. */
+  loading: boolean;
+  /** Error of the initial load. */
+  loadError: string | null;
+  /** Save status per section. */
+  status: Record<SettingsSectionId, SaveStatus>;
+  /** Error message per section. */
+  errors: Record<SettingsSectionId, string | null>;
+  /** Optimistic settings update of one section. */
+  updateSettings: (section: SettingsSectionId, patch: UpdateSettingsPatch) => Promise<boolean>;
+  /** Persists account fields (display name, username, bio, avatar). */
+  saveAccount: (patch: UpdateProfilePatch) => Promise<boolean>;
+  /** Uploads + persists a new avatar. */
+  uploadAvatar: (file: File) => Promise<boolean>;
+  /** Clears the avatar. */
+  removeAvatar: () => Promise<boolean>;
+  /** Changes the password (password-based accounts only). */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
+  /** Re-loads profile and settings. */
+  reload: () => Promise<void>;
 }
 
-const initialFormData: SettingsFormData = {
-  displayName: '',
-  username: '',
-  email: '',
-  password: '',
-  confirmPassword: '',
-  avatarUrl: '',
-  privateAccount: false,
-  directMessages: 'friends',
-  allowDownloads: false,
-  pushNotifications: true,
-  emailNotifications: false,
-  mentionsAndTags: true,
-};
+const SECTIONS: SettingsSectionId[] = [
+  'account',
+  'privacy',
+  'notifications',
+  'playback',
+  'danger',
+];
+
+function emptyStatus(): Record<SettingsSectionId, SaveStatus> {
+  return SECTIONS.reduce(
+    (acc, section) => ({ ...acc, [section]: 'idle' as SaveStatus }),
+    {} as Record<SettingsSectionId, SaveStatus>
+  );
+}
+
+function emptyErrors(): Record<SettingsSectionId, string | null> {
+  return SECTIONS.reduce(
+    (acc, section) => ({ ...acc, [section]: null }),
+    {} as Record<SettingsSectionId, string | null>
+  );
+}
+
+function messageOf(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
+}
 
 /**
- * Hook for managing settings form state
+ * Hook for the settings screen: loads profile + settings once and exposes
+ * per-section save actions with inline status (no fake timers).
  */
 export function useSettings(): UseSettingsReturn {
-  const { currentUser } = useAuth();
-  const [formData, setFormData] = useState<SettingsFormData>(initialFormData);
-  const [activeTab, setActiveTab] = useState<'account' | 'privacy' | 'notifications' | 'app-icon'>('account');
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const [error, setError] = useState<string | null>(null);
-  const [initialData, setInitialData] = useState<SettingsFormData | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const initRef = useRef(false);
+  const [profile, setProfile] = useState<ProfileData | null>(null);
+  const [settings, setSettings] = useState<UserSettingsDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [status, setStatus] = useState<Record<SettingsSectionId, SaveStatus>>(emptyStatus);
+  const [errors, setErrors] = useState<Record<SettingsSectionId, string | null>>(emptyErrors);
 
-  // Initialize form data from currentUser
-  const initializeForm = useCallback(() => {
-    if (currentUser && !initRef.current) {
-      initRef.current = true;
-      const data: SettingsFormData = {
-        ...initialFormData,
-        displayName: currentUser.displayName || '',
-        username: currentUser.username || '',
-        email: currentUser.email || '',
-        avatarUrl: currentUser.avatarUrl || '',
-      };
-      setFormData(data);
-      setInitialData(data);
+  const setSectionStatus = useCallback((section: SettingsSectionId, value: SaveStatus) => {
+    setStatus((previous) => ({ ...previous, [section]: value }));
+  }, []);
+
+  const setSectionError = useCallback((section: SettingsSectionId, value: string | null) => {
+    setErrors((previous) => ({ ...previous, [section]: value }));
+  }, []);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [loadedProfile, loadedSettings] = await Promise.all([
+        profileService.fetchMyProfile(),
+        settingsService.fetchSettings(),
+      ]);
+      setProfile(loadedProfile);
+      setSettings(loadedSettings);
+    } catch (err) {
+      setLoadError(messageOf(err, 'Could not load settings'));
+      logger.error('[Swipe] useSettings', 'Error loading settings', err);
+    } finally {
+      setLoading(false);
     }
-  }, [currentUser]);
+  }, []);
 
+  // Initial load, deferred to a microtask so the synchronous setState does
+  // not run directly inside the effect body (avoids cascading renders).
   useEffect(() => {
-    initializeForm();
-  }, [initializeForm]);
+    void Promise.resolve().then(reload);
+  }, [reload]);
 
-  const updateField = useCallback(<K extends keyof SettingsFormData>(field: K, value: SettingsFormData[K]) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-    setSaveStatus('idle');
-    setError(null);
-  }, []);
-
-  const updateFields = useCallback((fields: Partial<SettingsFormData>) => {
-    setFormData((prev) => ({ ...prev, ...fields }));
-    setSaveStatus('idle');
-    setError(null);
-  }, []);
-
-  const handleAvatarChange = useCallback((file: File) => {
-    const url = URL.createObjectURL(file);
-    updateField('avatarUrl', url);
-  }, [updateField]);
-
-  const triggerFileInput = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
-
-  const isDirty = initialData
-    ? JSON.stringify(formData) !== JSON.stringify(initialData)
-    : false;
-
-  const handleSubmit = useCallback(
-    async (onSave?: (data: SettingsFormData) => Promise<void>) => {
-      setSaveStatus('saving');
-      setError(null);
-
+  const updateSettings = useCallback(
+    async (section: SettingsSectionId, patch: UpdateSettingsPatch): Promise<boolean> => {
+      if (!settings) return false;
+      const previous = settings;
+      setSettings({ ...settings, ...patch });
+      setSectionStatus(section, 'saving');
+      setSectionError(section, null);
       try {
-        // Validate form
-        if (formData.password || formData.confirmPassword) {
-          if (formData.password !== formData.confirmPassword) {
-            throw new Error('Passwords do not match');
-          }
-          if (formData.password.length < 8) {
-            throw new Error('Password must be at least 8 characters');
-          }
-        }
-
-        if (onSave) {
-          await onSave(formData);
-        } else {
-          // Simulate API call for now
-          logger.info('Settings', 'Saving settings', { ...formData, password: '***' });
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        }
-
-        setSaveStatus('saved');
-        setInitialData(formData);
-        setTimeout(() => setSaveStatus('idle'), 2000);
-        logger.info('Settings', 'Settings saved successfully');
+        const fresh = await settingsService.updateSettings(patch);
+        setSettings(fresh);
+        setSectionStatus(section, 'saved');
+        return true;
       } catch (err) {
-        setSaveStatus('error');
-        setError(err instanceof Error ? err.message : 'Failed to save settings. Please try again.');
-        logger.error('Settings', 'Failed to save settings', err);
+        setSettings(previous);
+        setSectionStatus(section, 'error');
+        setSectionError(section, messageOf(err, 'Could not save settings'));
+        return false;
       }
     },
-    [formData]
+    [settings, setSectionStatus, setSectionError]
   );
 
-  const resetForm = useCallback(() => {
-    if (initialData) {
-      setFormData(initialData);
-    } else {
-      setFormData(initialFormData);
+  const saveAccount = useCallback(
+    async (patch: UpdateProfilePatch): Promise<boolean> => {
+      setSectionStatus('account', 'saving');
+      setSectionError('account', null);
+      try {
+        const updated = await profileService.updateProfile(patch);
+        setProfile(updated);
+        setSectionStatus('account', 'saved');
+        return true;
+      } catch (err) {
+        setSectionStatus('account', 'error');
+        setSectionError('account', messageOf(err, 'Could not save profile'));
+        return false;
+      }
+    },
+    [setSectionStatus, setSectionError]
+  );
+
+  const uploadAvatar = useCallback(
+    async (file: File): Promise<boolean> => {
+      setSectionStatus('account', 'saving');
+      setSectionError('account', null);
+      try {
+        const updated = await profileService.uploadAvatar(file);
+        setProfile(updated);
+        setSectionStatus('account', 'saved');
+        return true;
+      } catch (err) {
+        setSectionStatus('account', 'error');
+        setSectionError('account', messageOf(err, 'Avatar upload failed'));
+        return false;
+      }
+    },
+    [setSectionStatus, setSectionError]
+  );
+
+  const removeAvatar = useCallback(async (): Promise<boolean> => {
+    setSectionStatus('account', 'saving');
+    setSectionError('account', null);
+    try {
+      const updated = await profileService.updateProfile({ avatarUrl: null });
+      setProfile(updated);
+      setSectionStatus('account', 'saved');
+      return true;
+    } catch (err) {
+      setSectionStatus('account', 'error');
+      setSectionError('account', messageOf(err, 'Could not remove the avatar'));
+      return false;
     }
-    setSaveStatus('idle');
-    setError(null);
-  }, [initialData]);
+  }, [setSectionStatus, setSectionError]);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<boolean> => {
+      setSectionStatus('account', 'saving');
+      setSectionError('account', null);
+      try {
+        await settingsService.changePassword(currentPassword, newPassword);
+        setSectionStatus('account', 'saved');
+        return true;
+      } catch (err) {
+        setSectionStatus('account', 'error');
+        setSectionError('account', messageOf(err, 'Could not change the password'));
+        return false;
+      }
+    },
+    [setSectionStatus, setSectionError]
+  );
 
   return {
-    formData,
-    activeTab,
-    setActiveTab,
-    saveStatus,
-    error,
-    updateField,
-    updateFields,
-    handleAvatarChange,
-    triggerFileInput,
-    fileInputRef,
-    handleSubmit,
-    resetForm,
-    isDirty,
+    profile,
+    settings,
+    loading,
+    loadError,
+    status,
+    errors,
+    updateSettings,
+    saveAccount,
+    uploadAvatar,
+    removeAvatar,
+    changePassword,
+    reload,
   };
 }

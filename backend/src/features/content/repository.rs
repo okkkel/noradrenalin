@@ -29,7 +29,10 @@ pub(crate) fn split_tags(raw: &str) -> Vec<String> {
 /// Resolves the public base URL for share links: trims, strips a trailing
 /// slash and falls back to [`DEFAULT_PUBLIC_APP_URL`] (warned once per process).
 pub fn resolve_public_base_url(public_app_url: Option<&str>) -> String {
-    match public_app_url.map(str::trim).filter(|base| !base.is_empty()) {
+    match public_app_url
+        .map(str::trim)
+        .filter(|base| !base.is_empty())
+    {
         Some(base) => base.trim_end_matches('/').to_string(),
         None => {
             static WARNED: OnceLock<()> = OnceLock::new();
@@ -169,6 +172,7 @@ pub async fn get_ranked_feed(
             WHERE v.status = 'ready'
               AND v.visibility = 'public'
               AND u.is_banned = 0
+              AND u.deleted_at IS NULL
               AND (? IS NULL OR v.creator_id IN (
                   SELECT following_id FROM follows WHERE follower_id = ?
               ))
@@ -301,6 +305,7 @@ pub async fn search_videos(
         WHERE v.status = 'ready'
           AND v.visibility = 'public'
           AND u.is_banned = 0
+          AND u.deleted_at IS NULL
           AND (
             v.title LIKE ? ESCAPE '\'
             OR COALESCE(v.description, '') LIKE ? ESCAPE '\'
@@ -329,6 +334,216 @@ pub async fn search_videos(
     Ok(rows
         .into_iter()
         .map(|row| row.into_feed_video(share_base))
+        .collect())
+}
+
+/// A saved/liked list entry: the feed DTO plus the interaction timestamp the
+/// keyset cursor is built from (`saved_videos.created_at` / `likes.created_at`).
+/// Ordering is "most recently saved/liked first", independent of the video's
+/// own `created_at` inside the DTO.
+#[derive(Debug)]
+pub struct ListedVideo {
+    pub created_at: i64,
+    pub video: FeedVideo,
+}
+
+/// Raw row shared by the saved/liked list queries.
+#[derive(Debug)]
+struct ListedRow {
+    id: String,
+    title: String,
+    description: Option<String>,
+    duration_seconds: i64,
+    hls_playlist_url: Option<String>,
+    thumbnail_url: Option<String>,
+    status: String,
+    created_at: i64,
+    author_id: String,
+    author_name: String,
+    author_username: Option<String>,
+    author_picture_url: Option<String>,
+    view_count: i64,
+    like_count: i64,
+    comment_count: i64,
+    share_count: i64,
+    tags: String,
+    list_created_at: i64,
+}
+
+impl ListedRow {
+    fn into_listed_video(self, share_base: &str) -> ListedVideo {
+        let list_created_at = self.list_created_at;
+        ListedVideo {
+            created_at: list_created_at,
+            video: FeedVideo {
+                id: self.id.clone(),
+                title: self.title,
+                description: self.description,
+                tags: split_tags(&self.tags),
+                duration_seconds: self.duration_seconds,
+                thumbnail_url: self.thumbnail_url,
+                stream_url: self.hls_playlist_url.unwrap_or_default(),
+                share_url: build_share_url(share_base, &self.id),
+                author: VideoAuthor {
+                    id: self.author_id,
+                    username: self.author_username,
+                    display_name: self.author_name,
+                    avatar_url: self.author_picture_url,
+                    is_following: None,
+                },
+                created_at: format_created_at(self.created_at),
+                status: self.status,
+                views_count: self.view_count,
+                likes_count: self.like_count,
+                comment_count: self.comment_count,
+                share_count: self.share_count,
+            },
+        }
+    }
+}
+
+/// Fetches one page of the user's saved videos (wave 2, agent C2).
+///
+/// Keyset pagination on `(saved_videos.created_at, video_id)` DESC (the feed's
+/// `(created_at, id)` pattern, aged by the *save* timestamp). Video visibility
+/// rules mirror the feed: ready + public, active (unbanned, not deleted)
+/// creators; counters come from `video_stats`, tags from `video_tags`.
+#[instrument(skip(pool, cursor))]
+pub async fn list_saved_videos(
+    pool: &SqlitePool,
+    user_id: &str,
+    cursor: Option<(i64, String)>,
+    share_base: &str,
+    limit: i64,
+) -> Result<Vec<ListedVideo>, sqlx::Error> {
+    let (cursor_ts, cursor_id) = match cursor {
+        Some((ts, id)) => (Some(ts), Some(id)),
+        None => (None, None),
+    };
+
+    let rows = sqlx::query_as!(
+        ListedRow,
+        r#"
+        SELECT
+            v.id AS id,
+            v.title AS title,
+            v.description AS description,
+            v.duration_seconds AS duration_seconds,
+            v.hls_playlist_url AS hls_playlist_url,
+            v.thumbnail_url AS thumbnail_url,
+            v.status AS status,
+            v.created_at AS created_at,
+            u.id AS author_id,
+            u.name AS author_name,
+            u.username AS author_username,
+            u.picture_url AS author_picture_url,
+            COALESCE(vs.view_count, 0) AS view_count,
+            COALESCE(vs.like_count, 0) AS like_count,
+            COALESCE(vs.comment_count, 0) AS comment_count,
+            COALESCE(vs.share_count, 0) AS share_count,
+            COALESCE((
+                SELECT GROUP_CONCAT(vt.tag, char(31))
+                FROM video_tags vt
+                WHERE vt.video_id = v.id
+            ), '') AS tags,
+            sv.created_at AS list_created_at
+        FROM saved_videos sv
+        JOIN videos v ON v.id = sv.video_id
+        JOIN users u ON u.id = v.creator_id
+        LEFT JOIN video_stats vs ON vs.video_id = v.id
+        WHERE sv.user_id = ?
+          AND v.status = 'ready'
+          AND v.visibility = 'public'
+          AND u.is_banned = 0
+          AND u.deleted_at IS NULL
+          AND (? IS NULL OR sv.created_at < ? OR (sv.created_at = ? AND v.id < ?))
+        ORDER BY sv.created_at DESC, v.id DESC
+        LIMIT ?
+        "#,
+        user_id,
+        cursor_ts,
+        cursor_ts,
+        cursor_ts,
+        cursor_id,
+        limit
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| row.into_listed_video(share_base))
+        .collect())
+}
+
+/// Fetches one page of the user's liked videos (wave 2, agent C2).
+///
+/// Same shape/filters as [`list_saved_videos`], ordered by the like timestamp.
+#[instrument(skip(pool, cursor))]
+pub async fn list_liked_videos(
+    pool: &SqlitePool,
+    user_id: &str,
+    cursor: Option<(i64, String)>,
+    share_base: &str,
+    limit: i64,
+) -> Result<Vec<ListedVideo>, sqlx::Error> {
+    let (cursor_ts, cursor_id) = match cursor {
+        Some((ts, id)) => (Some(ts), Some(id)),
+        None => (None, None),
+    };
+
+    let rows = sqlx::query_as!(
+        ListedRow,
+        r#"
+        SELECT
+            v.id AS id,
+            v.title AS title,
+            v.description AS description,
+            v.duration_seconds AS duration_seconds,
+            v.hls_playlist_url AS hls_playlist_url,
+            v.thumbnail_url AS thumbnail_url,
+            v.status AS status,
+            v.created_at AS created_at,
+            u.id AS author_id,
+            u.name AS author_name,
+            u.username AS author_username,
+            u.picture_url AS author_picture_url,
+            COALESCE(vs.view_count, 0) AS view_count,
+            COALESCE(vs.like_count, 0) AS like_count,
+            COALESCE(vs.comment_count, 0) AS comment_count,
+            COALESCE(vs.share_count, 0) AS share_count,
+            COALESCE((
+                SELECT GROUP_CONCAT(vt.tag, char(31))
+                FROM video_tags vt
+                WHERE vt.video_id = v.id
+            ), '') AS tags,
+            l.created_at AS list_created_at
+        FROM likes l
+        JOIN videos v ON v.id = l.video_id
+        JOIN users u ON u.id = v.creator_id
+        LEFT JOIN video_stats vs ON vs.video_id = v.id
+        WHERE l.user_id = ?
+          AND v.status = 'ready'
+          AND v.visibility = 'public'
+          AND u.is_banned = 0
+          AND u.deleted_at IS NULL
+          AND (? IS NULL OR l.created_at < ? OR (l.created_at = ? AND v.id < ?))
+        ORDER BY l.created_at DESC, v.id DESC
+        LIMIT ?
+        "#,
+        user_id,
+        cursor_ts,
+        cursor_ts,
+        cursor_ts,
+        cursor_id,
+        limit
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| row.into_listed_video(share_base))
         .collect())
 }
 
@@ -696,7 +911,10 @@ mod tests {
         assert_eq!(following[0].video.id, "v-followed");
         assert_eq!(following[0].video.author.is_following, Some(true));
 
-        let stranger_video = all.iter().find(|e| e.video.id == "v-stranger").expect("stranger");
+        let stranger_video = all
+            .iter()
+            .find(|e| e.video.id == "v-stranger")
+            .expect("stranger");
         assert_eq!(stranger_video.video.author.is_following, Some(false));
     }
 
@@ -723,7 +941,10 @@ mod tests {
         .await
         .expect("feed");
 
-        assert_eq!(feed[0].video.id, "v-b", "followed creator's video ranks first");
+        assert_eq!(
+            feed[0].video.id, "v-b",
+            "followed creator's video ranks first"
+        );
     }
 
     /// Pagination contract: five videos with identical created_at produce
@@ -912,7 +1133,11 @@ mod tests {
             .expect("trends");
 
         let tags: Vec<_> = trends.iter().map(|t| t.tag.as_str()).collect();
-        assert_eq!(tags, vec!["skate", "berlin"], "ordered by summed views, window excludes old");
+        assert_eq!(
+            tags,
+            vec!["skate", "berlin"],
+            "ordered by summed views, window excludes old"
+        );
         assert_eq!(trends[0].video_count, 2);
         assert_eq!(trends[0].view_count, 130);
         assert_eq!(trends[1].view_count, 100);
@@ -945,10 +1170,11 @@ mod tests {
         assert_eq!(page1.len(), 1);
 
         let last = &page1[0];
-        let created_at: i64 = sqlx::query_scalar!("SELECT created_at FROM videos WHERE id = ?", last.id)
-            .fetch_one(&pool)
-            .await
-            .expect("created_at");
+        let created_at: i64 =
+            sqlx::query_scalar!("SELECT created_at FROM videos WHERE id = ?", last.id)
+                .fetch_one(&pool)
+                .await
+                .expect("created_at");
         let page2 = search_videos(
             &pool,
             "viewer",
@@ -960,7 +1186,11 @@ mod tests {
         .await
         .expect("page2");
 
-        let mut ids: Vec<String> = page1.iter().chain(page2.iter()).map(|v| v.id.clone()).collect();
+        let mut ids: Vec<String> = page1
+            .iter()
+            .chain(page2.iter())
+            .map(|v| v.id.clone())
+            .collect();
         ids.sort();
         assert_eq!(ids, vec!["v1", "v2"], "both matches, no duplicates");
     }

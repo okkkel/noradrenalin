@@ -5,138 +5,403 @@ use crate::features::content::repository::build_share_url;
 use crate::features::content::types::{FeedVideo, VideoAuthor};
 use crate::features::users::types::UserProfile;
 
-/// Finds a user by ID and returns their public profile.
+/// Row of the frozen profile query shared by the public and the full endpoint.
+#[derive(Debug)]
+struct ProfileRow {
+    id: String,
+    username: Option<String>,
+    display_name: String,
+    email: String,
+    bio: Option<String>,
+    avatar_url: Option<String>,
+    created_at: String,
+    videos_count: i64,
+    followers_count: i64,
+    following_count: i64,
+    likes_count: i64,
+    is_following: bool,
+    has_password: bool,
+}
+
+impl ProfileRow {
+    fn into_profile(self) -> UserProfile {
+        UserProfile {
+            id: self.id,
+            username: self.username,
+            display_name: self.display_name,
+            email: Some(self.email),
+            avatar_url: self.avatar_url,
+            bio: self.bio,
+            created_at: parse_created_at(&self.created_at),
+            videos_count: self.videos_count,
+            followers_count: self.followers_count,
+            following_count: self.following_count,
+            likes_count: self.likes_count,
+            is_following: self.is_following,
+            has_password: self.has_password,
+        }
+    }
+}
+
+/// Shared profile projection: bio, soft-delete filter, `has_password` and the
+/// P1 `likesCount` stat (sum over `video_stats`, the counter source of truth).
+async fn find_profile(
+    pool: &SqlitePool,
+    user_id: &str,
+    viewer_id: Option<&str>,
+) -> Result<Option<UserProfile>, sqlx::Error> {
+    debug!("Users repository: Fetching user profile");
+
+    let row = sqlx::query_as!(
+        ProfileRow,
+        r#"
+        SELECT
+            u.id,
+            u.username,
+            u.name as display_name,
+            u.email,
+            u.bio,
+            u.picture_url as avatar_url,
+            u.created_at,
+            COALESCE((
+                SELECT COUNT(*)
+                FROM videos v
+                WHERE v.creator_id = u.id
+                  AND v.status = 'ready'
+                  AND v.visibility = 'public'
+            ), 0) as videos_count,
+            COALESCE((
+                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id
+            ), 0) as followers_count,
+            COALESCE((
+                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id
+            ), 0) as following_count,
+            COALESCE((
+                SELECT SUM(vs.like_count)
+                FROM videos v
+                JOIN video_stats vs ON vs.video_id = v.id
+                WHERE v.creator_id = u.id
+            ), 0) as likes_count,
+            EXISTS(
+                SELECT 1 FROM follows f
+                WHERE f.follower_id = ? AND f.following_id = u.id
+            ) as "is_following!: bool",
+            EXISTS(
+                SELECT 1 FROM admin_users a WHERE a.user_id = u.id
+            ) as "has_password!: bool"
+        FROM users u
+        WHERE u.id = ? AND u.deleted_at IS NULL
+        "#,
+        // Placeholder order follows the SQL text: viewer first, then user id.
+        viewer_id,
+        user_id
+    )
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(ProfileRow::into_profile))
+}
+
+/// Finds a user by ID and returns their public profile (404 semantics for
+/// soft-deleted accounts are implemented by the `deleted_at` filter).
 #[instrument(skip(pool), fields(user_id = %user_id))]
 pub async fn find_user_profile_by_id(
     pool: &SqlitePool,
     user_id: &str,
     viewer_id: Option<&str>,
 ) -> Result<Option<UserProfile>, sqlx::Error> {
-    debug!("Users repository: Fetching public user profile");
-
-    let row = sqlx::query!(
-        r#"
-        SELECT
-            u.id,
-            u.username,
-            u.name as display_name,
-            u.email,
-            u.picture_url as avatar_url,
-            u.created_at,
-            COALESCE((
-                SELECT COUNT(*)
-                FROM videos v
-                WHERE v.creator_id = u.id
-                  AND v.status = 'ready'
-                  AND v.visibility = 'public'
-            ), 0) as videos_count,
-            COALESCE((
-                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id
-            ), 0) as followers_count,
-            COALESCE((
-                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id
-            ), 0) as following_count,
-            EXISTS(
-                SELECT 1 FROM follows f
-                WHERE f.follower_id = ? AND f.following_id = u.id
-            ) as "is_following: bool"
-        FROM users u
-        WHERE u.id = ?
-        "#,
-        // Placeholder order follows the SQL text: viewer first, then user id.
-        viewer_id,
-        user_id
-    )
-    .fetch_optional(pool)
-    .await?;
-
-    let result = row.map(|r| UserProfile {
-        id: r.id,
-        username: r.username,
-        display_name: r.display_name,
-        email: Some(r.email),
-        avatar_url: r.avatar_url,
-        created_at: parse_created_at(&r.created_at),
-        videos_count: r.videos_count,
-        followers_count: r.followers_count,
-        following_count: r.following_count,
-        is_following: r.is_following,
-    });
-
-    if result.is_some() {
-        debug!(user_id = %user_id, "Users repository: Public profile found");
-    } else {
-        debug!(user_id = %user_id, "Users repository: Public profile not found");
-    }
-
-    Ok(result)
+    find_profile(pool, user_id, viewer_id).await
 }
 
-/// Finds a user by ID and returns their full profile (includes email for authenticated user).
+/// Finds a user by ID and returns their full profile (includes email for
+/// authenticated user).
 #[instrument(skip(pool), fields(user_id = %user_id))]
 pub async fn find_user_profile_by_id_full(
     pool: &SqlitePool,
     user_id: &str,
     viewer_id: Option<&str>,
 ) -> Result<Option<UserProfile>, sqlx::Error> {
-    debug!("Users repository: Fetching full user profile");
+    find_profile(pool, user_id, viewer_id).await
+}
+
+/// Applies a partial profile update.
+///
+/// `display_name` / `username` use `COALESCE` semantics (omitted → keep);
+/// `bio` / `avatar_url` distinguish "omitted" (`None`) from "clear"
+/// (`Some(None)`) through an explicit provided-flag (`CASE WHEN ? THEN ?`).
+/// Returns the number of affected rows (0 when the user is gone/deleted).
+pub async fn update_user_profile(
+    pool: &SqlitePool,
+    user_id: &str,
+    display_name: Option<&str>,
+    username: Option<&str>,
+    bio: Option<Option<&str>>,
+    avatar_url: Option<Option<&str>>,
+) -> Result<u64, sqlx::Error> {
+    debug!("Users repository: Updating user profile");
+
+    let (bio_provided, bio_value) = match bio {
+        Some(value) => (true, value),
+        None => (false, None),
+    };
+    let (avatar_provided, avatar_value) = match avatar_url {
+        Some(value) => (true, value),
+        None => (false, None),
+    };
+
+    let result = sqlx::query!(
+        r#"
+        UPDATE users
+        SET
+            name = COALESCE(?, name),
+            username = COALESCE(?, username),
+            bio = CASE WHEN ? THEN ? ELSE bio END,
+            picture_url = CASE WHEN ? THEN ? ELSE picture_url END,
+            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE id = ? AND deleted_at IS NULL
+        "#,
+        display_name,
+        username,
+        bio_provided,
+        bio_value,
+        avatar_provided,
+        avatar_value,
+        user_id
+    )
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected())
+}
+
+/// Checks whether a username is taken by a *different* user, comparing
+/// case-insensitively (stored usernames are normalised to lowercase).
+pub async fn username_taken(
+    pool: &SqlitePool,
+    username: &str,
+    exclude_user_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT EXISTS(
+            SELECT 1 FROM users
+            WHERE username IS NOT NULL
+              AND LOWER(username) = ?
+              AND id != ?
+        ) as "taken!: bool"
+        "#,
+        username,
+        exclude_user_id
+    )
+    .fetch_one(pool)
+    .await?;
+
+    Ok(row.taken)
+}
+
+/// Whether an active (not soft-deleted) user row exists.
+pub async fn active_user_exists(pool: &SqlitePool, user_id: &str) -> Result<bool, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL) as "exists!: bool""#,
+        user_id
+    )
+    .fetch_one(pool)
+    .await?;
+
+    Ok(row.exists)
+}
+
+/// Stored settings row (`user_settings`).
+#[derive(Debug, Clone)]
+pub struct SettingsRow {
+    pub private_account: bool,
+    pub dm_policy: String,
+    pub allow_downloads: bool,
+    pub notify_push: bool,
+    pub notify_email: bool,
+    pub notify_mentions: bool,
+    pub autoplay_muted: bool,
+}
+
+/// Loads the user's settings, lazily inserting the default row on first access
+/// (idempotent `ON CONFLICT DO NOTHING`).
+pub async fn get_or_create_settings(
+    pool: &SqlitePool,
+    user_id: &str,
+    now: i64,
+) -> Result<SettingsRow, sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)
+        ON CONFLICT(user_id) DO NOTHING
+        "#,
+        user_id,
+        now
+    )
+    .execute(pool)
+    .await?;
 
     let row = sqlx::query!(
         r#"
         SELECT
-            u.id,
-            u.username,
-            u.name as display_name,
-            u.email,
-            u.picture_url as avatar_url,
-            u.created_at,
-            COALESCE((
-                SELECT COUNT(*)
-                FROM videos v
-                WHERE v.creator_id = u.id
-                  AND v.status = 'ready'
-                  AND v.visibility = 'public'
-            ), 0) as videos_count,
-            COALESCE((
-                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id
-            ), 0) as followers_count,
-            COALESCE((
-                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id
-            ), 0) as following_count,
-            EXISTS(
-                SELECT 1 FROM follows f
-                WHERE f.follower_id = ? AND f.following_id = u.id
-            ) as "is_following: bool"
-        FROM users u
-        WHERE u.id = ?
+            private_account as "private_account!: bool",
+            dm_policy,
+            allow_downloads as "allow_downloads!: bool",
+            notify_push as "notify_push!: bool",
+            notify_email as "notify_email!: bool",
+            notify_mentions as "notify_mentions!: bool",
+            autoplay_muted as "autoplay_muted!: bool"
+        FROM user_settings
+        WHERE user_id = ?
         "#,
-        // Placeholder order follows the SQL text: viewer first, then user id.
-        viewer_id,
+        user_id
+    )
+    .fetch_one(pool)
+    .await?;
+
+    Ok(SettingsRow {
+        private_account: row.private_account,
+        dm_policy: row.dm_policy,
+        allow_downloads: row.allow_downloads,
+        notify_push: row.notify_push,
+        notify_email: row.notify_email,
+        notify_mentions: row.notify_mentions,
+        autoplay_muted: row.autoplay_muted,
+    })
+}
+
+/// Partial settings patch (`None` leaves the stored value untouched).
+#[derive(Debug, Clone, Default)]
+pub struct SettingsPatch {
+    pub private_account: Option<bool>,
+    pub dm_policy: Option<&'static str>,
+    pub allow_downloads: Option<bool>,
+    pub notify_push: Option<bool>,
+    pub notify_email: Option<bool>,
+    pub notify_mentions: Option<bool>,
+    pub autoplay_muted: Option<bool>,
+}
+
+/// Applies a partial settings update with per-field provided-flags, so
+/// concurrent partial updates cannot clobber each other.
+pub async fn update_settings(
+    pool: &SqlitePool,
+    user_id: &str,
+    patch: &SettingsPatch,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        UPDATE user_settings SET
+            private_account = CASE WHEN ? THEN ? ELSE private_account END,
+            dm_policy = CASE WHEN ? THEN ? ELSE dm_policy END,
+            allow_downloads = CASE WHEN ? THEN ? ELSE allow_downloads END,
+            notify_push = CASE WHEN ? THEN ? ELSE notify_push END,
+            notify_email = CASE WHEN ? THEN ? ELSE notify_email END,
+            notify_mentions = CASE WHEN ? THEN ? ELSE notify_mentions END,
+            autoplay_muted = CASE WHEN ? THEN ? ELSE autoplay_muted END,
+            updated_at = ?
+        WHERE user_id = ?
+        "#,
+        patch.private_account.is_some(),
+        patch.private_account.unwrap_or(false),
+        patch.dm_policy.is_some(),
+        patch.dm_policy.unwrap_or("everyone"),
+        patch.allow_downloads.is_some(),
+        patch.allow_downloads.unwrap_or(false),
+        patch.notify_push.is_some(),
+        patch.notify_push.unwrap_or(false),
+        patch.notify_email.is_some(),
+        patch.notify_email.unwrap_or(false),
+        patch.notify_mentions.is_some(),
+        patch.notify_mentions.unwrap_or(false),
+        patch.autoplay_muted.is_some(),
+        patch.autoplay_muted.unwrap_or(false),
+        now,
+        user_id
+    )
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+/// Password credentials of a password-based account (`admin_users` row).
+#[derive(Debug, Clone)]
+pub struct AdminCredentials {
+    pub password_hash: String,
+}
+
+/// Loads the password hash for a user, if a password login exists.
+pub async fn find_admin_credentials(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> Result<Option<AdminCredentials>, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"SELECT password_hash FROM admin_users WHERE user_id = ?"#,
         user_id
     )
     .fetch_optional(pool)
     .await?;
 
-    let result = row.map(|r| UserProfile {
-        id: r.id,
-        username: r.username,
-        display_name: r.display_name,
-        email: Some(r.email),
-        avatar_url: r.avatar_url,
-        created_at: parse_created_at(&r.created_at),
-        videos_count: r.videos_count,
-        followers_count: r.followers_count,
-        following_count: r.following_count,
-        is_following: r.is_following,
-    });
+    Ok(row.map(|row| AdminCredentials {
+        password_hash: row.password_hash,
+    }))
+}
 
-    if result.is_some() {
-        debug!(user_id = %user_id, "Users repository: Full profile found");
-    } else {
-        debug!(user_id = %user_id, "Users repository: Full profile not found");
-    }
+/// Replaces the stored password hash of a password-based account.
+pub async fn update_admin_password_hash(
+    pool: &SqlitePool,
+    user_id: &str,
+    password_hash: &str,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"UPDATE admin_users SET password_hash = ? WHERE user_id = ?"#,
+        password_hash,
+        user_id
+    )
+    .execute(pool)
+    .await?;
 
-    Ok(result)
+    Ok(result.rows_affected())
+}
+
+/// Revokes every still-active refresh token of the user (used by password
+/// change and soft delete).
+pub async fn revoke_all_refresh_tokens(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ? AND revoked = 0"#,
+        user_id
+    )
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected())
+}
+
+/// Soft-deletes an account (`users.deleted_at = now`). Idempotent: a second
+/// call affects 0 rows.
+pub async fn soft_delete_user(
+    pool: &SqlitePool,
+    user_id: &str,
+    now: i64,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        UPDATE users
+        SET deleted_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE id = ? AND deleted_at IS NULL
+        "#,
+        now,
+        user_id
+    )
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected())
 }
 
 fn parse_created_at(created_at: &str) -> String {
@@ -205,7 +470,8 @@ impl VideoRow {
 }
 
 /// Fetches all videos for a specific user (including non-public statuses for authenticated user).
-/// If `is_owner` is true, returns videos with all statuses. Otherwise, only public/ready videos.
+/// If `is_owner` is true, returns videos with all statuses. Otherwise, only public/ready videos
+/// from active (not soft-deleted) creators.
 /// `share_base` is the absolute base URL used for share/deep links.
 #[instrument(skip(pool), fields(user_id = %user_id, is_owner = %is_owner))]
 pub async fn get_user_videos(
@@ -284,6 +550,7 @@ pub async fn get_user_videos(
             WHERE v.creator_id = ?
               AND v.status = 'ready'
               AND v.visibility = 'public'
+              AND u.deleted_at IS NULL
             ORDER BY v.created_at DESC
             "#,
             user_id
