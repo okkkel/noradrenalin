@@ -1,6 +1,6 @@
 # Swipe
 
-Swipe is a short-video application with a React frontend and a Rust/Axum backend. Users authenticate with Google, receive a JWT access token, load the protected feed, and upload videos directly to local MinIO, Cloudflare R2, or the local filesystem fallback. Uploaded videos are processed asynchronously into HLS.
+Swipe is a short-video application with a React frontend and a Rust/Axum backend. Users authenticate with Google, receive a JWT access token, load the protected feed, and upload videos directly to local MinIO, Cloudflare R2, or the local filesystem fallback. Uploaded videos are processed asynchronously into HLS. On top of that foundation the wave-1 feature set adds a score-ranked feed, likes/dislikes/shares/views with a dedicated stats endpoint, comments with mentions and image moderation, follows/friends, video search and trends, chat with delivery receipts, and live upload processing status over SSE.
 
 ## Git workflow
 
@@ -93,6 +93,12 @@ ADMIN_LOGIN_ENABLED=true
 When disabled, the endpoint responds with `404` and the frontend hides the admin login toggle
 (`VITE_ENABLE_ADMIN_LOGIN`, see step 3).
 
+Wave-1 features read further optional variables; `.env.example` lists them all with defaults:
+`FEED_W_LIKE`, `FEED_W_WATCH`, `FEED_W_SHARE`, `FOLLOW_BOOST` (feed scoring),
+`PUBLIC_APP_URL` (public share links), `ALLOW_LANDSCAPE` (default `false`, portrait-only uploads),
+`SSE_KEEPALIVE_SECS`, and `TICKET_SECRET` (signing key for the short-lived SSE/WebSocket tickets,
+falls back to `JWT_SECRET` when unset).
+
 ### 3. Configure the frontend
 
 From the project root:
@@ -114,7 +120,7 @@ requires `ADMIN_LOGIN_ENABLED=true`):
 VITE_ENABLE_ADMIN_LOGIN=true
 ```
 
-The frontend uses Vite's development proxy. Requests to `/api` and `/health` are forwarded to `http://localhost:8000`.
+The frontend uses Vite's development proxy. Requests to `/api` and `/health` are forwarded to `VITE_BACKEND_URL` (default `http://localhost:8000`). If your backend listens on another port, set this variable in `frontend/.env` before starting `npm run dev`.
 
 ### 4. Install frontend dependencies
 
@@ -244,15 +250,20 @@ Video upload is implemented in the authenticated frontend. After signing in:
 2. Choose or drag in an MP4/WebM video file.
 3. Enter a caption and choose visibility and category.
 4. Select **Upload video** and wait for the progress bar to reach 100%.
-5. The UI reports that processing has started and returns to the feed.
+5. The upload page subscribes to the job event stream (SSE) and shows live
+   status transitions until the video is `ready` or failed.
 
 The browser does not send the complete file through one backend request. The
 frontend first creates an authenticated upload session, then uploads 8 MiB
 parts either directly to MinIO/R2 using presigned URLs or to the authenticated
-local-part endpoint. It completes the session through the backend. The worker
-then downloads the raw object, runs moderation, creates HLS output and a
-thumbnail with FFmpeg, uploads the finalized files, deletes the raw object,
-and marks the video `ready`. Only ready public videos appear in the feed.
+local-part endpoint. It completes the session through the backend. The backend
+creates an `upload_jobs` row plus an append-only `upload_job_events` log:
+`GET /api/uploads/{id}/status` returns the current state and `GET
+/api/uploads/{id}/events` streams catch-up plus live transitions (authenticated
+by a short-lived `event-ticket`). The worker then downloads the raw object,
+runs moderation, creates HLS output and a thumbnail with FFmpeg, uploads the
+finalized files, deletes the raw object, and marks the video `ready`. Only
+ready public videos appear in the feed.
 
 During local development, moderation is allowed to fall back only when
 `MODERATION_ALLOW_FALLBACK=true` is set. Without that setting and without the
@@ -289,11 +300,12 @@ network or reverse proxy before exposing it outside localhost.
 
 ### 7. Verify the server
 
-The following requests intentionally return `401` without a JWT because they are protected:
+`GET /health` is public and returns `200 OK`. Protected routes answer `401` without a JWT:
 
 ```bash
-curl -i http://localhost:8000/health
-curl -i http://localhost:8000/api/feed
+curl -i http://localhost:8000/health            # 200 OK
+curl -i http://localhost:8000/api/feed          # 401 without a token
+curl -i http://localhost:8000/api/videos/<id>   # 200 for a ready public video (share deep link, no JWT)
 ```
 
 The refresh endpoint is public, but without a valid refresh cookie it also returns `401`:
@@ -501,31 +513,40 @@ npm test
 
 ```text
 backend/
-  migrations/              SQLite/SQLx migrations
-  src/main.rs              application startup and router composition
+  migrations/              SQLite/SQLx migrations (foundation + wave-1 feature schema)
+  src/main.rs              application startup and server bootstrap
   src/core/
     config.rs              environment configuration and directories
     db.rs                  SQLite pool and automatic migrations
     middleware.rs          CORS, tracing, timeout, JWT middleware
+    router.rs              frozen route topology (public + JWT-protected mounts)
     security.rs            JWT and refresh-token primitives
+    openapi.rs             OpenAPI document for the Swagger UI
     storage/r2_client.rs   R2/S3 client and local fallback
     error/                 typed application errors and HTTP mapping
   src/features/
     auth/                  Google login, admin login, refresh tokens
-    content/               feed and discover endpoints
-    upload/                upload sessions and multipart completion
+    content/               score-ranked feed, discover, search, trends
+    upload/                upload sessions, multipart completion, jobs + SSE
     processing/            worker, moderation, ffmpeg/HLS pipeline
-    telemetry/             authenticated event ingestion
+    telemetry/             authenticated event ingestion, interest updates
+    users/                 profiles and public user videos
+    social/                follows, friends, user search
+    interactions/          like/dislike/share/view/stats
+    comments/              comments, mentions, comment likes, image moderation
+    chat/                  conversations, messages, receipts, WebSocket hub
 
 frontend/
   src/main.tsx             React entry point
   src/App.tsx              auth gate and authenticated application
-  src/api/client.ts        JWT headers, cookies, refresh-on-401
-  src/features/auth/       Google Identity Services and auth state
-  src/context/             feed state and reducer
-  src/hooks/useFeed.ts     feed loading and pagination
-  src/services/            feed and telemetry services
-  src/components/feed/     feed UI and video player
+  src/core/                shared infrastructure (api client, auth, SSE/WS net
+                           helpers, telemetry, ui, layout, types, store)
+  src/features/            feature modules: auth, feed, discover, videos,
+                           interactions, comments, friends, profile,
+                           settings, upload, chat
+  src/pages/               routed pages (Feed, Discover, VideoDetail, Friends,
+                           Messages, Upload, Profile, Settings)
+  src/routes/              route table
 ```
 
 ## Authentication flow
@@ -567,26 +588,63 @@ protected request returns 401
 
 Access tokens are short-lived. Refresh tokens are stored hashed in `refresh_tokens`, never as raw values.
 
-## Backend request and response flow
-
 ## Current API surface
 
-All routes except the authentication routes require a valid JWT. The JWT
+All routes except the public ones below require a valid JWT. The JWT
 subject is parsed as the authenticated user UUID and the middleware also
 rejects deleted or banned users.
+
+Public (no JWT): `POST /api/auth/google`, `POST /api/auth/admin/login`
+(404 while `ADMIN_LOGIN_ENABLED` is false), `POST /api/auth/refresh`,
+`GET /health`, `GET /api/videos/{id}` (share deep link), and the ticket-authenticated
+stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 
 | Area | Endpoint | Purpose |
 |---|---|---|
 | Auth | `POST /api/auth/google` | Exchange a Google ID token for an access JWT and refresh cookie |
-| Auth | `POST /api/auth/admin/login` | Development/admin login |
+| Auth | `POST /api/auth/admin/login` | Development/admin login (opt-in, default disabled) |
 | Auth | `POST /api/auth/refresh` | Rotate the refresh cookie and issue a new access JWT |
-| Content | `GET /api/feed` | Paginated public feed of `ready` videos |
-| Content | `GET /api/feed/discover` | Discover list of public `ready` videos |
+| Feed | `GET /api/feed?cursor=&limit=&mode=` | Score-ranked paginated feed of `ready` public videos; `mode=following` restricts it to followed creators |
+| Feed | `GET /api/feed/discover` | Discover list of public `ready` videos |
+| Feed | `GET /api/feed/discover/search` | Server-side video search |
+| Feed | `GET /api/feed/discover/trends` | Tag trends derived from `video_tags` |
+| Videos | `GET /api/videos/{id}` | Public video detail (share deep link) |
+| Videos | `POST/DELETE /api/videos/{id}/like` | Toggle the caller's like (idempotent) |
+| Videos | `POST/DELETE /api/videos/{id}/dislike` | Toggle the caller's dislike |
+| Videos | `POST /api/videos/{id}/share` | Record a share and return the public share URL |
+| Videos | `POST /api/videos/{id}/view` | Count a view (server-side dedup window per user/video) |
+| Videos | `GET /api/videos/{id}/stats` | View/like/dislike/share/comment counters plus the caller's reaction |
 | Upload | `POST /api/videos/upload/initiate` | Create an owned multipart upload session |
 | Upload | `PUT /api/videos/upload/local/{session}/{part}` | Upload a local-fallback multipart part |
 | Upload | `POST /api/videos/upload/complete` | Complete the upload and enqueue processing |
 | Upload | `POST /api/videos/upload/abort` | Abort an owned upload session |
-| Telemetry | `POST /api/telemetry/batch` | Store authenticated view/like/skip/watch-time events |
+| Upload jobs | `GET /api/uploads/{id}/status` | Current processing job status |
+| Upload jobs | `POST /api/uploads/{id}/event-ticket` | Short-lived SSE ticket (15 min, reusable) |
+| Upload jobs | `GET /api/uploads/{id}/events?ticket=` | SSE stream: catch-up from `upload_job_events`, then live transitions |
+| Comments | `GET/POST /api/videos/{id}/comments` | List and create comments (`@username` mentions resolved server-side) |
+| Comments | `DELETE /api/comments/{id}` | Soft-delete an own comment |
+| Comments | `POST/DELETE /api/comments/{id}/like` | Toggle a comment like |
+| Comments | `POST /api/comments/images/presign` | Presigned image upload URL (moderation rejects unsafe images with `422` before storage) |
+| Comments | `PUT /api/comments/images/local/{key}` | Local-fallback image upload |
+| Social | `POST/DELETE /api/users/{id}/follow` | Follow / unfollow a user |
+| Social | `GET /api/users/{id}/followers` | Follower list |
+| Social | `GET /api/users/{id}/following` | Following list |
+| Social | `GET /api/users/search` | User search |
+| Social | `GET /api/friends` | Friend list |
+| Social | `GET/POST /api/friends/requests` | List / send friend requests |
+| Social | `POST /api/friends/requests/{id}/accept` | Accept a friend request |
+| Social | `POST /api/friends/requests/{id}/decline` | Decline a friend request |
+| Users | `GET /api/users/me` | Current user profile |
+| Users | `GET /api/users/{id}` | Profile incl. follower counts and `is_following` |
+| Users | `GET /api/users/me/videos` | Own videos |
+| Users | `GET /api/users/{id}/videos` | Public videos of a user |
+| Chat | `POST /api/chat/ws-ticket` | Short-lived single-use WebSocket ticket |
+| Chat | `GET /api/chat/ws?ticket=` | WebSocket: messages, receipts, presence |
+| Chat | `GET/POST /api/chat/conversations` | List / create conversations |
+| Chat | `GET/POST /api/chat/conversations/{id}/messages` | Message history / send a message |
+| Chat | `POST /api/chat/messages/{id}/delivered` | Delivered receipt |
+| Chat | `POST /api/chat/messages/{id}/read` | Read receipt |
+| Telemetry | `POST /api/telemetry/batch` | Store authenticated view/like/skip/watch-time events (no counter side effects) |
 
 The old client-controlled raw-file upload endpoint is intentionally not
 available. Video creation only happens after the server-created upload session
@@ -595,32 +653,31 @@ has been completed.
 ### Feed
 
 ```text
-GET /api/feed?cursor=&limit=
+GET /api/feed?cursor=&limit=&mode=
   -> JWT middleware
   -> content handler
-  -> content service
-  -> SQLite query for ready, public videos
+  -> score-ranked SQLite query over ready, public videos
+     (video_stats counters + user_interests/tags + follow boost)
   -> user join for author information
-  -> camelCase FeedResponse
-  -> frontend FeedProvider
-  -> FeedScreen
-  -> HTML video player
+  -> camelCase FeedResponse (tags, commentCount, shareCount, ...)
+  -> frontend feed feature
+  -> HLS player
 ```
 
-Only videos with `status = 'ready'` and `visibility = 'public'` are returned. The feed contains the HLS playlist URL, thumbnail, duration, author, statistics, and a pagination cursor.
+Only videos with `status = 'ready'` and `visibility = 'public'` are returned. The feed contains the HLS playlist URL, thumbnail, duration, author, statistics, tags, and a pagination cursor. Ranking weights come from `FEED_W_LIKE`, `FEED_W_WATCH`, `FEED_W_SHARE`, and `FOLLOW_BOOST`. `user_interests` is maintained from telemetry events; interaction counters live in `video_stats` and are updated only by the interaction endpoints. `mode=following` restricts the feed to followed creators (deep link `/following` in the frontend).
 
-The current `/for-you` screen consumes this response directly. It renders the
+The `/for-you` screen consumes this response directly. It renders the
 returned `streamUrl` through the shared native-HLS/HLS.js player, uses
 `thumbnailUrl` as the poster, and displays title, description, author,
 duration, likes, and view counts. Keyboard `ArrowUp`/`ArrowDown` navigation
 switches between loaded feed items.
 
-### Discover
+### Discover, search and trends
 
-The `/discover` screen consumes `GET /api/feed/discover`. It renders the same
-`Video` objects in a responsive card grid with category filters. The filters
-are currently client-side labels/search filters; they do not yet add category
-query parameters to the backend.
+The `/discover` screen consumes `GET /api/feed/discover` and renders the same
+`Video` objects in a responsive card grid. Search runs server-side through
+`GET /api/feed/discover/search`, and `GET /api/feed/discover/trends` provides
+tag trends derived from the normalized `video_tags` table.
 
 ### Telemetry
 
@@ -630,9 +687,48 @@ POST /api/telemetry/batch
   -> authenticated user ID
   -> missing event user IDs are filled from the JWT
   -> valid events are stored in telemetry_events
+  -> interest increments feed user_interests (fire-and-forget)
 ```
 
-Supported event types are `view`, `like`, `skip`, and `watch_time`.
+Supported event types are `view`, `like`, `skip`, and `watch_time`. Telemetry no longer touches video counters: likes, dislikes, shares, and views are counted exclusively by the interaction endpoints. The frontend telemetry flush posts each buffered `view` event once per video and session to `POST /api/videos/{id}/view` (tracked in `sessionStorage`, failures are logged and never retried).
+
+### Interactions and stats
+
+`POST/DELETE /api/videos/{id}/like` and `/dislike` toggle the caller's
+reaction (idempotent), `POST /api/videos/{id}/share` records a share and
+returns the public share URL, `POST /api/videos/{id}/view` counts a view
+(server-side dedup window per user/video; the frontend calls it once per
+video and session), and `GET /api/videos/{id}/stats` returns the aggregated
+counters plus the caller's reaction. `GET /api/videos/{id}` is public so share
+deep links open for logged-out visitors.
+
+### Comments
+
+`GET/POST /api/videos/{id}/comments` list and create comments; authors can
+soft-delete their own comment via `DELETE /api/comments/{id}` (`status ∈
+{'visible','deleted'}`); `POST/DELETE /api/comments/{id}/like` toggles comment
+likes. `@username` mentions are resolved server-side (case-insensitive,
+unknown usernames are ignored). Image attachments use
+`POST /api/comments/images/presign` and are moderated synchronously: an
+unsafe image is rejected with `422` before anything is stored.
+
+### Follows, friends and profiles
+
+`POST/DELETE /api/users/{id}/follow` manages directed follows;
+`/followers` and `/following` list them and `GET /api/users/search` finds
+users. `GET /api/friends` plus `GET/POST /api/friends/requests` with
+`/accept` and `/decline` implement friendships on canonical user pairs.
+Profiles return follower/following counts and `is_following`. Following a
+creator raises the creator's videos in the score-ranked feed
+(`FOLLOW_BOOST`).
+
+### Chat
+
+WebSocket messaging runs on `GET /api/chat/ws?ticket=...` using short-lived
+single-use tickets from `POST /api/chat/ws-ticket` (browser WebSockets cannot
+send an `Authorization` header). REST endpoints list/create conversations and
+send or fetch messages; `delivered` and `read` receipts are recorded and
+pushed live. Offline messages are delivered when a client reconnects.
 
 ## Video upload and processing architecture
 
@@ -723,7 +819,9 @@ objects and requires a new bucket initialization.
 
 ## Database model
 
-The migrations create these main tables:
+The migrations create these tables:
+
+Foundation:
 
 - `users`: Google users and roles
 - `admin_users`: optional password-admin mapping
@@ -731,6 +829,18 @@ The migrations create these main tables:
 - `videos`: metadata, upload key, processing status, HLS URL, thumbnail, duration, and error field
 - `upload_sessions`: ownership, multipart identifiers, part configuration, status, and expiry
 - `telemetry_events`: authenticated video interaction events
+
+Wave 1:
+
+- `video_stats`: aggregated view/like/dislike/share counters per video
+- `video_tags`: normalized tags (lowercase, no `#`), maintained on upload and backfilled once
+- `user_interests`: per-user tag weights for feed ranking
+- `likes`, `dislikes`, `shares`: per-user reactions and share records
+- `follows`: directed follow edges
+- `friendships`: canonical user pairs with request status
+- `comments`, `comment_likes`, `comment_mentions`: comments, comment likes, resolved mentions
+- `conversations`, `conversation_members`, `messages`, `message_receipts`: chat
+- `upload_jobs`, `upload_job_events`: processing job state and append-only event log for SSE
 
 SQLite migrations are embedded through `sqlx::migrate!("./migrations")` and run when the backend starts.
 
@@ -757,37 +867,29 @@ missing or invalid. For local development without model files only, set
 
 ## Current scope and known limitations
 
-The working foundation currently includes:
+The working foundation includes Google login and JWT authentication with
+refresh-cookie rotation, protected routes, SQLite migrations, multipart upload,
+asynchronous ffmpeg/HLS processing, optional ONNX moderation, and the
+R2/local storage abstraction.
 
-- Google login and JWT authentication
-- refresh-cookie rotation
-- protected API routes
-- SQLite migrations
-- authenticated feed
-- telemetry ingestion
-- R2/local storage abstraction
-- backend multipart upload API
-- asynchronous ffmpeg/HLS processing
-- optional ONNX moderation
-- native host development with local S3-compatible Moto on port `9200`
-- responsive React/Tailwind shell with routed upload, For You, and Discover screens
+Wave 1 adds:
 
-The active frontend currently includes:
+- score-ranked feed with a `mode=following` variant
+- like/dislike/share/view endpoints and a dedicated stats endpoint
+- comments with `@username` mentions, comment likes, and moderated image attachments
+- persisted follows, friend requests, and user search
+- server-side video search and tag trends
+- chat with conversations, delivery/read receipts, and offline catch-up
+- live upload processing status over SSE
+- normalized `video_tags` and interest-based ranking
 
-- Google sign-in and development admin sign-in
-- authenticated feed and HLS playback
-- Discover view
-- Create/upload screen with multipart progress and error handling
-- profile shell and sign-out
-- telemetry for feed interactions
-
-The following areas are still intentionally limited or not backed by complete
-backend features: comments are currently display-only mock content, likes and
-bookmarks are local UI state, follows and friends are not persisted, full
-profile editing is unavailable, search is visual-only, and there is no
-user-facing processing-status history. A successful upload is queued
-immediately; the feed displays it after the asynchronous worker marks it
-`ready`.
+Still intentionally limited: bookmarks/saved videos are not implemented,
+full profile editing is not backed by backend endpoints, there are no
+background notifications while the app is closed (chat delivers offline
+messages on reconnect), and live streaming is out of scope for this cycle.
+The upload page follows processing live, but there is no persistent
+processing-status history. A successful upload is queued immediately; the
+feed displays it once the worker marks it `ready`.
 
 ## Security notes
 
