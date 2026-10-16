@@ -185,7 +185,14 @@ async fn moderate_image(
 
     let temp_dir = state.config.storage_dir.join("tmp");
     tokio::fs::create_dir_all(&temp_dir).await?;
-    let temp_path = temp_dir.join(format!("comment-image-{}.bin", Uuid::new_v4()));
+    // Keep a recognizable suffix: the image decoder sniffs the format from
+    // the file extension, so a generic `.bin` name would reject every image
+    // by construction (found in integration smoke on 2026-10-16).
+    let extension = std::path::Path::new(object_key)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("img");
+    let temp_path = temp_dir.join(format!("comment-image-{}.{extension}", Uuid::new_v4()));
 
     state
         .r2_client
