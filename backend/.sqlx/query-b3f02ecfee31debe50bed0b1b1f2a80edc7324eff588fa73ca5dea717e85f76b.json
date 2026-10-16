@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT COUNT(*) AS \"count!\"\n        FROM messages m\n        JOIN conversation_members cm\n          ON cm.conversation_id = m.conversation_id AND cm.user_id = ?\n        LEFT JOIN message_receipts r\n          ON r.message_id = m.id AND r.user_id = ?\n        WHERE m.sender_id <> ?\n          AND r.read_at IS NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "count!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b3f02ecfee31debe50bed0b1b1f2a80edc7324eff588fa73ca5dea717e85f76b"
+}

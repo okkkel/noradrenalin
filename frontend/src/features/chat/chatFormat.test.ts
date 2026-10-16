@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { previewText } from './chatFormat';
+import { dayKey, formatDayLabel, formatListTime, previewText } from './chatFormat';
 import type { MessageDto } from './types';
 
 function message(partial: Partial<MessageDto> = {}): MessageDto {
@@ -43,5 +43,54 @@ describe('previewText', () => {
 
   it('handles video messages without embedded video info', () => {
     expect(previewText(message({ kind: 'video', body: null }), 'u1')).toBe('🎬 Video');
+  });
+});
+
+describe('formatListTime', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+
+  it('shows the clock time for today', () => {
+    const value = formatListTime(now());
+    expect(value).toMatch(/\d{1,2}:\d{2}/);
+  });
+
+  it('shows "Yesterday" for the previous calendar day', () => {
+    expect(formatListTime(now() - 24 * 60 * 60)).toBe('Yesterday');
+  });
+
+  it('never uses day-month notation within the running week', () => {
+    const threeDaysAgo = formatListTime(now() - 3 * 24 * 60 * 60);
+    expect(threeDaysAgo).not.toBe('Yesterday');
+    expect(threeDaysAgo).not.toMatch(/^\d{2}\.\d{2}\.$/);
+  });
+
+  it('shows day-month for older messages', () => {
+    expect(formatListTime(now() - 30 * 24 * 60 * 60)).toMatch(/\d{2}\.\d{2}\./);
+  });
+});
+
+describe('formatDayLabel / dayKey', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+
+  it('labels today and yesterday', () => {
+    expect(formatDayLabel(now())).toBe('TODAY');
+    expect(formatDayLabel(now() - 24 * 60 * 60)).toBe('YESTERDAY');
+  });
+
+  it('labels older days with a date instead of TODAY/YESTERDAY', () => {
+    const label = formatDayLabel(now() - 5 * 24 * 60 * 60);
+    expect(label).not.toBe('TODAY');
+    expect(label).not.toBe('YESTERDAY');
+    expect(label.length).toBeGreaterThan(0);
+  });
+
+  it('builds stable local-day keys', () => {
+    const at = new Date(2026, 0, 5, 9, 30).getTime() / 1000;
+    const laterSameDay = new Date(2026, 0, 5, 23, 59).getTime() / 1000;
+    const nextDay = new Date(2026, 0, 6, 0, 1).getTime() / 1000;
+
+    expect(dayKey(at)).toBe('2026-01-05');
+    expect(dayKey(laterSameDay)).toBe('2026-01-05');
+    expect(dayKey(nextDay)).toBe('2026-01-06');
   });
 });

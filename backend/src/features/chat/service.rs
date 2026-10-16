@@ -30,6 +30,10 @@ fn parse_cursor(raw: &str) -> Option<(i64, String)> {
 }
 
 /// Creates the 1:1 conversation between two users or returns the existing one (idempotent).
+///
+/// Enforcement of the target's wave-2 DM policy (`user_settings.dm_policy`)
+/// happens **after** the existing-conversation lookup: a conversation that
+/// already exists stays usable even when the peer later switches to `nobody`.
 pub async fn create_or_get_conversation(
     state: &AppState,
     user: Uuid,
@@ -48,13 +52,55 @@ pub async fn create_or_get_conversation(
         return Err(ChatError::NotFound("User not found".to_string()));
     }
 
+    // Existing 1:1 conversations always win over the DM policy (Bestandsschutz).
     if let Some(id) = repository::find_1to1_conversation(&state.db, &user_id, &peer_id).await? {
         return Ok(id);
     }
 
+    enforce_dm_policy(state, &user_id, &peer_id).await?;
+
     // Single-node SQLite stack: concurrent double-creation is not a practical
     // concern; a rare duplicate would still be usable (both sides pick one).
-    Ok(repository::create_conversation(&state.db, &user_id, &peer_id).await?)
+    let id = repository::create_conversation(&state.db, &user_id, &peer_id).await?;
+
+    // Wave-2 additive hint: both sides refresh their conversation list so the
+    // new (still empty) conversation shows up immediately.
+    state
+        .chat_hub
+        .send_to_user(user, ServerFrame::ConversationsChanged);
+    state
+        .chat_hub
+        .send_to_user(peer, ServerFrame::ConversationsChanged);
+
+    Ok(id)
+}
+
+/// Applies the wave-2 DM policy of the **target** user to a new conversation.
+///
+/// - `nobody` → 403 `This user does not accept messages`
+/// - `friends` → only with an accepted friendship, else 403
+///   `This user only accepts messages from friends`
+/// - `everyone` (and unknown future values) → allowed
+async fn enforce_dm_policy(
+    state: &AppState,
+    user_id: &str,
+    peer_id: &str,
+) -> Result<(), ChatError> {
+    match repository::dm_policy(&state.db, peer_id).await?.as_str() {
+        "nobody" => Err(ChatError::Forbidden(
+            "This user does not accept messages".to_string(),
+        )),
+        "friends" => {
+            if repository::accepted_friendship_exists(&state.db, user_id, peer_id).await? {
+                Ok(())
+            } else {
+                Err(ChatError::Forbidden(
+                    "This user only accepts messages from friends".to_string(),
+                ))
+            }
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Validates, persists and fans out a new message.
@@ -118,7 +164,8 @@ pub async fn send_message(
         .ok_or_else(|| ChatError::NotFound("Message not found after insert".to_string()))?;
     let dto = message.into_dto();
 
-    // Fan out to every member (including the sender's other sockets/tabs).
+    // Fan out to every member (including the sender's other sockets/tabs):
+    // the message itself plus the additive list-refresh hint.
     let members = repository::conversation_member_ids(&state.db, conversation_id).await?;
     for member in members {
         let delivered = state.chat_hub.send_to_user(
@@ -127,6 +174,9 @@ pub async fn send_message(
                 message: dto.clone(),
             },
         );
+        state
+            .chat_hub
+            .send_to_user(member, ServerFrame::ConversationsChanged);
         if delivered == 0 {
             tracing::debug!(
                 user_id = %member,
@@ -170,7 +220,8 @@ pub async fn list_messages(
 
     let has_more = rows.len() as i64 == MESSAGE_PAGE_SIZE;
     let next_cursor = if has_more {
-        rows.last().map(|row| format_cursor(row.created_at, &row.id))
+        rows.last()
+            .map(|row| format_cursor(row.created_at, &row.id))
     } else {
         None
     };
@@ -192,27 +243,12 @@ pub async fn list_conversations(
 
     let mut conversations = Vec::with_capacity(rows.len());
     for row in rows {
-        let Some(peer) = repository::conversation_peer(&state.db, &row.id, &user_id).await? else {
+        let Some(dto) = conversation_dto(state, &row.id, &user_id).await? else {
             // Not a 1:1 conversation (or orphaned membership) — not part of the contract.
             tracing::debug!(conversation_id = %row.id, "Skipping non-1:1 conversation");
             continue;
         };
-
-        let last_message = match repository::last_message_id(&state.db, &row.id).await? {
-            Some(message_id) => repository::load_message(&state.db, &message_id)
-                .await?
-                .map(|row| row.into_dto()),
-            None => None,
-        };
-
-        let unread_count = repository::unread_count(&state.db, &row.id, &user_id).await?;
-
-        conversations.push(ConversationDto {
-            id: row.id,
-            peer,
-            last_message,
-            unread_count,
-        });
+        conversations.push(dto);
     }
 
     // Most recent activity first.
@@ -226,6 +262,61 @@ pub async fn list_conversations(
     });
 
     Ok(conversations)
+}
+
+/// One conversation of a member (`GET /api/chat/conversations/{id}`).
+///
+/// Same DTO shape as the list entry; 404 when the requester is not a member
+/// (membership is not leaked to strangers).
+pub async fn get_conversation(
+    state: &AppState,
+    user: Uuid,
+    conversation_id: &str,
+) -> Result<ConversationDto, ChatError> {
+    let user_id = user.to_string();
+
+    if !repository::is_member(&state.db, conversation_id, &user_id).await? {
+        return Err(ChatError::NotFound("Conversation not found".to_string()));
+    }
+
+    conversation_dto(state, conversation_id, &user_id)
+        .await?
+        .ok_or_else(|| ChatError::NotFound("Conversation not found".to_string()))
+}
+
+/// Total unread messages across all conversations of a user
+/// (`GET /api/chat/unread`, NavBadge source).
+pub async fn unread_total(state: &AppState, user: Uuid) -> Result<i64, ChatError> {
+    Ok(repository::total_unread_count(&state.db, &user.to_string()).await?)
+}
+
+/// Builds the list entry of one conversation for `user_id`; `None` when the
+/// conversation has no visible peer (not a 1:1 or orphaned membership).
+async fn conversation_dto(
+    state: &AppState,
+    conversation_id: &str,
+    user_id: &str,
+) -> Result<Option<ConversationDto>, ChatError> {
+    let Some(peer) = repository::conversation_peer(&state.db, conversation_id, user_id).await?
+    else {
+        return Ok(None);
+    };
+
+    let last_message = match repository::last_message_id(&state.db, conversation_id).await? {
+        Some(message_id) => repository::load_message(&state.db, &message_id)
+            .await?
+            .map(|row| row.into_dto()),
+        None => None,
+    };
+
+    let unread_count = repository::unread_count(&state.db, conversation_id, user_id).await?;
+
+    Ok(Some(ConversationDto {
+        id: conversation_id.to_string(),
+        peer,
+        last_message,
+        unread_count,
+    }))
 }
 
 /// Sends a `receipt` frame for `message` to all members except `by`.
@@ -378,7 +469,9 @@ mod tests {
 
     use crate::features::upload::test_support::{seed_user, seed_video, test_state};
 
-    async fn recv_frame(receiver: &mut tokio::sync::broadcast::Receiver<ServerFrame>) -> ServerFrame {
+    async fn recv_frame(
+        receiver: &mut tokio::sync::broadcast::Receiver<ServerFrame>,
+    ) -> ServerFrame {
         tokio::time::timeout(Duration::from_secs(2), receiver.recv())
             .await
             .expect("timed out waiting for chat frame")
@@ -452,9 +545,18 @@ mod tests {
         assert_eq!(message.kind, "text");
         assert!(message.receipt.delivered_at.is_none());
 
-        // Both members receive the message frame (sender for multi-tab echo).
+        // Both members receive the message frame (sender for multi-tab echo),
+        // followed by the wave-2 additive list-refresh hint.
         expect_message_frame(&mut rx_a, &message.id).await;
         expect_message_frame(&mut rx_b, &message.id).await;
+        assert!(matches!(
+            recv_frame(&mut rx_a).await,
+            ServerFrame::ConversationsChanged
+        ));
+        assert!(matches!(
+            recv_frame(&mut rx_b).await,
+            ServerFrame::ConversationsChanged
+        ));
 
         // Delivery: only the sender is notified.
         mark_delivered(&state, b, &message.id).await.unwrap();
@@ -509,9 +611,16 @@ mod tests {
         let conversation = create_or_get_conversation(&state, a, b).await.unwrap();
 
         // Bob is offline: the message is only persisted.
-        let message = send_message(&state, a, &conversation, "text", Some("missed you".into()), None)
-            .await
-            .unwrap();
+        let message = send_message(
+            &state,
+            a,
+            &conversation,
+            "text",
+            Some("missed you".into()),
+            None,
+        )
+        .await
+        .unwrap();
 
         // Bob connects: hub subscribers now exist, then the catch-up runs.
         let mut rx_b = state.chat_hub.subscribe(b);
@@ -553,9 +662,16 @@ mod tests {
         let state = test_state(pool).await;
         let conversation = create_or_get_conversation(&state, a, b).await.unwrap();
 
-        let message = send_message(&state, a, &conversation, "video", None, Some(video.to_string()))
-            .await
-            .unwrap();
+        let message = send_message(
+            &state,
+            a,
+            &conversation,
+            "video",
+            None,
+            Some(video.to_string()),
+        )
+        .await
+        .unwrap();
         assert_eq!(message.kind, "video");
         assert!(message.body.is_none());
         let info = message.video.expect("video info joined server-side");
@@ -590,7 +706,15 @@ mod tests {
 
         // Non-members cannot write into the conversation.
         assert!(matches!(
-            send_message(&state, stranger, &conversation, "text", Some("hi".into()), None).await,
+            send_message(
+                &state,
+                stranger,
+                &conversation,
+                "text",
+                Some("hi".into()),
+                None
+            )
+            .await,
             Err(ChatError::NotFound(_))
         ));
     }
@@ -638,7 +762,10 @@ mod tests {
         // Service-level page (chronological, opaque cursor string).
         let page = list_messages(&state, b, &conversation, None).await.unwrap();
         assert_eq!(page.messages.len(), 3);
-        assert!(page.next_cursor.is_none(), "single short page has no cursor");
+        assert!(
+            page.next_cursor.is_none(),
+            "single short page has no cursor"
+        );
         assert_eq!(page.messages[0].created_at, 100);
         assert_eq!(page.messages[2].created_at, 300);
 
@@ -659,10 +786,7 @@ mod tests {
         assert_eq!(list_b.len(), 1);
         assert_eq!(list_b[0].peer.id, a.to_string());
         assert_eq!(list_b[0].peer.display_name, "Alice");
-        assert_eq!(
-            list_b[0].last_message.as_ref().unwrap().created_at,
-            300
-        );
+        assert_eq!(list_b[0].last_message.as_ref().unwrap().created_at, 300);
         assert_eq!(list_b[0].unread_count, 3);
 
         mark_read(&state, b, "message-2").await.unwrap();
@@ -696,5 +820,237 @@ mod tests {
             ServerFrame::Error { code, .. } => assert_eq!(code, "not_found"),
             other => panic!("expected error frame, got {other:?}"),
         }
+    }
+
+    /// Seeds (or updates) the DM policy row of a test user.
+    async fn seed_dm_policy(pool: &SqlitePool, user: Uuid, policy: &str) {
+        sqlx::query!(
+            r#"
+            INSERT INTO user_settings (user_id, dm_policy, updated_at)
+            VALUES (?, ?, 0)
+            ON CONFLICT(user_id) DO UPDATE SET dm_policy = excluded.dm_policy
+            "#,
+            user.to_string(),
+            policy,
+        )
+        .execute(pool)
+        .await
+        .expect("failed to seed dm policy");
+    }
+
+    /// Seeds a friendship row for the canonical pair of two users.
+    async fn seed_friendship(pool: &SqlitePool, a: Uuid, b: Uuid, status: &str) {
+        let (low, high) = if a < b { (a, b) } else { (b, a) };
+        sqlx::query!(
+            r#"
+            INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 0, 0)
+            "#,
+            low.to_string(),
+            high.to_string(),
+            status,
+            low.to_string(),
+        )
+        .execute(pool)
+        .await
+        .expect("failed to seed friendship");
+    }
+
+    /// Updates the status of an existing friendship for the canonical pair.
+    async fn set_friendship_status(pool: &SqlitePool, a: Uuid, b: Uuid, status: &str) {
+        let (low, high) = if a < b { (a, b) } else { (b, a) };
+        sqlx::query!(
+            r#"
+            UPDATE friendships
+            SET status = ?
+            WHERE user_low = ? AND user_high = ?
+            "#,
+            status,
+            low.to_string(),
+            high.to_string(),
+        )
+        .execute(pool)
+        .await
+        .expect("failed to update friendship");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_unread_total_counts_missing_and_unread_receipts(pool: SqlitePool) {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        seed_user(&pool, a, "Alice").await;
+        seed_user(&pool, b, "Bob").await;
+        let state = test_state(pool).await;
+        let conversation = create_or_get_conversation(&state, a, b).await.unwrap();
+
+        let first = send_message(&state, a, &conversation, "text", Some("one".into()), None)
+            .await
+            .unwrap();
+        let second = send_message(&state, a, &conversation, "text", Some("two".into()), None)
+            .await
+            .unwrap();
+
+        assert_eq!(unread_total(&state, b).await.unwrap(), 2);
+        assert_eq!(
+            unread_total(&state, a).await.unwrap(),
+            0,
+            "own messages are never unread"
+        );
+
+        mark_read(&state, b, &first.id).await.unwrap();
+        assert_eq!(unread_total(&state, b).await.unwrap(), 1);
+
+        // A missing receipt row still counts as unread (defensive contract).
+        sqlx::query!(
+            "DELETE FROM message_receipts WHERE message_id = ? AND user_id = ?",
+            second.id,
+            b.to_string(),
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(unread_total(&state, b).await.unwrap(), 1);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_get_conversation_returns_dto_for_members_only(pool: SqlitePool) {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let stranger = Uuid::new_v4();
+        seed_user(&pool, a, "Alice").await;
+        seed_user(&pool, b, "Bob").await;
+        seed_user(&pool, stranger, "Eve").await;
+        let state = test_state(pool).await;
+        let conversation = create_or_get_conversation(&state, a, b).await.unwrap();
+        send_message(&state, a, &conversation, "text", Some("hey".into()), None)
+            .await
+            .unwrap();
+
+        let dto = get_conversation(&state, b, &conversation).await.unwrap();
+        assert_eq!(dto.id, conversation);
+        assert_eq!(dto.peer.id, a.to_string());
+        assert_eq!(dto.unread_count, 1);
+        assert_eq!(
+            dto.last_message.as_ref().unwrap().body.as_deref(),
+            Some("hey")
+        );
+
+        // Non-members and unknown ids are indistinguishable (404).
+        assert!(matches!(
+            get_conversation(&state, stranger, &conversation).await,
+            Err(ChatError::NotFound(_))
+        ));
+        assert!(matches!(
+            get_conversation(&state, b, "not-a-conversation").await,
+            Err(ChatError::NotFound(_))
+        ));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_dm_policy_enforcement(pool: SqlitePool) {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let c = Uuid::new_v4();
+        seed_user(&pool, a, "Alice").await;
+        seed_user(&pool, b, "Bob").await;
+        seed_user(&pool, c, "Carol").await;
+        let state = test_state(pool).await;
+
+        // Default (no settings row) = everyone.
+        let conversation = create_or_get_conversation(&state, a, b).await.unwrap();
+
+        // `nobody` blocks new conversations with the exact contract message.
+        seed_dm_policy(&state.db, b, "nobody").await;
+        match create_or_get_conversation(&state, c, b).await {
+            Err(ChatError::Forbidden(message)) => {
+                assert_eq!(message, "This user does not accept messages")
+            }
+            other => panic!("expected forbidden, got {other:?}"),
+        }
+
+        // The existing conversation between a and b stays usable (Bestandsschutz).
+        assert_eq!(
+            create_or_get_conversation(&state, a, b).await.unwrap(),
+            conversation
+        );
+
+        // `friends` without an accepted friendship blocks (and the message differs).
+        seed_dm_policy(&state.db, b, "friends").await;
+        match create_or_get_conversation(&state, c, b).await {
+            Err(ChatError::Forbidden(message)) => {
+                assert_eq!(message, "This user only accepts messages from friends")
+            }
+            other => panic!("expected forbidden, got {other:?}"),
+        }
+
+        // A pending request is not enough.
+        seed_friendship(&state.db, c, b, "pending").await;
+        assert!(matches!(
+            create_or_get_conversation(&state, c, b).await,
+            Err(ChatError::Forbidden(_))
+        ));
+
+        // An accepted friendship unblocks the new conversation.
+        set_friendship_status(&state.db, c, b, "accepted").await;
+        let allowed = create_or_get_conversation(&state, c, b).await.unwrap();
+        assert!(!allowed.is_empty());
+
+        // Even after the policy flips back to `nobody`, the new conversation
+        // remains usable for both directions.
+        seed_dm_policy(&state.db, b, "nobody").await;
+        assert_eq!(
+            create_or_get_conversation(&state, b, c).await.unwrap(),
+            allowed
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_conversations_changed_frames(pool: SqlitePool) {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        seed_user(&pool, a, "Alice").await;
+        seed_user(&pool, b, "Bob").await;
+        let state = test_state(pool).await;
+        let mut rx_a = state.chat_hub.subscribe(a);
+        let mut rx_b = state.chat_hub.subscribe(b);
+
+        // Creating a new conversation hints both members to refresh their lists.
+        let conversation = create_or_get_conversation(&state, a, b).await.unwrap();
+        assert!(matches!(
+            recv_frame(&mut rx_a).await,
+            ServerFrame::ConversationsChanged
+        ));
+        assert!(matches!(
+            recv_frame(&mut rx_b).await,
+            ServerFrame::ConversationsChanged
+        ));
+
+        // Reusing the existing conversation stays silent.
+        assert_eq!(
+            create_or_get_conversation(&state, b, a).await.unwrap(),
+            conversation
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), rx_a.recv())
+                .await
+                .is_err(),
+            "no list hint expected for an existing conversation"
+        );
+
+        // A new message notifies both members: message frame first, then the
+        // additive list hint (existing frames unchanged).
+        let message = send_message(&state, a, &conversation, "text", Some("hi".into()), None)
+            .await
+            .unwrap();
+        expect_message_frame(&mut rx_a, &message.id).await;
+        assert!(matches!(
+            recv_frame(&mut rx_a).await,
+            ServerFrame::ConversationsChanged
+        ));
+        expect_message_frame(&mut rx_b, &message.id).await;
+        assert!(matches!(
+            recv_frame(&mut rx_b).await,
+            ServerFrame::ConversationsChanged
+        ));
     }
 }

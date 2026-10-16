@@ -6,6 +6,11 @@
  *   `{type:"delivered", messageId}`, `{type:"read", messageId}`, `{type:"ping"}`
  * - Server → client: `{type:"message", message}`, `{type:"receipt", messageId,
  *   userId, status:"delivered"|"read"}`, `{type:"pong"}`, `{type:"error", code, message}`
+ *
+ * Wave 2 (agent C1) adds one **additive** server frame:
+ * `{type:"conversations-changed"}` — the conversation list changed (new 1:1
+ * conversation or new message); clients re-fetch `GET /api/chat/conversations`.
+ * All existing frames are unchanged.
  */
 
 /** Server-side video info embedded in a video message. */
@@ -62,6 +67,7 @@ export type ReceiptStatus = 'delivered' | 'read';
 export type ServerFrame =
   | { type: 'message'; message: MessageDto }
   | { type: 'receipt'; messageId: string; userId: string; status: ReceiptStatus }
+  | { type: 'conversations-changed' }
   | { type: 'pong' }
   | { type: 'error'; code: string; message: string };
 

@@ -498,3 +498,78 @@ pub async fn unread_count(
     .fetch_one(pool)
     .await
 }
+
+/// Total number of unread messages of a user across all of their conversations
+/// (wave-2 `GET /api/chat/unread`).
+///
+/// Unread means the message was sent by someone else and the user's receipt
+/// has `read_at IS NULL` **or** the receipt row is missing entirely (the
+/// `LEFT JOIN` yields `NULL` for absent rows, so both cases count).
+pub async fn total_unread_count(pool: &SqlitePool, user_id: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT COUNT(*) AS "count!"
+        FROM messages m
+        JOIN conversation_members cm
+          ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+        LEFT JOIN message_receipts r
+          ON r.message_id = m.id AND r.user_id = ?
+        WHERE m.sender_id <> ?
+          AND r.read_at IS NULL
+        "#,
+        user_id,
+        user_id,
+        user_id,
+    )
+    .fetch_one(pool)
+    .await
+}
+
+/// DM policy of a user (`user_settings.dm_policy`).
+///
+/// Users who never opened the settings screen have no row; the missing row
+/// defaults to `everyone` (the wave-2 schema default), so they stay reachable.
+pub async fn dm_policy(pool: &SqlitePool, user_id: &str) -> Result<String, sqlx::Error> {
+    let policy = sqlx::query_scalar!(
+        r#"
+        SELECT dm_policy AS "dm_policy!"
+        FROM user_settings
+        WHERE user_id = ?
+        "#,
+        user_id,
+    )
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(policy.unwrap_or_else(|| "everyone".to_string()))
+}
+
+/// `true` when the two users have an **accepted** friendship.
+///
+/// `friendships` stores the canonical pair (`user_low < user_high`), so the
+/// caller may pass the two ids in any order.
+pub async fn accepted_friendship_exists(
+    pool: &SqlitePool,
+    user_a: &str,
+    user_b: &str,
+) -> Result<bool, sqlx::Error> {
+    let (user_low, user_high) = if user_a < user_b {
+        (user_a, user_b)
+    } else {
+        (user_b, user_a)
+    };
+
+    let count = sqlx::query_scalar!(
+        r#"
+        SELECT COUNT(*) AS "count!"
+        FROM friendships
+        WHERE user_low = ? AND user_high = ? AND status = 'accepted'
+        "#,
+        user_low,
+        user_high,
+    )
+    .fetch_one(pool)
+    .await?;
+
+    Ok(count > 0)
+}
