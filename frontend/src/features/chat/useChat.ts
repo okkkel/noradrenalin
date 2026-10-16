@@ -4,11 +4,14 @@
  *
  * - One reconnecting ticket-authenticated socket per mount
  *   (`/api/chat/ws-ticket` + `/api/chat/ws`), frames update the thread and the
- *   conversation list incrementally.
+ *   conversation list incrementally; the wave-2 additive `conversations-changed`
+ *   frame triggers a list re-fetch.
  * - Incoming messages are acknowledged: `read` when their thread is open,
  *   `delivered` otherwise.
  * - Sending prefers the WebSocket; when it is down the REST fallback is used
  *   and failed attempts stay queued in the socket outbox.
+ * - The aggregated unread total is emitted via `unreadEvents` so the sidebar
+ *   badge follows live activity.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -32,8 +35,10 @@ import {
   isServerFrame,
   markConversationRead,
   mergeOlderMessages,
+  totalUnread,
   upsertMessage,
 } from './chatState';
+import { emitChatUnread } from './unreadEvents';
 import type { ClientFrame, ConversationDto, MessageDto, MyVideo } from './types';
 
 /** State and actions returned by {@link useChat}. */
@@ -42,11 +47,15 @@ export interface UseChatResult {
   conversationsLoading: boolean;
   conversationsError: string | null;
   refreshConversations: () => Promise<void>;
+  /** Inserts a remotely fetched conversation (deep-link fallback). */
+  adoptConversation: (conversation: ConversationDto) => void;
   activeConversationId: string | null;
   openConversation: (conversationId: string) => Promise<void>;
   closeConversation: () => void;
   messages: MessageDto[];
   messagesLoading: boolean;
+  /** True while an older history page is being fetched (scroll-up). */
+  loadingOlder: boolean;
   nextCursor: string | null;
   loadOlder: () => Promise<void>;
   sendText: (body: string) => Promise<void>;
@@ -71,6 +80,7 @@ export function useChat(selfUserId: string): UseChatResult {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [socketStatus, setSocketStatus] = useState<SocketStatus>('connecting');
   const [lastError, setLastError] = useState<string | null>(null);
@@ -102,6 +112,22 @@ export function useChat(selfUserId: string): UseChatResult {
       setConversationsLoading(false);
     }
   }, []);
+
+  /**
+   * Adds a conversation that was fetched directly (deep link to an id that is
+   * not part of the locally loaded list). Never overwrites a known entry.
+   */
+  const adoptConversation = useCallback((conversation: ConversationDto) => {
+    setConversations((previous) => {
+      if (previous.some((existing) => existing.id === conversation.id)) return previous;
+      return [conversation, ...previous];
+    });
+  }, []);
+
+  // Keep the sidebar NavBadge in sync with the aggregated unread count.
+  useEffect(() => {
+    emitChatUnread(totalUnread(conversations));
+  }, [conversations]);
 
   // Frame handling uses a ref so the socket (created once) always sees the
   // latest state closures without being torn down on every render.
@@ -162,6 +188,12 @@ export function useChat(selfUserId: string): UseChatResult {
               nowSec(),
             ),
           );
+          break;
+        }
+        case 'conversations-changed': {
+          // Wave-2 additive hint: re-fetch the list instead of patching blindly
+          // (new conversations and unread counts can both have changed).
+          void refreshConversations();
           break;
         }
         case 'error': {
@@ -250,7 +282,8 @@ export function useChat(selfUserId: string): UseChatResult {
 
   const loadOlder = useCallback(async () => {
     const conversationId = activeRef.current;
-    if (!conversationId || !nextCursor) return;
+    if (!conversationId || !nextCursor || loadingOlder) return;
+    setLoadingOlder(true);
     try {
       const page = await fetchMessages(conversationId, nextCursor);
       if (activeRef.current !== conversationId) return;
@@ -258,8 +291,10 @@ export function useChat(selfUserId: string): UseChatResult {
       setNextCursor(page.nextCursor);
     } catch (error) {
       setLastError(errorMessageOf(error));
+    } finally {
+      setLoadingOlder(false);
     }
-  }, [nextCursor]);
+  }, [nextCursor, loadingOlder]);
 
   /** Sends via WebSocket when open, otherwise tries REST and queues on failure. */
   const dispatchSend = useCallback(
@@ -340,11 +375,13 @@ export function useChat(selfUserId: string): UseChatResult {
     conversationsLoading,
     conversationsError,
     refreshConversations,
+    adoptConversation,
     activeConversationId,
     openConversation,
     closeConversation,
     messages,
     messagesLoading,
+    loadingOlder,
     nextCursor,
     loadOlder,
     sendText,

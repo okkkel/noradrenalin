@@ -25,6 +25,7 @@ pub struct R2Client {
     bucket: String,
     endpoint_url: Option<String>,
     public_url_prefix: String,
+    local_media_base_url: String,
     local_storage_root: PathBuf,
 }
 
@@ -68,10 +69,10 @@ impl R2Client {
                 .build();
 
             tracing::info!(
-    bucket = %config.r2_bucket_name,
-    endpoint = %endpoint_url,
-    "Initialized Cloudflare R2 client via S3 SDK"
-);
+                bucket = %config.r2_bucket_name,
+                endpoint = %endpoint_url,
+                "Initialized Cloudflare R2 client via S3 SDK"
+            );
 
             Some(Client::from_conf(s3_config))
         } else {
@@ -89,6 +90,17 @@ impl R2Client {
                 .r2_public_url_prefix
                 .trim_end_matches('/')
                 .to_string(),
+            // `LOCAL_MEDIA_BASE_URL` normally arrives pre-filled from
+            // `Config::from_env`; the port-based fallback keeps direct
+            // `Config` constructions (tests, embedders) working.
+            local_media_base_url: if config.local_media_base_url.trim().is_empty() {
+                format!("http://localhost:{}/media", config.port)
+            } else {
+                config
+                    .local_media_base_url
+                    .trim_end_matches('/')
+                    .to_string()
+            },
             local_storage_root: config.storage_dir.clone(),
         }
     }
@@ -99,6 +111,12 @@ impl R2Client {
 
     pub fn local_storage_root(&self) -> &Path {
         &self.local_storage_root
+    }
+
+    /// Base URL for public media links in local-fallback mode
+    /// (no trailing slash, e.g. `http://localhost:8000/media`).
+    pub fn local_media_base_url(&self) -> &str {
+        &self.local_media_base_url
     }
 
     /// Fetches an object from R2/S3 and streams it to a local destination file.
@@ -489,9 +507,20 @@ impl R2Client {
         Ok(())
     }
 
-    /// Generates the public URL prefix for a given storage key.
+    /// Builds the public URL for a stored object key in the active storage mode.
+    ///
+    /// - **remote** (`is_remote()`): `{R2_PUBLIC_URL_PREFIX}/{key}`.
+    /// - **local fallback**: `{LOCAL_MEDIA_BASE_URL}/{key}`, served through the
+    ///   `/media/videos` static mount. The R2 prefix is deliberately ignored in
+    ///   local mode (the legacy value points at the Compose/Moto stack at
+    ///   `:9200`, which never serves the `storage/videos` artifacts).
     pub fn public_url(&self, key: &str) -> String {
-        format!("{}/{}", self.public_url_prefix, key.trim_start_matches('/'))
+        let base = if self.is_remote() {
+            &self.public_url_prefix
+        } else {
+            &self.local_media_base_url
+        };
+        format!("{}/{}", base, key.trim_start_matches('/'))
     }
 
     fn local_multipart_dir(&self, upload_id: &str) -> PathBuf {
@@ -506,9 +535,8 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    #[tokio::test]
-    async fn test_r2_client_public_url() {
-        let config = Config {
+    fn test_config() -> Config {
+        Config {
             host: "0.0.0.0".to_string(),
             port: 8000,
             database_url: "sqlite://test.db".to_string(),
@@ -530,6 +558,7 @@ mod tests {
             r2_bucket_name: "test-bucket".to_string(),
             r2_endpoint_url: None,
             r2_public_url_prefix: "https://pub.swipe.dev".to_string(),
+            local_media_base_url: "http://localhost:8000/media".to_string(),
             moderation_nsfw_model_path: None,
             moderation_violence_model_path: None,
             moderation_nsfw_threshold: 0.6,
@@ -543,9 +572,37 @@ mod tests {
             allow_landscape: false,
             sse_keepalive_secs: 15,
             ticket_secret: None,
-        };
+        }
+    }
+
+    /// Local fallback mode: URLs must resolve through the `/media` mount and
+    /// must ignore the (legacy, Moto-pointing) `R2_PUBLIC_URL_PREFIX`.
+    #[tokio::test]
+    async fn test_r2_client_public_url_local_mode() {
+        let client = R2Client::new(&test_config()).await;
+        assert!(!client.is_remote());
+
+        assert_eq!(
+            client.public_url("videos/123/playlist.m3u8"),
+            "http://localhost:8000/media/videos/123/playlist.m3u8"
+        );
+        assert_eq!(
+            client.public_url("/videos/123/thumbnail.jpg"),
+            "http://localhost:8000/media/videos/123/thumbnail.jpg"
+        );
+    }
+
+    /// Remote mode keeps using the R2 public prefix.
+    #[tokio::test]
+    async fn test_r2_client_public_url_remote_mode() {
+        let mut config = test_config();
+        config.r2_endpoint_url = Some("https://account.r2.cloudflarestorage.com".to_string());
+        config.r2_access_key_id = Some("key".to_string());
+        config.r2_secret_access_key = Some("secret".to_string());
 
         let client = R2Client::new(&config).await;
+        assert!(client.is_remote());
+
         assert_eq!(
             client.public_url("videos/123/playlist.m3u8"),
             "https://pub.swipe.dev/videos/123/playlist.m3u8"
@@ -553,6 +610,30 @@ mod tests {
         assert_eq!(
             client.public_url("/videos/123/thumbnail.jpg"),
             "https://pub.swipe.dev/videos/123/thumbnail.jpg"
+        );
+    }
+
+    /// An empty `LOCAL_MEDIA_BASE_URL` falls back to the configured port; a
+    /// trailing slash must never produce double slashes.
+    #[tokio::test]
+    async fn test_r2_client_local_media_base_trailing_slash_and_fallback() {
+        let mut config = test_config();
+        config.port = 9000;
+        config.local_media_base_url = "http://localhost:9000/media/".to_string();
+        let client = R2Client::new(&config).await;
+        assert_eq!(client.local_media_base_url(), "http://localhost:9000/media");
+        assert_eq!(
+            client.public_url("videos/1/playlist.m3u8"),
+            "http://localhost:9000/media/videos/1/playlist.m3u8"
+        );
+
+        let mut config = test_config();
+        config.port = 9100;
+        config.local_media_base_url = String::new();
+        let client = R2Client::new(&config).await;
+        assert_eq!(
+            client.public_url("videos/1/playlist.m3u8"),
+            "http://localhost:9100/media/videos/1/playlist.m3u8"
         );
     }
 }

@@ -28,7 +28,13 @@ export function receiptTicks(message: MessageDto, selfUserId: string): ReceiptTi
 export function isServerFrame(value: unknown): value is ServerFrame {
   if (typeof value !== 'object' || value === null) return false;
   const type = (value as { type?: unknown }).type;
-  return type === 'message' || type === 'receipt' || type === 'pong' || type === 'error';
+  return (
+    type === 'message' ||
+    type === 'receipt' ||
+    type === 'conversations-changed' ||
+    type === 'pong' ||
+    type === 'error'
+  );
 }
 
 function withReceipt(message: MessageDto, status: ReceiptStatus, at: number): MessageDto {

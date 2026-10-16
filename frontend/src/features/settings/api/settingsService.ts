@@ -1,123 +1,149 @@
+import { apiClient, getAccessToken, setAccessToken } from '../../../core/api-client';
 import { logger } from '../../../core/logger';
-import { isValidEmail, isValidUsername, isValidPassword, isValidDisplayName } from '../../../core/utils/validation';
-import type { UserProfile } from '../../../core/auth/types/auth.types';
+import type { ApiResult } from '../../../core/types';
 
-export interface SettingsData {
-  displayName: string;
-  username: string;
-  email: string;
-  password?: string;
-  avatarUrl?: string;
+/** Direct-message policy (`user_settings.dm_policy`). */
+export type DmPolicy = 'everyone' | 'friends' | 'nobody';
+
+/** Response of `GET/PUT /api/users/me/settings`. */
+export interface UserSettingsDto {
   privateAccount: boolean;
-  directMessages: 'everyone' | 'friends' | 'nobody';
+  dmPolicy: DmPolicy;
   allowDownloads: boolean;
-  pushNotifications: boolean;
-  emailNotifications: boolean;
-  mentionsAndTags: boolean;
+  notifyPush: boolean;
+  notifyEmail: boolean;
+  notifyMentions: boolean;
+  /** Playback preference: start videos muted. */
+  autoplayMuted: boolean;
 }
 
-export interface SettingsValidationResult {
-  valid: boolean;
-  errors: Partial<Record<keyof SettingsData, string>>;
+/** Partial update of `PUT /api/users/me/settings` (omitted fields unchanged). */
+export type UpdateSettingsPatch = Partial<UserSettingsDto>;
+
+const REFRESH_PATH = '/api/auth/refresh';
+
+/** Extracts a human-readable message from a JSON `{ "error": … }` body. */
+function errorMessage(body: string, fallback: string): string {
+  const trimmed = body.trim();
+  if (!trimmed) return fallback;
+  try {
+    const parsed = JSON.parse(trimmed) as { error?: unknown };
+    if (parsed && typeof parsed.error === 'string' && parsed.error) {
+      return parsed.error;
+    }
+  } catch {
+    // Not JSON — fall through to the raw body.
+  }
+  return trimmed;
+}
+
+/** Unwraps an `ApiResult`, throwing the server message on failure. */
+function unwrap<T>(result: ApiResult<T>): T {
+  if (!result.ok) {
+    throw new Error(
+      errorMessage(result.error.message, `Request failed (${result.error.statusCode})`)
+    );
+  }
+  return result.data;
+}
+
+/** Builds headers with the stored access token (when present). */
+function authHeaders(): Headers {
+  const headers = new Headers();
+  const token = getAccessToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  return headers;
+}
+
+/** Refreshes the access token via the HttpOnly refresh cookie (mirrors `apiClient`). */
+async function refreshAccessToken(): Promise<boolean> {
+  const response = await fetch(REFRESH_PATH, { method: 'POST', credentials: 'include' });
+  if (!response.ok) {
+    setAccessToken(null);
+    return false;
+  }
+  const body = (await response.json()) as { access_token?: string };
+  if (!body.access_token) {
+    setAccessToken(null);
+    return false;
+  }
+  setAccessToken(body.access_token);
+  return true;
 }
 
 /**
- * Service for handling settings operations
+ * JSON request with the same 401-refresh-retry behaviour as `apiClient`.
+ *
+ * `core/api-client.ts` is frozen for this wave (no JSON-bearing PUT, no
+ * DELETE), so the settings feature uses this local helper.
  */
+async function jsonRequest<T>(
+  method: 'PUT' | 'DELETE',
+  path: string,
+  body?: string,
+): Promise<T> {
+  const send = (): Promise<Response> => {
+    const headers = authHeaders();
+    if (body !== undefined) {
+      headers.set('Content-Type', 'application/json');
+    }
+    return fetch(path, {
+      method,
+      credentials: 'include',
+      headers,
+      ...(body === undefined ? {} : { body }),
+    });
+  };
+
+  let response = await send();
+  if (response.status === 401 && (await refreshAccessToken())) {
+    logger.debug('[Swipe] settingsService', 'Retrying after token refresh', { path });
+    response = await send();
+  }
+
+  if (!response.ok) {
+    throw new Error(errorMessage(await response.text(), `Request failed (${response.status})`));
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+/** API client for the account settings endpoints (all JWT-protected). */
 export const settingsService = {
-  /**
-   * Validate settings form data
-   */
-  validate(data: SettingsData): SettingsValidationResult {
-    const errors: Partial<Record<keyof SettingsData, string>> = {};
+  /** Loads the current user's settings (defaults are created server-side). */
+  async fetchSettings(): Promise<UserSettingsDto> {
+    return unwrap(await apiClient.get<UserSettingsDto>('/api/users/me/settings'));
+  },
 
-    if (!isValidDisplayName(data.displayName)) {
-      errors.displayName = 'Display name must be 1-50 characters';
-    }
-
-    if (!isValidUsername(data.username)) {
-      errors.username = 'Username must be 3-30 characters, alphanumeric and underscores only';
-    }
-
-    if (!isValidEmail(data.email)) {
-      errors.email = 'Please enter a valid email address';
-    }
-
-    if (data.password && !isValidPassword(data.password)) {
-      errors.password = 'Password must be at least 8 characters with at least one letter and one number';
-    }
-
-    return {
-      valid: Object.keys(errors).length === 0,
-      errors,
-    };
+  /** Partial settings update; returns the full stored settings. */
+  async updateSettings(patch: UpdateSettingsPatch): Promise<UserSettingsDto> {
+    return jsonRequest<UserSettingsDto>('PUT', '/api/users/me/settings', JSON.stringify(patch));
   },
 
   /**
-   * Save settings to backend
-   */
-  async save(data: SettingsData, currentUser: UserProfile | null): Promise<UserProfile> {
-    if (!currentUser) {
-      throw new Error('Not authenticated');
-    }
-
-    // Validate before saving
-    const validation = this.validate(data);
-    if (!validation.valid) {
-      throw new Error('Validation failed');
-    }
-
-    // TODO: Implement actual API call
-    logger.info('[Swipe] settingsService', 'Saving settings', { ...data, password: '***' });
-
-    // Simulate API call
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-
-    // Return updated user profile
-    return {
-      ...currentUser,
-      displayName: data.displayName,
-      username: data.username,
-      email: data.email,
-      avatarUrl: data.avatarUrl ?? currentUser.avatarUrl,
-    };
-  },
-
-  /**
-   * Change password
+   * Changes the password (`POST /api/users/me/password`, 204).
+   *
+   * Only available for password-based accounts; all refresh tokens are
+   * revoked server-side after a successful change.
    */
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    // TODO: Implement change password API call
-    logger.info('[Swipe] settingsService', 'Change password', {
-      currentPasswordProvided: currentPassword.length > 0,
-      newPasswordProvided: newPassword.length > 0,
-    });
-
-    // Simulate API call
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return unwrap(
+      await apiClient.post<void>('/api/users/me/password', { currentPassword, newPassword })
+    );
   },
 
   /**
-   * Delete account
+   * Soft-deletes the account (`DELETE /api/users/me`, 204).
+   *
+   * Password-based accounts must pass their password; Google-only accounts
+   * delete without one.
    */
-  async deleteAccount(password: string): Promise<void> {
-    // TODO: Implement delete account API call
-    logger.info('[Swipe] settingsService', 'Delete account', { passwordProvided: password.length > 0 });
-
-    // Simulate API call
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  },
-
-  /**
-   * Export user data
-   */
-  async exportData(): Promise<Blob> {
-    // TODO: Implement export data API call
-    logger.info('[Swipe] settingsService', 'Export data');
-    
-    // Simulate API call
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    
-    return new Blob([JSON.stringify({}, null, 2)], { type: 'application/json' });
+  async deleteAccount(password?: string): Promise<void> {
+    const body = password ? JSON.stringify({ password }) : undefined;
+    return jsonRequest<void>('DELETE', '/api/users/me', body);
   },
 };

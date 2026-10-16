@@ -1,8 +1,15 @@
 /**
- * Left column of the messages page: conversation list with unread badges.
+ * Left column of the messages page: searchable conversation list.
+ *
+ * Presentational only (`useChat` owns the data): client-side search over peer
+ * name/handle and last-message preview, unread badge per entry and a sage
+ * accent hairline for the active entry. The empty state (no conversations at
+ * all) points to the thread pane's friend suggestions.
  */
 
-import { Avatar, Button } from '../../../core/ui';
+import { useMemo, useState } from 'react';
+
+import { Avatar, Button, Icon } from '../../../core/ui';
 import { formatListTime, previewText } from '../chatFormat';
 import type { ConversationDto } from '../types';
 
@@ -28,21 +35,52 @@ export function ConversationList({
   onRetry,
   onNewMessage,
 }: ConversationListProps) {
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+
+  const filtered = useMemo(() => {
+    if (!term) return conversations;
+    return conversations.filter((conversation) => {
+      const peerName = conversation.peer.displayName.toLowerCase();
+      const username = (conversation.peer.username ?? '').toLowerCase();
+      const preview = previewText(conversation.lastMessage, selfUserId).toLowerCase();
+      return (
+        peerName.includes(term) || username.includes(term) || preview.includes(term)
+      );
+    });
+  }, [conversations, term, selfUserId]);
+
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-border-subtle p-4">
-        <h2 className="text-heading-sm font-semibold text-text-primary">Messages</h2>
+    <div className="flex h-full flex-col bg-surface-raised">
+      <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
+        <h2 className="text-heading-md text-text-primary">Messages</h2>
         {onNewMessage && (
           <button
             type="button"
             onClick={onNewMessage}
-            className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
             aria-label="New message"
             title="New message"
           >
-            <span className="material-symbols-outlined">edit_square</span>
+            <Icon name="edit_square" />
           </button>
         )}
+      </div>
+
+      <div className="px-3 py-2.5">
+        <label className="relative block">
+          <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted">
+            <Icon name="search" size={18} />
+          </span>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search conversations"
+            aria-label="Search conversations"
+            className="h-10 w-full rounded-lg border border-hairline bg-surface-low pl-9 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-transparent focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+        </label>
       </div>
 
       <div className="flex-1 overflow-y-auto">
@@ -63,25 +101,40 @@ export function ConversationList({
 
         {!loading && !error && conversations.length === 0 && (
           <p className="p-4 text-body-sm text-text-secondary">
-            No conversations yet. Start one from a video author&apos;s profile or with “New
-            message”.
+            No conversations yet. Start one from the suggestions or with “New message”.
+          </p>
+        )}
+
+        {!loading && !error && conversations.length > 0 && filtered.length === 0 && (
+          <p className="p-4 text-body-sm text-text-secondary">
+            No conversations match “{query.trim()}”.
           </p>
         )}
 
         <ul>
-          {conversations.map((conversation) => {
+          {filtered.map((conversation) => {
             const active = conversation.id === activeConversationId;
             return (
               <li key={conversation.id}>
                 <button
                   type="button"
                   onClick={() => onSelect(conversation.id)}
-                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
-                    active ? 'bg-surface-high' : 'hover:bg-surface-hover'
+                  className={`relative flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
+                    active ? 'bg-surface-elevated' : 'hover:bg-surface-hover'
                   }`}
                   aria-current={active ? 'true' : undefined}
                 >
-                  <Avatar src={conversation.peer.avatarUrl} name={conversation.peer.displayName} size="md" />
+                  {active && (
+                    <span
+                      className="absolute bottom-2 left-0 top-2 w-0.5 rounded-full bg-sage"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Avatar
+                    src={conversation.peer.avatarUrl}
+                    name={conversation.peer.displayName}
+                    size="md"
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
                       <span className="truncate text-body-sm font-medium text-text-primary">
@@ -99,7 +152,7 @@ export function ConversationList({
                       </span>
                       {conversation.unreadCount > 0 && (
                         <span
-                          className="flex-shrink-0 rounded-full bg-primary px-2 py-0.5 text-caption-xs font-semibold text-text-inverse"
+                          className="flex-shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-caption-xs font-semibold text-text-inverse"
                           aria-label={`${conversation.unreadCount} unread messages`}
                         >
                           {conversation.unreadCount}

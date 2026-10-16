@@ -44,12 +44,19 @@ pub fn test_config() -> Config {
 
     config.storage_dir = config.base_dir.join("storage");
     config.upload_dir = config.storage_dir.join("uploads");
+    // Deterministic local media base for tests that assert generated URLs.
+    config.local_media_base_url = "http://localhost:8000/media".to_string();
     config
 }
 
 /// Wraps a test pool in an [`AppState`] with local-only infrastructure.
 pub async fn test_state(pool: SqlitePool) -> AppState {
-    let config = test_config();
+    test_state_with_config(pool, test_config()).await
+}
+
+/// Like [`test_state`] but with a caller-provided [`Config`]
+/// (e.g. remote R2 mode or a specific local media base URL).
+pub async fn test_state_with_config(pool: SqlitePool, config: Config) -> AppState {
     let r2_client = Arc::new(R2Client::new(&config).await);
     let (processing_queue, _rx) = tokio::sync::mpsc::channel(4);
     let (job_events, _) = tokio::sync::broadcast::channel(16);

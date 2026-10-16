@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { ReactElement } from 'react';
 import { InteractionRail } from './InteractionRail';
-import type { InteractionStats } from './InteractionRail';
+import type { InteractionRailProps, InteractionStats } from './InteractionRail';
 import { applyOptimisticReaction } from '../optimistic';
 import { interactionsApi } from '../api';
+import { saveApi } from './saveApi';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
 // registered; unmount between tests explicitly.
@@ -20,7 +23,15 @@ vi.mock('../api', () => ({
   },
 }));
 
+vi.mock('./saveApi', () => ({
+  saveApi: {
+    save: vi.fn(),
+    unsave: vi.fn(),
+  },
+}));
+
 const api = vi.mocked(interactionsApi);
+const save = vi.mocked(saveApi);
 
 const baseStats: InteractionStats = {
   likeCount: 4,
@@ -29,6 +40,21 @@ const baseStats: InteractionStats = {
   commentCount: 7,
   myReaction: null,
 };
+
+/** The rail renders profile links, so every render needs a router. */
+function renderRail(props: Partial<InteractionRailProps> = {}): void {
+  const element: ReactElement = (
+    <MemoryRouter>
+      <InteractionRail
+        videoId="v1"
+        stats={baseStats}
+        onOpenComments={() => {}}
+        {...props}
+      />
+    </MemoryRouter>
+  );
+  render(element);
+}
 
 describe('InteractionRail', () => {
   beforeEach(() => {
@@ -41,7 +67,7 @@ describe('InteractionRail', () => {
       error: { code: '500', message: 'boom', statusCode: 500 },
     });
 
-    render(<InteractionRail videoId="v1" stats={baseStats} onOpenComments={() => {}} />);
+    renderRail();
 
     fireEvent.click(screen.getByRole('button', { name: 'Like' }));
 
@@ -60,7 +86,7 @@ describe('InteractionRail', () => {
       data: { likeCount: 9, dislikeCount: 0, liked: true, disliked: false },
     });
 
-    render(<InteractionRail videoId="v1" stats={baseStats} onOpenComments={() => {}} />);
+    renderRail();
     fireEvent.click(screen.getByRole('button', { name: 'Like' }));
 
     await waitFor(() => expect(screen.getByText('9')).toBeTruthy());
@@ -73,13 +99,7 @@ describe('InteractionRail', () => {
       data: { likeCount: 3, dislikeCount: 2, liked: false, disliked: true },
     });
 
-    render(
-      <InteractionRail
-        videoId="v1"
-        stats={{ ...baseStats, likeCount: 4, dislikeCount: 1, myReaction: 'like' }}
-        onOpenComments={() => {}}
-      />,
-    );
+    renderRail({ stats: { ...baseStats, likeCount: 4, dislikeCount: 1, myReaction: 'like' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Dislike' }));
 
@@ -89,28 +109,68 @@ describe('InteractionRail', () => {
     expect(screen.getByRole('button', { name: 'Remove dislike' })).toBeTruthy();
   });
 
-  it('reports the resolved share URL to the parent', async () => {
-    api.share.mockResolvedValue({
-      ok: true,
-      data: { shareCount: 3, shareUrl: 'https://app.example/video/v1' },
-    });
+  it('delegates sharing to the parent without persisting a share count', () => {
     const onShareResolved = vi.fn();
 
-    render(
-      <InteractionRail
-        videoId="v1"
-        stats={baseStats}
-        onOpenComments={() => {}}
-        onShareResolved={onShareResolved}
-      />,
-    );
+    renderRail({ shareUrl: '/video/v1', onShareResolved });
 
     fireEvent.click(screen.getByRole('button', { name: 'Share video' }));
 
+    expect(onShareResolved).toHaveBeenCalledTimes(1);
+    expect(onShareResolved).toHaveBeenCalledWith('/video/v1');
+    // The POST moved to the share flow and must not fire on click.
+    expect(api.share).not.toHaveBeenCalled();
+  });
+
+  it('toggles the save state optimistically and calls the save endpoint', async () => {
+    save.save.mockResolvedValue({ ok: true, data: { saved: true } });
+
+    renderRail();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save video' }));
+
+    // Optimistic: the button flips before the server answers.
+    expect(screen.getByRole('button', { name: 'Remove from saved' })).toBeTruthy();
+
+    await waitFor(() => expect(save.save).toHaveBeenCalledWith('v1'));
     await waitFor(() =>
-      expect(onShareResolved).toHaveBeenCalledWith('https://app.example/video/v1'),
+      expect(screen.getByRole('button', { name: 'Remove from saved' })).toBeTruthy(),
     );
-    expect(screen.getByText('3')).toBeTruthy();
+    expect(save.unsave).not.toHaveBeenCalled();
+  });
+
+  it('rolls back the optimistic save when the server rejects', async () => {
+    save.save.mockResolvedValue({
+      ok: false,
+      error: { code: '500', message: 'boom', statusCode: 500 },
+    });
+
+    renderRail();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save video' }));
+    expect(screen.getByRole('button', { name: 'Remove from saved' })).toBeTruthy();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save video' })).toBeTruthy());
+  });
+
+  it('unsaves when the stats snapshot says the video is saved', async () => {
+    save.unsave.mockResolvedValue({ ok: true, data: { saved: false } });
+
+    renderRail({ stats: { ...baseStats, saved: true } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }));
+
+    await waitFor(() => expect(save.unsave).toHaveBeenCalledWith('v1'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save video' })).toBeTruthy());
+  });
+
+  it('shows the creator avatar linked to the profile', () => {
+    renderRail({
+      author: { id: 'u1', username: 'lena', avatarUrl: null },
+    });
+
+    const link = screen.getByRole('link', { name: 'Open profile of lena' });
+    expect(link.getAttribute('href')).toBe('/profile/u1');
   });
 
   it('keeps like and dislike mutually exclusive and clamps at zero', () => {

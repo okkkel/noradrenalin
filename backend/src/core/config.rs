@@ -47,6 +47,13 @@ pub struct Config {
     #[serde(default = "default_r2_public_prefix")]
     pub r2_public_url_prefix: String,
 
+    /// Base URL for public media links in the local storage fallback mode
+    /// (`LOCAL_MEDIA_BASE_URL`, e.g. `http://localhost:8000/media`).
+    /// Only used when no R2/S3 backend is configured; otherwise the
+    /// `r2_public_url_prefix` applies.
+    #[serde(default)]
+    pub local_media_base_url: String,
+
     // AI Moderation
     pub moderation_nsfw_model_path: Option<PathBuf>,
     pub moderation_violence_model_path: Option<PathBuf>,
@@ -167,6 +174,13 @@ impl Config {
 
         // Parse environment values into the Config struct
         let mut config: Config = builder.build()?.try_deserialize()?;
+
+        // Local media base URL: an explicit `LOCAL_MEDIA_BASE_URL` wins,
+        // otherwise derive it from the effective port so local playback URLs
+        // keep working on custom ports.
+        if config.local_media_base_url.trim().is_empty() {
+            config.local_media_base_url = format!("http://localhost:{}/media", config.port);
+        }
 
         // Dynamically compute subdirectories relative to base_dir
         config.storage_dir = config.base_dir.join("storage");

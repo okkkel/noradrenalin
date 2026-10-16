@@ -1,7 +1,23 @@
 import Hls from 'hls.js';
-import { useEffect, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import type { Video } from '../types';
-import { Button } from '../ui';
+import { Button, Icon } from '../ui';
+import { logger } from '../logger';
+
+/** Imperative controls exposed to media-control UIs (seek bar, mute, …). */
+export interface VideoPlayerHandle {
+  /** Seeks the underlying media element (seconds, clamped to >= 0). */
+  seek(timeSeconds: number): void;
+  /** The raw media element (for advanced controls/tests). */
+  getElement(): HTMLVideoElement | null;
+}
 
 /** Props for the VideoPlayer component. */
 interface VideoPlayerProps {
@@ -13,6 +29,14 @@ interface VideoPlayerProps {
   className?: string;
   /** Show native browser controls. */
   controls?: boolean;
+  /** Mute state; videos start muted (autoplay-friendly, design default). */
+  muted?: boolean;
+  /**
+   * Processing status of the video (`pending|processing|queued|ready|
+   * rejected|failed`). Used for the empty-`streamUrl` state so a not-yet-ready
+   * video shows a message instead of a never-ending spinner.
+   */
+  status?: string;
   /** Callback fired on timeupdate with current time and duration. */
   onTimeUpdate?: (currentTime: number, duration: number) => void;
   /** Callback fired when video metadata is loaded. */
@@ -27,11 +51,57 @@ interface VideoPlayerProps {
   showLoading?: boolean;
 }
 
+/**
+ * Bounded recovery budget for fatal HLS errors. Network errors re-try
+ * `startLoad()` with a small backoff; media errors use `recoverMediaError()`.
+ * After the budget is exhausted the error overlay is shown instead of
+ * spinning forever (user report: "Lädt dauerhaft").
+ */
+const MAX_HLS_RETRIES = 3;
+
+/** Returns a user-facing message for a not-yet-playable video status. */
+function playbackStatusMessage(status?: string): string {
+  switch (status) {
+    case 'pending':
+    case 'processing':
+    case 'queued':
+      return 'Video is still processing';
+    case 'rejected':
+      return 'This video was rejected';
+    case 'failed':
+      return 'Processing this video failed';
+    default:
+      return 'This video has no playable stream yet';
+  }
+}
+
+/** True for statuses that are expected to become playable later. */
+function isProcessingStatus(status?: string): boolean {
+  return status === 'pending' || status === 'processing' || status === 'queued';
+}
+
 /** Loading spinner overlay component. */
 function LoadingSpinner() {
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-video-bg z-10">
       <div className="w-10 h-10 border-3 border-primary/30 border-t-primary rounded-full animate-spin" />
+    </div>
+  );
+}
+
+/** Progress note for videos whose stream is not ready yet. */
+function StatusOverlay({ status }: { status?: string }) {
+  const processing = isProcessingStatus(status);
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-video-bg z-10 p-4 text-center">
+      <Icon
+        name={processing ? 'hourglass_top' : 'error'}
+        size={40}
+        className={processing ? 'text-primary/80' : 'text-text-primary/60'}
+      />
+      <p className="text-text-primary/70 text-body-sm" role="status">
+        {playbackStatusMessage(status)}
+      </p>
     </div>
   );
 }
@@ -44,8 +114,10 @@ interface ErrorOverlayProps {
 function ErrorOverlay({ onRetry }: ErrorOverlayProps) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-video-bg z-10 p-4 text-center">
-      <span className="material-symbols-outlined text-text-primary/60 text-5xl">error</span>
-      <p className="text-text-primary/70 text-body-sm">Unable to load video</p>
+      <Icon name="error" size={40} className="text-text-primary/60" />
+      <p className="text-text-primary/70 text-body-sm" role="alert">
+        Couldn&apos;t load this video
+      </p>
       <Button variant="primary" size="md" onClick={onRetry}>
         Retry
       </Button>
@@ -55,19 +127,30 @@ function ErrorOverlay({ onRetry }: ErrorOverlayProps) {
 
 /**
  * Video player component with HLS.js support for .m3u8 streams.
+ *
+ * Fatal network/media errors are retried at most {@link MAX_HLS_RETRIES}
+ * times; afterwards the user sees a real error overlay whose retry rebuilds
+ * the whole HLS instance (destroy + fresh init) instead of calling
+ * `element.load()` on a dead pipeline. Log lines never contain stream URLs
+ * (query strings could carry tokens).
  */
-export function VideoPlayer({
-  video,
-  paused,
-  className,
-  controls = false,
-  onTimeUpdate,
-  onLoadedMetadata,
-  onPlay,
-  onPause,
-  onError,
-  showLoading = true,
-}: VideoPlayerProps) {
+export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
+  {
+    video,
+    paused,
+    className,
+    controls = false,
+    muted = true,
+    status,
+    onTimeUpdate,
+    onLoadedMetadata,
+    onPlay,
+    onPause,
+    onError,
+    showLoading = true,
+  },
+  ref,
+) {
   const elementRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const onTimeUpdateRef = useRef(onTimeUpdate);
@@ -77,7 +160,27 @@ export function VideoPlayer({
   const onErrorRef = useRef(onError);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
   const isMountedRef = useRef(true);
+  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasSource = typeof video.streamUrl === 'string' && video.streamUrl.trim().length > 0;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      seek(timeSeconds: number) {
+        const element = elementRef.current;
+        if (element && Number.isFinite(timeSeconds)) {
+          element.currentTime = Math.max(0, timeSeconds);
+        }
+      },
+      getElement() {
+        return elementRef.current;
+      },
+    }),
+    [],
+  );
 
   // Keep refs updated
   useEffect(() => {
@@ -88,17 +191,59 @@ export function VideoPlayer({
     onErrorRef.current = onError;
   }, [onTimeUpdate, onLoadedMetadata, onPlay, onPause, onError]);
 
-  // Initialize HLS or native video
+  // React does not reliably re-apply the muted attribute after mount; assign
+  // it on the element directly so the toggle always takes effect.
+  useEffect(() => {
+    const element = elementRef.current;
+    if (element) {
+      element.muted = muted;
+    }
+  }, [muted, reloadToken]);
+
+  // Initialize HLS or native video. `reloadToken` forces a full rebuild after
+  // an error retry (destroy + fresh instance, not just element.load()).
   useEffect(() => {
     const element = elementRef.current;
     if (!element) return;
 
     isMountedRef.current = true;
-    setIsLoading(true);
-    setHasError(false);
     element.controls = controls;
 
+    // No stream yet (processing/rejected/failed): render the status overlay
+    // instead of initialising a doomed pipeline. Neither loading nor error
+    // state matters while there is no source (see render below).
+    if (!hasSource) {
+      return;
+    }
+
+    // Deferred so the synchronous state resets do not run directly inside
+    // the effect body (same pattern as the feed page).
+    void Promise.resolve().then(() => {
+      if (!isMountedRef.current) return;
+      setIsLoading(true);
+      setHasError(false);
+    });
+
+    let networkRetries = 0;
+    let mediaRetries = 0;
+
+    const clearRetryTimeout = () => {
+      if (retryTimeoutRef.current !== null) {
+        clearTimeout(retryTimeoutRef.current);
+        retryTimeoutRef.current = null;
+      }
+    };
+
+    const fail = () => {
+      cleanup();
+      if (!isMountedRef.current) return;
+      setHasError(true);
+      setIsLoading(false);
+      onErrorRef.current?.(new Error('Video playback failed'));
+    };
+
     const cleanup = () => {
+      clearRetryTimeout();
       hlsRef.current?.destroy();
       hlsRef.current = null;
       element.pause();
@@ -120,25 +265,54 @@ export function VideoPlayer({
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (!isMountedRef.current) return;
-        element.play().catch(() => undefined);
+        element.play().catch((error: unknown) => {
+          // Autoplay can be blocked; surface it as "ready but paused", never
+          // as a permanent spinner.
+          if (!isMountedRef.current) return;
+          setIsLoading(false);
+          logger.debug('[Swipe] VideoPlayer', 'Autoplay was blocked', {
+            videoId: video.id,
+            errorName: error instanceof Error ? error.name : 'unknown',
+          });
+        });
       });
 
       hls.on(Hls.Events.ERROR, (_, data) => {
-        if (!isMountedRef.current) return;
-        if (data.fatal) {
-          switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              hls.startLoad();
-              break;
-            case Hls.ErrorTypes.MEDIA_ERROR:
+        if (!isMountedRef.current || !data.fatal) return;
+
+        switch (data.type) {
+          case Hls.ErrorTypes.NETWORK_ERROR:
+            networkRetries += 1;
+            if (networkRetries <= MAX_HLS_RETRIES) {
+              const backoffMs = 500 * 2 ** (networkRetries - 1);
+              clearRetryTimeout();
+              retryTimeoutRef.current = setTimeout(() => {
+                if (isMountedRef.current && hlsRef.current === hls) {
+                  // Log metadata only — never the stream URL (it may carry a
+                  // signed query string).
+                  logger.debug('[Swipe] VideoPlayer', 'Retrying HLS network load', {
+                    videoId: video.id,
+                    attempt: networkRetries,
+                    details: data.details,
+                  });
+                  hls.startLoad();
+                }
+              }, backoffMs);
+            } else {
+              fail();
+            }
+            break;
+          case Hls.ErrorTypes.MEDIA_ERROR:
+            mediaRetries += 1;
+            if (mediaRetries <= MAX_HLS_RETRIES) {
               hls.recoverMediaError();
-              break;
-            default:
-              cleanup();
-              setHasError(true);
-              setIsLoading(false);
-              break;
-          }
+            } else {
+              fail();
+            }
+            break;
+          default:
+            fail();
+            break;
         }
       });
 
@@ -153,7 +327,7 @@ export function VideoPlayer({
       isMountedRef.current = false;
       cleanup();
     };
-  }, [controls, video.id, video.streamUrl]);
+  }, [controls, hasSource, reloadToken, video.id, video.streamUrl]);
 
   // Handle play/pause and timeupdate
   useEffect(() => {
@@ -224,13 +398,14 @@ export function VideoPlayer({
       element.removeEventListener('waiting', handleWaiting);
       element.removeEventListener('canplay', handleCanPlay);
     };
-  }, [paused, video.id]);
+  }, [paused, video.id, reloadToken]);
 
-  const handleRetry = () => {
+  // Retry rebuilds the HLS pipeline from scratch.
+  const handleRetry = useCallback(() => {
     setHasError(false);
     setIsLoading(true);
-    elementRef.current?.load();
-  };
+    setReloadToken((token) => token + 1);
+  }, []);
 
   return (
     <div className={`relative ${className || ''}`}>
@@ -240,14 +415,15 @@ export function VideoPlayer({
         poster={video.thumbnailUrl ?? undefined}
         playsInline
         loop
-        muted
+        muted={muted}
         preload="metadata"
         aria-label={video.title}
         disablePictureInPicture
         disableRemotePlayback
       />
-      {showLoading && isLoading && !hasError && <LoadingSpinner />}
-      {hasError && <ErrorOverlay onRetry={handleRetry} />}
+      {!hasSource && <StatusOverlay status={status} />}
+      {hasSource && showLoading && isLoading && !hasError && <LoadingSpinner />}
+      {hasSource && hasError && <ErrorOverlay onRetry={handleRetry} />}
     </div>
   );
-}
+});

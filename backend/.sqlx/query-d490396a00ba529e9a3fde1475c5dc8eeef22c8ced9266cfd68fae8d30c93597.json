@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT thumbnail_url FROM videos WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "thumbnail_url",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "thumbnail_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d490396a00ba529e9a3fde1475c5dc8eeef22c8ced9266cfd68fae8d30c93597"
+}

@@ -242,3 +242,99 @@ the sender; `read` implies delivered.
 - `SQLX_OFFLINE=true cargo test` (backend), `npm test` + `npm run build`
   (frontend) must stay green after every stage.
 - No secrets or tokens in code, logs, or commits.
+
+---
+
+## 13. Wave 2 Addendum (frozen by the wave-2 foundation agent)
+
+Branch `wave2`. Feature agents A/B/C1/C2 implement against this; contract
+changes → stop and report to the orchestrator instead of editing silently.
+
+### 13.1 New routes (topology)
+
+**interactions (C2):**
+
+- `POST /api/videos/{id}/save`, `DELETE /api/videos/{id}/save` →
+  `{ saved: boolean }` (idempotent).
+- `GET /api/videos/{id}/stats` additionally returns `saved: boolean`.
+
+**users (C2):**
+
+- `PATCH /api/users/me` (body `{ displayName?, username?, bio?, avatarUrl? }`)
+  → `UserProfile`.
+- `GET /api/users/me/settings` / `PUT /api/users/me/settings` (partial update)
+  → `UserSettings { privateAccount, dmPolicy: 'everyone'|'friends'|'nobody',
+  allowDownloads, notifyPush, notifyEmail, notifyMentions, autoplayMuted }`.
+- `POST /api/users/me/avatar/presign` →
+  `{ mode: 'local'|'remote', uploadUrl?, key, publicUrl }` +
+  `PUT /api/users/me/avatar/local/{*key}`.
+- `POST /api/users/me/password` (password-based accounts only).
+- `DELETE /api/users/me` → 204 (soft delete, see rules).
+- `GET /api/users/me/saved` + `GET /api/users/me/liked` →
+  `{ videos: FeedVideo[], nextCursor }`.
+- `UserProfile` gains `bio?: string | null` and `hasPassword: boolean`
+  (meaningful on `/me` only).
+
+**chat (C1):**
+
+- `GET /api/chat/unread` → `{ total: number }`.
+- `GET /api/chat/conversations/{id}` → `ConversationDto` (membership checked,
+  else 404).
+
+### 13.2 Rules
+
+- **Local media URL canon (agent A):** in local-fallback mode
+  `public_url(key)` returns `{LOCAL_MEDIA_BASE_URL}/{key}`; ready videos are
+  normalized idempotently at startup to `{base}/videos/{id}/playlist.m3u8` /
+  `.../thumbnail.jpg` (only when the target file exists). HTTP:
+  `/media/videos/<id>/…` via ServeDir, Range 206, CORS global.
+  `LOCAL_MEDIA_BASE_URL` defaults to `http://localhost:{PORT}/media`;
+  `R2_PUBLIC_URL_PREFIX` is ignored in local mode (used in remote/Moto mode
+  only).
+- **Soft delete:** `users.deleted_at` (Unix seconds, NULL = active). Deleted →
+  `GET /api/users/{id}` 404, JWT middleware + login reject, feed/discover
+  filter the authors out. Refresh tokens are invalidated on delete.
+- **DM policy:** `user_settings.dm_policy` — `nobody` →
+  `POST /api/chat/conversations` 403; `friends` → only with an accepted
+  friendship (existing conversations stay usable). Enforcement lives in the
+  chat feature (C1), which reads `user_settings` directly (table/columns frozen).
+- **Username rules (PATCH):** lowercase, `[a-z0-9._]`, 3–30 characters, unique
+  (case-insensitive), else 409.
+- **Message body limit:** 4000 characters (the E2E wave raises this later).
+
+### 13.3 Schema (wave-2 migration `20261016120000_wave2_saved_settings_bio.sql`)
+
+- `saved_videos (user_id, video_id, created_at)`, PK `(user_id, video_id)`,
+  index `idx_saved_videos_user (user_id, created_at DESC)`.
+- `user_settings (user_id PK, private_account, dm_policy CHECK IN
+  ('everyone','friends','nobody'), allow_downloads, notify_push, notify_email,
+  notify_mentions, autoplay_muted, updated_at)`.
+- `users` gains `bio TEXT` and `deleted_at INTEGER`.
+
+### 13.4 Frontend freeze additions
+
+- `core/ui/Icon.tsx` — shared Material Symbols wrapper, exported via
+  `core/ui/index.ts`:
+  `IconProps { name: string; size?: number; filled?: boolean; className?:
+  string; ariaLabel?: string }`. Feature code renders icons only through it.
+  CSS helpers: `.icon` (20px base), `.icon--filled` / `.icon--outlined`.
+- Tailwind additions (additive): colors `canvas`, `surface-raised`, `hairline`,
+  `hairline-strong`, `sage`; radius `rounded-modal` (10px); animations
+  `like-pop`, `scale-in`.
+- Stubs (props frozen):
+  - `core/layout/UserMenu.tsx` — `{ className?: string }` (C2 replaces the body
+    with a dropdown/popover; user + logout come from the auth context).
+  - `features/chat/components/NavBadge.tsx` — `{ className?: string }`
+    (C1 implements the real unread count; the hardcoded `'3'` badge is gone).
+  - `features/friends/components/MessageButton.tsx` —
+    `{ userId: string; size?: 'sm' | 'md'; className?: string }` (C1 implements;
+    C2 mounts it on foreign profiles).
+- Routes (`App.tsx`, frozen after foundation): `/messages/:conversationId` →
+  `MessagesPage`; title map covers For You, Following, Live, Discover, Friends,
+  Messages, Notifications, Settings, Upload, Profile + dynamic
+  `/video/:id` → "Video", `/profile/:userId` → "Profile",
+  `/messages/:id` → "Messages".
+- `features/chat/api.ts` additions (thin wrappers):
+  `getConversation(id)`, `getUnreadCount()`,
+  `sendMessage(conversationId, { kind, body?, videoId? })` (delegates to the
+  existing `postMessage`).

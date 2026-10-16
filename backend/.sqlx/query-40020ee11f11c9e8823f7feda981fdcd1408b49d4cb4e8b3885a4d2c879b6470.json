@@ -1,0 +1,205 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            v.id AS id,\n            v.title AS title,\n            v.description AS description,\n            v.duration_seconds AS duration_seconds,\n            v.hls_playlist_url AS hls_playlist_url,\n            v.thumbnail_url AS thumbnail_url,\n            v.status AS status,\n            v.created_at AS created_at,\n            u.id AS author_id,\n            u.name AS author_name,\n            u.username AS author_username,\n            u.picture_url AS author_picture_url,\n            COALESCE(vs.view_count, 0) AS view_count,\n            COALESCE(vs.like_count, 0) AS like_count,\n            COALESCE(vs.comment_count, 0) AS comment_count,\n            COALESCE(vs.share_count, 0) AS share_count,\n            COALESCE((\n                SELECT GROUP_CONCAT(vt.tag, char(31))\n                FROM video_tags vt\n                WHERE vt.video_id = v.id\n            ), '') AS tags,\n            sv.created_at AS list_created_at\n        FROM saved_videos sv\n        JOIN videos v ON v.id = sv.video_id\n        JOIN users u ON u.id = v.creator_id\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE sv.user_id = ?\n          AND v.status = 'ready'\n          AND v.visibility = 'public'\n          AND u.is_banned = 0\n          AND u.deleted_at IS NULL\n          AND (? IS NULL OR sv.created_at < ? OR (sv.created_at = ? AND v.id < ?))\n        ORDER BY sv.created_at DESC, v.id DESC\n        LIMIT ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "duration_seconds",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "duration_seconds"
+          }
+        }
+      },
+      {
+        "name": "hls_playlist_url",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "hls_playlist_url"
+          }
+        }
+      },
+      {
+        "name": "thumbnail_url",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "thumbnail_url"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "author_id",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "author_name",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "author_username",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "author_picture_url",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "picture_url"
+          }
+        }
+      },
+      {
+        "name": "view_count",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "like_count",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "comment_count",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "share_count",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "tags",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "list_created_at",
+        "ordinal": 17,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "saved_videos",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "40020ee11f11c9e8823f7feda981fdcd1408b49d4cb4e8b3885a4d2c879b6470"
+}

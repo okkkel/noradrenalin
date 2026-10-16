@@ -72,10 +72,7 @@ pub fn create_ws_ticket(config: &Config, user_id: Uuid) -> Result<WsTicketRespon
         ChatError::Unauthorized("Could not issue WebSocket ticket".to_string())
     })?;
 
-    Ok(WsTicketResponse {
-        ticket,
-        expires_at,
-    })
+    Ok(WsTicketResponse { ticket, expires_at })
 }
 
 /// Verifies signature, expiry and scope of a chat WebSocket ticket.

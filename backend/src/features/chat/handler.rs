@@ -4,9 +4,9 @@
 //! they work whether `/api/chat` is mounted inside or outside the globally
 //! JWT-protected route group (see `upload/auth.rs` for the rationale).
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::Json;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ use super::service;
 use super::tickets;
 use super::types::{
     ConversationDto, CreateConversationRequest, MessageDto, MessagesPage, MessagesQuery,
-    PostMessageRequest, WsTicketResponse,
+    PostMessageRequest, UnreadCountResponse, WsTicketResponse,
 };
 use crate::core::config::AppState;
 use crate::features::upload::auth::AuthedUser;
@@ -54,6 +54,26 @@ pub async fn list_conversations(
     AuthedUser(user_id): AuthedUser,
 ) -> Result<Json<Vec<ConversationDto>>, ChatError> {
     Ok(Json(service::list_conversations(&state, user_id).await?))
+}
+
+/// `GET /api/chat/conversations/{id}` — one conversation (membership checked, else 404).
+pub async fn get_conversation(
+    State(state): State<AppState>,
+    AuthedUser(user_id): AuthedUser,
+    Path(conversation_id): Path<String>,
+) -> Result<Json<ConversationDto>, ChatError> {
+    Ok(Json(
+        service::get_conversation(&state, user_id, &conversation_id).await?,
+    ))
+}
+
+/// `GET /api/chat/unread` — total unread messages across all conversations.
+pub async fn unread_count(
+    State(state): State<AppState>,
+    AuthedUser(user_id): AuthedUser,
+) -> Result<Json<UnreadCountResponse>, ChatError> {
+    let total = service::unread_total(&state, user_id).await?;
+    Ok(Json(UnreadCountResponse { total }))
 }
 
 /// `GET /api/chat/conversations/{id}/messages?cursor=` — paged message history.

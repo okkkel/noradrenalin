@@ -16,6 +16,7 @@ pub fn router() -> Router<AppState> {
             post(handler::dislike).delete(handler::undislike),
         )
         .route("/{id}/share", post(handler::share))
+        .route("/{id}/save", post(handler::save).delete(handler::unsave))
         .route("/{id}/view", post(handler::view))
         .route("/{id}/stats", get(handler::stats))
 }

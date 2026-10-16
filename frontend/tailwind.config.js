@@ -21,6 +21,13 @@ export default {
         'surface-active': '#333537',
         'surface-translucent': 'rgba(255, 255, 255, 0.04)',
 
+        // Wave 2 aliases aligned with DESIGN(4).md (additive only)
+        'canvas': '#0f1113',
+        'surface-raised': '#17191d',
+        'hairline': 'rgba(255, 255, 255, 0.07)',
+        'hairline-strong': 'rgba(255, 255, 255, 0.14)',
+        'sage': '#9cc08f',
+
         // Brand colors
         primary: '#9cc08f',           // Sage green - primary accent
         'primary-hover': '#8eb381',
@@ -91,6 +98,7 @@ export default {
         '4xl': '16px',
         '5xl': '20px',
         'pill': '9999px',
+        'modal': '10px',
         'squircle-sm': '28px',
         'squircle-md': '56px',
         'squircle-lg': '112px',
@@ -258,6 +266,15 @@ export default {
           from: { transform: 'translateY(-10px)', opacity: '0' },
           to: { transform: 'translateY(0)', opacity: '1' },
         },
+        likePop: {
+          '0%': { transform: 'scale(1)' },
+          '50%': { transform: 'scale(1.25)' },
+          '100%': { transform: 'scale(1)' },
+        },
+        scaleIn: {
+          from: { transform: 'scale(0.96)', opacity: '0' },
+          to: { transform: 'scale(1)', opacity: '1' },
+        },
       },
 
       animation: {
@@ -266,6 +283,8 @@ export default {
         'fade-in': 'fadeIn 150ms ease-out',
         'slide-up': 'slideUp 200ms ease-out',
         'slide-down': 'slideDown 200ms ease-out',
+        'like-pop': 'likePop 300ms ease-out',
+        'scale-in': 'scaleIn 150ms ease-out',
       },
     },
   },
