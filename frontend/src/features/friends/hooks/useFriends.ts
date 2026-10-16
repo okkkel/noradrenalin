@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from '../../../core/i18n';
 import type { VideoAuthor } from '../../../core/types';
 import { logger } from '../../../core/logger';
 import { socialApi, type FriendRequestItem } from '../api/friends';
@@ -34,6 +35,14 @@ export function useFriends(): UseFriendsResult {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Latest translator for fallback copy; the ref keeps the load callback
+  // stable so a language switch does not refetch the lists.
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true);
     setError(null);
@@ -45,7 +54,7 @@ export function useFriends(): UseFriendsResult {
       setFriends(friendsResponse.users);
       setRequests(requestsResponse.requests);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : 'Could not load friends';
+      const message = reason instanceof Error ? reason.message : tRef.current('friends.error.load');
       setError(message);
       logger.warn('[Swipe] useFriends', 'Failed to load friends', reason);
     } finally {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from '../../../core/i18n';
 import { Avatar, Icon } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { useDebounce } from '../../../core/utils/hooks/useDebounce';
@@ -20,6 +21,7 @@ const secondaryActionClass =
 
 /** One accepted friend with the one-click DM entry point. */
 function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: boolean }) {
+  const { t } = useTranslation();
   const { start, starting, error } = useStartConversation();
 
   return (
@@ -43,8 +45,8 @@ function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: bool
         onClick={() => void start(friend.id)}
         disabled={starting}
         className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-hairline text-text-secondary transition-colors hover:border-hairline-strong hover:text-text-primary disabled:opacity-60"
-        aria-label={`Message ${friend.displayName}`}
-        title="Message"
+        aria-label={t('friends.action.message_aria', { name: friend.displayName })}
+        title={t('friends.action.message')}
       >
         <Icon name={starting ? 'progress_activity' : 'chat_bubble'} className={starting ? 'animate-spin' : ''} />
       </button>
@@ -58,6 +60,7 @@ function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: bool
  * social API under `/api/friends` and `/api/users/search`.
  */
 export function FriendsPage() {
+  const { t } = useTranslation();
   const {
     friends,
     requests,
@@ -141,9 +144,9 @@ export function FriendsPage() {
     <section className="mx-auto w-full max-w-page px-4 py-8 md:px-10">
       <div className="mb-8 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-heading-lg font-semibold text-text-primary">Friends</h1>
+          <h1 className="text-heading-lg font-semibold text-text-primary">{t('friends.title')}</h1>
           <p className="mt-1 text-body-sm text-text-secondary">
-            Find people, manage requests and keep track of your friends
+            {t('friends.subtitle')}
           </p>
         </div>
         <button
@@ -152,7 +155,7 @@ export function FriendsPage() {
           disabled={loading}
           className={secondaryActionClass}
         >
-          Refresh
+          {t('friends.action.refresh')}
         </button>
       </div>
 
@@ -163,8 +166,8 @@ export function FriendsPage() {
         </span>
         <input
           ref={searchInputRef}
-          aria-label="Search users"
-          placeholder="Search by name or @username (min. 2 characters)"
+          aria-label={t('friends.search.aria')}
+          placeholder={t('friends.search.placeholder')}
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -181,14 +184,16 @@ export function FriendsPage() {
       {/* Search results */}
       {searchTerm.length >= MIN_SEARCH_LENGTH && (
         <div className="mb-8">
-          <h2 className="mb-3 text-body-md font-semibold text-text-primary">Search results</h2>
+          <h2 className="mb-3 text-body-md font-semibold text-text-primary">
+            {t('friends.search.results')}
+          </h2>
           {isSearching && results.length === 0 && (
             <p className="text-body-sm text-text-secondary" role="status">
-              Searching…
+              {t('friends.search.searching')}
             </p>
           )}
           {!isSearching && results.length === 0 && (
-            <p className="text-body-sm text-text-secondary">No users found.</p>
+            <p className="text-body-sm text-text-secondary">{t('friends.search.no_results')}</p>
           )}
           <ul className="flex flex-col gap-2">
             {results.map((user) => (
@@ -212,7 +217,7 @@ export function FriendsPage() {
                   onClick={() => void handleSendRequest(user.id)}
                   className={`${primaryActionClass} disabled:border disabled:border-hairline disabled:bg-transparent disabled:text-text-secondary`}
                 >
-                  {requested[user.id] ? 'Requested' : 'Add friend'}
+                  {requested[user.id] ? t('friends.action.requested') : t('friends.action.add')}
                 </button>
                 <FollowButton userId={user.id} size="sm" />
               </li>
@@ -224,11 +229,11 @@ export function FriendsPage() {
       {/* Incoming requests */}
       <div className="mb-8">
         <h2 className="mb-3 text-body-md font-semibold text-text-primary">
-          Requests
+          {t('friends.requests.title')}
           {requests.length > 0 && <span className="text-text-secondary"> · {requests.length}</span>}
         </h2>
         {requests.length === 0 ? (
-          <p className="text-body-sm text-text-secondary">No pending friend requests.</p>
+          <p className="text-body-sm text-text-secondary">{t('friends.requests.empty')}</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {requests.map((request) => (
@@ -258,14 +263,14 @@ export function FriendsPage() {
                   onClick={() => void handleAccept(request.user.id)}
                   className={primaryActionClass}
                 >
-                  Accept
+                  {t('friends.action.accept')}
                 </button>
                 <button
                   type="button"
                   onClick={() => void declineRequest(request.user.id)}
                   className={secondaryActionClass}
                 >
-                  Decline
+                  {t('friends.action.decline')}
                 </button>
               </li>
             ))}
@@ -276,24 +281,24 @@ export function FriendsPage() {
       {/* Friends */}
       <div>
         <h2 className="mb-3 text-body-md font-semibold text-text-primary">
-          Your friends
+          {t('friends.friends.title')}
           {friends.length > 0 && <span className="text-text-secondary"> · {friends.length}</span>}
         </h2>
         {loading && friends.length === 0 ? (
           <p className="text-body-sm text-text-secondary" role="status">
-            Loading friends…
+            {t('friends.friends.loading')}
           </p>
         ) : friends.length === 0 ? (
           <div className="flex flex-col items-start gap-3 rounded-lg border border-hairline bg-surface-raised p-6">
             <span className="flex items-center gap-2 text-body-sm text-text-primary">
               <Icon name="group" className="text-text-muted" />
-              No friends yet.
+              {t('friends.friends.empty.title')}
             </span>
             <p className="text-body-sm text-text-secondary">
-              Search for people above and send a friend request.
+              {t('friends.friends.empty.hint')}
             </p>
             <button type="button" onClick={focusSearch} className={primaryActionClass}>
-              Find people
+              {t('friends.action.find_people')}
             </button>
           </div>
         ) : (

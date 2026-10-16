@@ -6,9 +6,10 @@
  * DM-policy errors surfaced inline, no token/PII logging).
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
 import { createConversation } from '../../chat/api';
 
@@ -27,6 +28,13 @@ export function useStartConversation(): UseStartConversationResult {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Latest translator for fallback copy; the ref keeps `start` stable.
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const start = useCallback(
     async (userId: string) => {
       setStarting(true);
@@ -38,7 +46,7 @@ export function useStartConversation(): UseStartConversationResult {
         const message =
           reason instanceof Error && reason.message
             ? reason.message
-            : 'Could not start the conversation';
+            : tRef.current('chat.error.start_conversation');
         setError(message);
         logger.warn('[Swipe] useStartConversation', 'Starting conversation failed', reason);
       } finally {

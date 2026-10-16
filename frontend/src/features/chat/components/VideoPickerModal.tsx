@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 
+import { useTranslation } from '../../../core/i18n';
 import { Button, Modal } from '../../../core/ui';
 import { fetchMyVideos } from '../api';
 import type { MyVideo } from '../types';
@@ -16,6 +17,7 @@ export interface VideoPickerModalProps {
 }
 
 export function VideoPickerModal({ open, onClose, onPick }: VideoPickerModalProps) {
+  const { t } = useTranslation();
   const [videos, setVideos] = useState<MyVideo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +36,7 @@ export function VideoPickerModal({ open, onClose, onPick }: VideoPickerModalProp
         if (!cancelled) setVideos(result);
       } catch (cause) {
         if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : 'Could not load your videos');
+          setError(cause instanceof Error ? cause.message : t('chat.picker.load_error'));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -46,13 +48,19 @@ export function VideoPickerModal({ open, onClose, onPick }: VideoPickerModalProp
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, t]);
 
   return (
-    <Modal open={open} onClose={onClose} title="Send a video" size="md">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t('chat.composer.send_video')}
+      size="md"
+      closeLabel={t('common.close')}
+    >
       {loading && (
         <p className="py-6 text-center text-body-sm text-text-secondary" role="status">
-          Loading your videos…
+          {t('chat.picker.loading')}
         </p>
       )}
 
@@ -60,14 +68,14 @@ export function VideoPickerModal({ open, onClose, onPick }: VideoPickerModalProp
         <div className="space-y-3 py-4 text-center" role="alert">
           <p className="text-body-sm text-error">{error}</p>
           <Button variant="secondary" size="sm" onClick={() => onClose()}>
-            Close
+            {t('common.close')}
           </Button>
         </div>
       )}
 
       {!loading && !error && videos.length === 0 && (
         <p className="py-6 text-center text-body-sm text-text-secondary">
-          You have no videos yet. Upload one first.
+          {t('chat.picker.empty')}
         </p>
       )}
 
@@ -101,7 +109,7 @@ export function VideoPickerModal({ open, onClose, onPick }: VideoPickerModalProp
                   )}
                   <p className="truncate text-body-sm text-text-primary">{video.title}</p>
                   <p className="text-caption-sm text-text-secondary">
-                    {ready ? 'Ready' : video.status}
+                    {ready ? t('chat.picker.ready') : video.status}
                   </p>
                 </button>
               </li>

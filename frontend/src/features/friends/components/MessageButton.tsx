@@ -8,6 +8,7 @@
  */
 
 import { Button, Icon } from '../../../core/ui';
+import { useTranslation } from '../../../core/i18n';
 import { useStartConversation } from '../hooks/useStartConversation';
 
 export interface MessageButtonProps {
@@ -17,6 +18,7 @@ export interface MessageButtonProps {
 }
 
 export function MessageButton({ userId, size = 'md', className }: MessageButtonProps) {
+  const { t } = useTranslation();
   const { start, starting, error } = useStartConversation();
 
   return (
@@ -30,7 +32,7 @@ export function MessageButton({ userId, size = 'md', className }: MessageButtonP
         leftIcon={<Icon name="chat_bubble" size={size === 'sm' ? 16 : 18} />}
         onClick={() => void start(userId)}
       >
-        Message
+        {t('friends.action.message')}
       </Button>
       {error && (
         <span className="text-caption-sm text-error" role="alert">

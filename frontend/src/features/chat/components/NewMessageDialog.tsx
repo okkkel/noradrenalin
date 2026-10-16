@@ -11,6 +11,7 @@
 
 import { useEffect, useState } from 'react';
 
+import { useTranslation } from '../../../core/i18n';
 import { Avatar, Icon, Modal } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { useDebounce } from '../../../core/utils/hooks/useDebounce';
@@ -28,6 +29,7 @@ export interface NewMessageDialogProps {
 export const MIN_USER_SEARCH_LENGTH = 2;
 
 export function NewMessageDialog({ open, onClose, onStarted }: NewMessageDialogProps) {
+  const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<UserSearchItem[]>([]);
   const [searching, setSearching] = useState(false);
@@ -82,7 +84,7 @@ export function NewMessageDialog({ open, onClose, onStarted }: NewMessageDialogP
       setError(
         reason instanceof Error && reason.message
           ? reason.message
-          : 'Could not start the conversation',
+          : t('chat.error.start_conversation'),
       );
     } finally {
       setStartingId(null);
@@ -90,7 +92,7 @@ export function NewMessageDialog({ open, onClose, onStarted }: NewMessageDialogP
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="New message" size="sm">
+    <Modal open={open} onClose={onClose} title={t('chat.list.new_message')} size="sm" closeLabel={t('common.close')}>
       <label className="relative block">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted">
           <Icon name="search" size={18} />
@@ -99,8 +101,8 @@ export function NewMessageDialog({ open, onClose, onStarted }: NewMessageDialogP
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search by name or @username"
-          aria-label="Search people"
+          placeholder={t('chat.new_message.search_placeholder')}
+          aria-label={t('chat.new_message.search_aria')}
           autoFocus
           className="h-10 w-full rounded-lg border border-hairline bg-surface-raised pl-10 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-transparent focus:outline-none focus:ring-1 focus:ring-primary"
         />
@@ -115,19 +117,19 @@ export function NewMessageDialog({ open, onClose, onStarted }: NewMessageDialogP
       <div className="mt-3 max-h-72 overflow-y-auto">
         {!canSearch && (
           <p className="py-4 text-center text-caption-md text-text-muted">
-            Type at least {MIN_USER_SEARCH_LENGTH} characters to search.
+            {t('chat.new_message.min_chars', { count: MIN_USER_SEARCH_LENGTH })}
           </p>
         )}
 
         {canSearch && searching && results.length === 0 && (
           <p className="py-4 text-center text-caption-md text-text-secondary" role="status">
-            Searching…
+            {t('chat.new_message.searching')}
           </p>
         )}
 
         {canSearch && !searching && results.length === 0 && (
           <p className="py-4 text-center text-caption-md text-text-secondary">
-            No people found.
+            {t('chat.new_message.no_results')}
           </p>
         )}
 

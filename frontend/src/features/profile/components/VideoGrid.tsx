@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useTranslation } from '../../../core/i18n';
 import { VideoPlayer } from '../../../core/hls/VideoPlayer';
 import { formatDuration } from '../../../core/utils/format';
 import type { Video } from '../../../core/types';
@@ -34,6 +35,8 @@ export function VideoGridSkeleton({ cards = 8 }: { cards?: number }) {
  * the view count and links to `/video/:id` (existing feed-card pattern).
  */
 export function VideoGrid({ videos }: VideoGridProps) {
+  const { t } = useTranslation();
+
   return (
     <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
       {videos.map((video) => (
@@ -46,7 +49,7 @@ export function VideoGrid({ videos }: VideoGridProps) {
             <div className="relative aspect-card bg-surface-low overflow-hidden">
               <VideoPlayer className="w-full h-full" paused video={video} />
               <span className="absolute top-2 left-2 z-10 px-2 py-0.5 text-caption-xs font-medium text-text-primary bg-black/50 backdrop-blur-sm rounded-full">
-                {video.tags[0] ? `#${video.tags[0]}` : 'Video'}
+                {video.tags[0] ? `#${video.tags[0]}` : t('profile.grid.badge')}
               </span>
               <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-caption-xs font-medium text-text-primary bg-black/60 rounded">
                 {formatDuration(video.durationSeconds)}

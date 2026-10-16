@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
+import { useTranslation } from '../core/i18n';
 import { Avatar, Button, Icon } from '../core/ui';
 import { logger } from '../core/logger';
 import { useAuth } from '../core/auth/context/AuthContext';
@@ -21,28 +22,29 @@ import { ConversationList } from '../features/chat/components/ConversationList';
 import { MessageThread } from '../features/chat/components/MessageThread';
 import { NewMessageDialog } from '../features/chat/components/NewMessageDialog';
 import { VideoPickerModal } from '../features/chat/components/VideoPickerModal';
-import { notEncryptedHint } from '../features/chat/e2e';
+import type { ChatTranslator } from '../features/chat/chatFormat';
+import { NOT_ENCRYPTED_HINT_KEY } from '../features/chat/e2e';
 import { useChat } from '../features/chat/useChat';
 import { socialApi } from '../features/friends/api/friends';
 import { useStartConversation } from '../features/friends/hooks/useStartConversation';
 import type { SocketStatus } from '../core/net/ws';
 
-function socketWarningFor(status: SocketStatus): string | null {
+function socketWarningFor(status: SocketStatus, t: ChatTranslator): string | null {
   if (status === 'open') return null;
-  if (status === 'connecting') return 'Connecting…';
-  return 'Connection lost — messages are queued and sent once the connection is restored.';
+  if (status === 'connecting') return t('chat.socket.warning_connecting');
+  return t('chat.socket.warning_lost');
 }
 
 /** Small connection indicator for the thread header. */
-function SocketBadge({ status }: { status: SocketStatus }) {
+function SocketBadge({ status, t }: { status: SocketStatus; t: ChatTranslator }) {
   const label =
     status === 'open'
-      ? 'Connected'
+      ? t('chat.socket.connected')
       : status === 'connecting'
-        ? 'Connecting'
+        ? t('chat.socket.connecting')
         : status === 'reconnecting'
-          ? 'Reconnecting'
-          : 'Offline';
+          ? t('chat.socket.reconnecting')
+          : t('chat.socket.offline');
   const dotClass =
     status === 'open' ? 'bg-success' : status === 'reconnecting' ? 'bg-warning' : 'bg-text-muted';
   return (
@@ -59,11 +61,13 @@ function FriendSuggestions({
   onStart,
   startingId,
   error,
+  t,
 }: {
   friends: VideoAuthor[];
   onStart: (userId: string) => void;
   startingId: string | null;
   error: string | null;
+  t: ChatTranslator;
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
@@ -71,11 +75,9 @@ function FriendSuggestions({
         <Icon name="waving_hand" size={28} className="text-sage" />
       </span>
       <div>
-        <p className="text-heading-sm text-text-primary">Start a chat with your friends</p>
+        <p className="text-heading-sm text-text-primary">{t('chat.suggestions.title')}</p>
         <p className="mt-1 max-w-modal-sm text-body-sm text-text-secondary">
-          {friends.length > 0
-            ? 'Pick a friend below — the conversation opens right away.'
-            : 'Add friends first, then start chatting here.'}
+          {friends.length > 0 ? t('chat.suggestions.hint') : t('chat.suggestions.empty')}
         </p>
       </div>
       {error && (
@@ -108,7 +110,7 @@ function FriendSuggestions({
                 onClick={() => onStart(friend.id)}
                 leftIcon={<Icon name="chat_bubble" size={16} />}
               >
-                Message
+                {t('friends.action.message')}
               </Button>
             </li>
           ))}
@@ -120,6 +122,7 @@ function FriendSuggestions({
 
 export function MessagesPage() {
   const { currentUser } = useAuth();
+  const { t } = useTranslation();
   const selfUserId = currentUser?.id ?? '';
   const chat = useChat(selfUserId);
   const navigate = useNavigate();
@@ -129,7 +132,7 @@ export function MessagesPage() {
   const [newMessageOpen, setNewMessageOpen] = useState(false);
   const [deepLinkFailure, setDeepLinkFailure] = useState<{
     conversationId: string;
-    message: string;
+    message: string | null;
   } | null>(null);
   const [suggestedFriends, setSuggestedFriends] = useState<VideoAuthor[]>([]);
   const [startingFriendId, setStartingFriendId] = useState<string | null>(null);
@@ -139,7 +142,7 @@ export function MessagesPage() {
   // route (or leaving it) hides the notice without extra state writes.
   const deepLinkError =
     deepLinkFailure && deepLinkFailure.conversationId === routeConversationId
-      ? deepLinkFailure.message
+      ? (deepLinkFailure.message ?? t('chat.page.deep_link_error'))
       : null;
 
   const {
@@ -169,10 +172,10 @@ export function MessagesPage() {
 
   const activeConversation =
     conversations.find((conversation) => conversation.id === activeConversationId) ?? null;
-  const peerName = activeConversation?.peer.displayName ?? 'Conversation';
-  const socketWarning = socketWarningFor(socketStatus);
+  const peerName = activeConversation?.peer.displayName ?? t('chat.page.conversation');
+  const socketWarning = socketWarningFor(socketStatus, t);
   const encryptionWarning =
-    peerEncryptionAvailable === false ? notEncryptedHint(peerName) : null;
+    peerEncryptionAvailable === false ? t(NOT_ENCRYPTED_HINT_KEY, { peer: peerName }) : null;
 
   // Deep link: the route param is the single source of truth for the open thread.
   useEffect(() => {
@@ -203,10 +206,7 @@ export function MessagesPage() {
         logger.warn('[Swipe] MessagesPage', 'Deep link could not be resolved', reason);
         setDeepLinkFailure({
           conversationId: routeConversationId,
-          message:
-            reason instanceof Error && reason.message
-              ? reason.message
-              : 'This conversation is not available.',
+          message: reason instanceof Error && reason.message ? reason.message : null,
         });
       }
     })();
@@ -242,7 +242,7 @@ export function MessagesPage() {
   if (!currentUser) {
     return (
       <div className="flex h-page items-center justify-center text-body-md text-text-secondary">
-        Loading profile…
+        {t('chat.page.loading_profile')}
       </div>
     );
   }
@@ -301,7 +301,7 @@ export function MessagesPage() {
                 type="button"
                 onClick={() => navigate('/messages')}
                 className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary md:hidden"
-                aria-label="Back to conversations"
+                aria-label={t('chat.page.back')}
               >
                 <Icon name="arrow_back" />
               </button>
@@ -314,7 +314,7 @@ export function MessagesPage() {
                       @{activeConversation.peer.username}
                     </span>
                   )}
-                  <SocketBadge status={socketStatus} />
+                  <SocketBadge status={socketStatus} t={t} />
                 </span>
               </div>
             </header>
@@ -329,7 +329,7 @@ export function MessagesPage() {
                   type="button"
                   onClick={clearLastError}
                   className="rounded-lg p-1 text-error transition-colors hover:bg-error/10"
-                  aria-label="Dismiss error"
+                  aria-label={t('chat.page.dismiss_error')}
                 >
                   <Icon name="close" size={16} />
                 </button>
@@ -362,12 +362,12 @@ export function MessagesPage() {
         ) : deepLinkError ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
             <Icon name="error" size={36} className="text-text-muted" />
-            <p className="text-heading-sm text-text-primary">Conversation not available</p>
+            <p className="text-heading-sm text-text-primary">{t('chat.page.unavailable')}</p>
             <p className="max-w-modal-sm text-body-sm text-text-secondary" role="alert">
               {deepLinkError}
             </p>
             <Button variant="secondary" size="sm" onClick={() => navigate('/messages')}>
-              Back to conversations
+              {t('chat.page.back')}
             </Button>
           </div>
         ) : showSuggestions ? (
@@ -376,13 +376,14 @@ export function MessagesPage() {
             onStart={(userId) => void handleSuggestFriend(userId)}
             startingId={startingFriendId}
             error={startChatError}
+            t={t}
           />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
             <Icon name="forum" size={36} className="text-text-muted" />
-            <p className="text-heading-sm text-text-primary">Select a conversation</p>
+            <p className="text-heading-sm text-text-primary">{t('chat.page.select.title')}</p>
             <p className="max-w-modal-sm text-body-sm text-text-secondary">
-              Choose a chat on the left or start a new one with “New message”.
+              {t('chat.page.select.hint')}
             </p>
           </div>
         )}

@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
+import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
 import { getUnreadCount } from '../api';
 import { onChatUnread } from '../unreadEvents';
@@ -31,6 +32,7 @@ const REFRESH_INTERVAL_MS = 60_000;
 const MAX_DISPLAY = 99;
 
 export function NavBadge({ className = '' }: NavBadgeProps) {
+  const { t } = useTranslation();
   const [total, setTotal] = useState(0);
   const location = useLocation();
 
@@ -73,7 +75,7 @@ export function NavBadge({ className = '' }: NavBadgeProps) {
   return (
     <span
       className={`px-1.5 py-0.5 text-caption-xs font-semibold text-text-inverse bg-primary rounded-full ${className}`}
-      aria-label="unread messages"
+      aria-label={t('chat.badge.unread')}
     >
       {label}
     </span>
