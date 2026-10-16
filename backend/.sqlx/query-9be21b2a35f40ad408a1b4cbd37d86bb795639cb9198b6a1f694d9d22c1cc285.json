@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM comment_likes WHERE comment_id = ? AND user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "9be21b2a35f40ad408a1b4cbd37d86bb795639cb9198b6a1f694d9d22c1cc285"
+}

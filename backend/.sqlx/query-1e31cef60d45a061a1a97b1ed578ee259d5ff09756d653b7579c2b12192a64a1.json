@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT comment_count FROM video_stats WHERE video_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "comment_count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "video_stats",
+            "name": "comment_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1e31cef60d45a061a1a97b1ed578ee259d5ff09756d653b7579c2b12192a64a1"
+}

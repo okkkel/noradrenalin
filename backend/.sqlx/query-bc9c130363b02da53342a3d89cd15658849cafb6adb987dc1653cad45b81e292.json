@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT like_count FROM comments WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "like_count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "like_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bc9c130363b02da53342a3d89cd15658849cafb6adb987dc1653cad45b81e292"
+}

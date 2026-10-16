@@ -332,6 +332,45 @@ impl R2Client {
         }
     }
 
+    /// Presigns a single-object `PutObject` URL (used for comment images).
+    ///
+    /// Returns `Ok(Some(url))` when R2/S3 is configured. In local fallback mode
+    /// there is no remote URL to presign: returns `Ok(None)` and callers route
+    /// the upload through a local endpoint instead.
+    #[tracing::instrument(skip(self), fields(bucket = %self.bucket, key = %key, content_type = %content_type))]
+    pub async fn presign_put_object(
+        &self,
+        key: &str,
+        content_type: &str,
+    ) -> Result<Option<String>, ProcessingError> {
+        let Some(client) = &self.client else {
+            tracing::debug!("R2 not configured; local upload endpoint must be used instead");
+            return Ok(None);
+        };
+
+        let presigned = client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .content_type(content_type)
+            .presigned(
+                aws_sdk_s3::presigning::PresigningConfig::expires_in(Duration::from_secs(
+                    PRESIGN_EXPIRES_SECS,
+                ))
+                .map_err(|err| {
+                    ProcessingError::UploadFailed(format!("Invalid presign config: {err}"))
+                })?,
+            )
+            .await
+            .map_err(|err| {
+                ProcessingError::UploadFailed(format!(
+                    "Failed to presign PutObject for '{key}': {err}"
+                ))
+            })?;
+
+        Ok(Some(presigned.uri().to_string()))
+    }
+
     /// Stores one part for a local multipart upload and returns a synthetic ETag.
     pub async fn store_local_part(
         &self,

@@ -1,0 +1,526 @@
+//! Backend tests for the interactions feature.
+//!
+//! Everything runs against a fully migrated in-memory SQLite database; no
+//! external services are required. The helpers are `pub(crate)` so the
+//! comments test module can reuse the same environment.
+
+use std::path::PathBuf;
+use std::str::FromStr;
+use std::sync::Arc;
+
+use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use uuid::Uuid;
+
+use crate::core::config::{AppState, Config};
+use crate::core::storage::R2Client;
+use crate::features::interactions::types::Reaction;
+use crate::features::interactions::{repository, service};
+
+/// Creates a migrated in-memory database (foreign keys enabled like prod).
+pub(crate) async fn test_pool() -> SqlitePool {
+    let options = SqliteConnectOptions::from_str("sqlite::memory:")
+        .expect("sqlite options")
+        .create_if_missing(true)
+        .foreign_keys(true);
+
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .expect("in-memory pool");
+
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("migrations apply");
+
+    pool
+}
+
+/// Builds a `Config` for tests (mirrors `core::router` tests).
+///
+/// `public_app_url` defaults to `None` so the relative-URL fallback is the
+/// tested default; individual tests opt into an absolute URL.
+pub(crate) fn test_config() -> Config {
+    Config {
+        host: "0.0.0.0".to_string(),
+        port: 8000,
+        database_url: "sqlite::memory:".to_string(),
+        jwt_secret: "test-secret".to_string(),
+        base_dir: PathBuf::from("/tmp"),
+        storage_dir: std::env::temp_dir().join(format!("swipe-test-storage-{}", Uuid::new_v4())),
+        upload_dir: std::env::temp_dir().join(format!("swipe-test-uploads-{}", Uuid::new_v4())),
+        max_file_size_mb: 50,
+        google_client_id: "test-client-id".to_string(),
+        jwt_access_expiration_minutes: 15,
+        jwt_refresh_expiration_days: 30,
+        cookie_secure: false,
+        admin_email: None,
+        admin_password: None,
+        r2_account_id: None,
+        r2_access_key_id: None,
+        r2_secret_access_key: None,
+        r2_bucket_name: "test-bucket".to_string(),
+        r2_endpoint_url: None,
+        r2_public_url_prefix: "http://localhost:8000/media".to_string(),
+        moderation_nsfw_model_path: None,
+        moderation_violence_model_path: None,
+        moderation_nsfw_threshold: 0.6,
+        moderation_violence_threshold: 0.6,
+        moderation_allow_fallback: true,
+        feed_w_like: 1.0,
+        feed_w_watch: 1.5,
+        feed_w_share: 2.0,
+        follow_boost: 0.75,
+        public_app_url: None,
+        allow_landscape: false,
+        sse_keepalive_secs: 15,
+        ticket_secret: None,
+    }
+}
+
+/// Wraps a config and pool into a full `AppState` for service-level tests.
+pub(crate) async fn test_state_with(config: Config, pool: SqlitePool) -> AppState {
+    AppState {
+        db: pool,
+        config: config.clone(),
+        google_client: google_oauth::AsyncClient::new("test-client-id"),
+        r2_client: Arc::new(R2Client::new(&config).await),
+        processing_queue: tokio::sync::mpsc::channel(1).0,
+        job_events: tokio::sync::broadcast::channel(1).0,
+        chat_hub: Arc::new(crate::features::chat::ChatHub::new()),
+        moderator: None,
+    }
+}
+
+/// Convenience: default config + fresh migrated pool wrapped in an `AppState`.
+pub(crate) async fn test_env() -> (AppState, SqlitePool) {
+    let pool = test_pool().await;
+    let state = test_state_with(test_config(), pool.clone()).await;
+    (state, pool)
+}
+
+/// Inserts a minimal user row and returns its id.
+pub(crate) async fn seed_user(pool: &SqlitePool, username: Option<&str>) -> String {
+    let id = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO users (id, google_id, email, name, username) VALUES (?, ?, ?, ?, ?)")
+        .bind(&id)
+        .bind(format!("google-{id}"))
+        .bind(format!("{id}@test.invalid"))
+        .bind("Test User")
+        .bind(username)
+        .execute(pool)
+        .await
+        .expect("seed user");
+    id
+}
+
+/// Inserts a minimal video row and returns its id.
+pub(crate) async fn seed_video(pool: &SqlitePool, creator_id: &str) -> String {
+    let id = Uuid::new_v4().to_string();
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(
+        "INSERT INTO videos (id, creator_id, title, hashtags, raw_file_key, created_at, updated_at)
+         VALUES (?, ?, 'Test video', '[]', 'uploads/raw.mp4', ?, ?)",
+    )
+    .bind(&id)
+    .bind(creator_id)
+    .bind(now)
+    .bind(now)
+    .execute(pool)
+    .await
+    .expect("seed video");
+    id
+}
+
+/// Convenience: seed one creator + one video for that creator.
+pub(crate) async fn seed_video_with_creator(pool: &SqlitePool) -> (String, String) {
+    let creator = seed_user(pool, None).await;
+    let video = seed_video(pool, &creator).await;
+    (creator, video)
+}
+
+/// Returns the number of rows for a known membership table (test helper).
+async fn count_rows(pool: &SqlitePool, table: &'static str, video_id: &str) -> i64 {
+    let query = match table {
+        "likes" => "SELECT COUNT(*) FROM likes WHERE video_id = ?",
+        "dislikes" => "SELECT COUNT(*) FROM dislikes WHERE video_id = ?",
+        "shares" => "SELECT COUNT(*) FROM shares WHERE video_id = ?",
+        other => panic!("unknown membership table '{other}'"),
+    };
+
+    sqlx::query_scalar(query)
+        .bind(video_id)
+        .fetch_one(pool)
+        .await
+        .expect("count rows")
+}
+
+#[tokio::test]
+async fn like_is_idempotent_and_moves_the_counter_once() {
+    let pool = test_pool().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    let first = repository::set_reaction(&pool, &video, &user, Reaction::Like, true)
+        .await
+        .expect("like ok")
+        .expect("video exists");
+    assert_eq!(first.like_count, 1);
+    assert!(first.liked);
+    assert!(!first.disliked);
+
+    let second = repository::set_reaction(&pool, &video, &user, Reaction::Like, true)
+        .await
+        .expect("repeat like ok")
+        .expect("video exists");
+    assert_eq!(second.like_count, 1, "repeat like must not double-count");
+    assert!(second.liked);
+
+    assert_eq!(count_rows(&pool, "likes", &video).await, 1);
+}
+
+#[tokio::test]
+async fn unlike_without_a_like_is_a_noop() {
+    let pool = test_pool().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    let result = repository::set_reaction(&pool, &video, &user, Reaction::Like, false)
+        .await
+        .expect("unlike ok")
+        .expect("video exists");
+
+    assert_eq!(result.like_count, 0, "count must never go negative");
+    assert!(!result.liked);
+}
+
+#[tokio::test]
+async fn unlike_after_like_decrements_once() {
+    let pool = test_pool().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    repository::set_reaction(&pool, &video, &user, Reaction::Like, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let removed = repository::set_reaction(&pool, &video, &user, Reaction::Like, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(removed.like_count, 0);
+    assert!(!removed.liked);
+
+    let repeat = repository::set_reaction(&pool, &video, &user, Reaction::Like, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(repeat.like_count, 0, "repeat unlike must not double-count");
+}
+
+#[tokio::test]
+async fn like_and_dislike_are_mutually_exclusive() {
+    let pool = test_pool().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    repository::set_reaction(&pool, &video, &user, Reaction::Like, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let switched = repository::set_reaction(&pool, &video, &user, Reaction::Dislike, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(switched.like_count, 0, "like must be cleared by dislike");
+    assert_eq!(switched.dislike_count, 1);
+    assert!(switched.disliked);
+    assert!(!switched.liked);
+    assert_eq!(count_rows(&pool, "likes", &video).await, 0);
+
+    let back = repository::set_reaction(&pool, &video, &user, Reaction::Like, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(back.like_count, 1);
+    assert_eq!(back.dislike_count, 0, "dislike must be cleared by like");
+    assert!(back.liked);
+    assert!(!back.disliked);
+    assert_eq!(count_rows(&pool, "dislikes", &video).await, 0);
+}
+
+#[tokio::test]
+async fn reactions_for_a_missing_video_report_not_found() {
+    let pool = test_pool().await;
+    let user = seed_user(&pool, None).await;
+
+    let result = repository::set_reaction(
+        &pool,
+        "00000000-0000-0000-0000-000000000000",
+        &user,
+        Reaction::Like,
+        true,
+    )
+    .await
+    .expect("query ok");
+    assert!(result.is_none());
+}
+
+#[tokio::test]
+async fn stats_snapshot_combines_all_sources() {
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+    let user_uuid = Uuid::parse_str(&user).expect("user uuid");
+
+    service::toggle_reaction(&state, user_uuid, &video, Reaction::Like, true)
+        .await
+        .expect("like");
+    service::share_video(&state, user_uuid, &video)
+        .await
+        .expect("share");
+    service::register_view(&state, user_uuid, &video)
+        .await
+        .expect("view");
+
+    // comment_count is owned by the comments feature; simulate its write.
+    sqlx::query("UPDATE video_stats SET comment_count = 3 WHERE video_id = ?")
+        .bind(&video)
+        .execute(&pool)
+        .await
+        .expect("simulate comments");
+
+    let stats = service::video_stats(&state, user_uuid, &video)
+        .await
+        .expect("stats");
+    assert_eq!(stats.view_count, 1);
+    assert_eq!(stats.like_count, 1);
+    assert_eq!(stats.dislike_count, 0);
+    assert_eq!(stats.share_count, 1);
+    assert_eq!(stats.comment_count, 3);
+    assert_eq!(
+        stats.my_reaction,
+        Some(crate::features::interactions::types::MyReaction::Like)
+    );
+
+    let other_viewer = Uuid::new_v4();
+    let stats = service::video_stats(&state, other_viewer, &video)
+        .await
+        .expect("stats");
+    assert_eq!(stats.my_reaction, None);
+}
+
+#[tokio::test]
+async fn share_url_prefers_public_app_url_and_trims_trailing_slash() {
+    let (mut state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+    let user_uuid = Uuid::parse_str(&user).expect("user uuid");
+
+    let fallback = service::share_video(&state, user_uuid, &video)
+        .await
+        .expect("share fallback");
+    assert_eq!(fallback.share_count, 1);
+    assert_eq!(fallback.share_url, format!("/video/{video}"));
+
+    state.config.public_app_url = Some("https://app.example/".to_string());
+    let absolute = service::share_video(&state, user_uuid, &video)
+        .await
+        .expect("share absolute");
+    assert_eq!(absolute.share_count, 2);
+    assert_eq!(
+        absolute.share_url,
+        format!("https://app.example/video/{video}")
+    );
+
+    assert_eq!(count_rows(&pool, "shares", &video).await, 2);
+}
+
+#[tokio::test]
+async fn views_are_deduplicated_per_user_and_video_inside_the_window() {
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+    let user_uuid = Uuid::parse_str(&user).expect("user uuid");
+
+    let first = service::register_view(&state, user_uuid, &video)
+        .await
+        .expect("first view");
+    assert_eq!(first.view_count, 1);
+
+    let duplicate = service::register_view(&state, user_uuid, &video)
+        .await
+        .expect("duplicate view");
+    assert_eq!(duplicate.view_count, 1, "duplicate view must not count");
+
+    let other = service::register_view(&state, Uuid::new_v4(), &video)
+        .await
+        .expect("other viewer");
+    assert_eq!(other.view_count, 2, "dedup is per user");
+}
+
+#[tokio::test]
+async fn reactions_and_views_for_unknown_video_return_not_found() {
+    let (state, _pool) = test_env().await;
+    let missing = "00000000-0000-0000-0000-000000000000";
+    let user = Uuid::new_v4();
+
+    assert!(matches!(
+        service::toggle_reaction(&state, user, missing, Reaction::Like, true).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service::share_video(&state, user, missing).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service::register_view(&state, user, missing).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service::video_stats(&state, user, missing).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service::video_detail(&state, missing).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn video_detail_returns_the_feed_shape_with_tags_and_counters() {
+    let (mut state, pool) = test_env().await;
+    state.config.public_app_url = Some("https://app.example".to_string());
+
+    let creator = seed_user(&pool, Some("creator.one")).await;
+    let video = seed_video(&pool, &creator).await;
+    sqlx::query("INSERT INTO video_tags (video_id, tag) VALUES (?, 'cats'), (?, 'kittens')")
+        .bind(&video)
+        .bind(&video)
+        .execute(&pool)
+        .await
+        .expect("seed tags");
+
+    let fan = seed_user(&pool, None).await;
+    service::toggle_reaction(
+        &state,
+        Uuid::parse_str(&fan).unwrap(),
+        &video,
+        Reaction::Like,
+        true,
+    )
+    .await
+    .expect("like");
+
+    let detail = service::video_detail(&state, &video).await.expect("detail");
+    assert_eq!(detail.id, video);
+    assert_eq!(detail.title, "Test video");
+    assert_eq!(detail.tags, vec!["cats".to_string(), "kittens".to_string()]);
+    assert_eq!(detail.likes_count, 1);
+    assert_eq!(detail.author.id, creator);
+    assert_eq!(detail.author.username.as_deref(), Some("creator.one"));
+    assert_eq!(detail.share_url, format!("https://app.example/video/{video}"));
+}
+
+/// Consistency guard for the wave-1 contract: telemetry ingestion must never
+/// touch `video_stats` — that table is the single source of truth and is only
+/// written by the interaction/comment features. The legacy `videos.*_count`
+/// columns are retired separately by agent A; asserting on `video_stats` keeps
+/// this test valid during and after that change.
+#[tokio::test]
+async fn telemetry_batches_do_not_touch_video_stats() {
+    use crate::features::telemetry::repository as telemetry_repository;
+    use crate::features::telemetry::types::{TelemetryEvent, TelemetryEventType};
+
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    service::toggle_reaction(
+        &state,
+        Uuid::parse_str(&user).unwrap(),
+        &video,
+        Reaction::Like,
+        true,
+    )
+    .await
+    .expect("like");
+    let before = repository::get_stats(&pool, &video, &user)
+        .await
+        .expect("stats read")
+        .expect("video exists");
+
+    let events = vec![
+        TelemetryEvent {
+            user_id: Some(user.clone()),
+            video_id: video.clone(),
+            event_type: TelemetryEventType::View,
+            watch_time_ms: None,
+        },
+        TelemetryEvent {
+            user_id: Some(user.clone()),
+            video_id: video.clone(),
+            event_type: TelemetryEventType::Like,
+            watch_time_ms: None,
+        },
+        TelemetryEvent {
+            user_id: Some(user.clone()),
+            video_id: video.clone(),
+            event_type: TelemetryEventType::Unlike,
+            watch_time_ms: None,
+        },
+    ];
+    telemetry_repository::insert_batch(&pool, &events)
+        .await
+        .expect("telemetry batch");
+
+    let after = repository::get_stats(&pool, &video, &user)
+        .await
+        .expect("stats read")
+        .expect("video exists");
+
+    assert_eq!(before.view_count, after.view_count);
+    assert_eq!(before.like_count, after.like_count);
+    assert_eq!(before.dislike_count, after.dislike_count);
+    assert_eq!(before.share_count, after.share_count);
+    assert_eq!(before.comment_count, after.comment_count);
+}
+
+/// The deep-link router must serve video metadata without any JWT layer and
+/// return 404 for unknown ids.
+#[tokio::test]
+async fn public_router_serves_video_detail_without_jwt() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let (state, pool) = test_env().await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    let app = crate::features::interactions::public_router().with_state(state);
+
+    let found = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/{video}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("router responds");
+    assert_eq!(found.status(), StatusCode::OK);
+
+    let missing = app
+        .oneshot(
+            Request::builder()
+                .uri("/00000000-0000-0000-0000-000000000000")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("router responds");
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}

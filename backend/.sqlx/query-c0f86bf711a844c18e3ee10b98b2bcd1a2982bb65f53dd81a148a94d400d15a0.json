@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n                INSERT INTO video_stats (video_id, share_count, updated_at) VALUES (?, MAX(?, 0), ?)\n                ON CONFLICT(video_id) DO UPDATE SET\n                    share_count = MAX(share_count + ?, 0),\n                    updated_at = ?\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "c0f86bf711a844c18e3ee10b98b2bcd1a2982bb65f53dd81a148a94d400d15a0"
+}

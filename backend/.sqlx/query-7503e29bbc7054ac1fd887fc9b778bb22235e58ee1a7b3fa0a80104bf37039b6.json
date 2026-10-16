@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM likes WHERE video_id = ? AND user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7503e29bbc7054ac1fd887fc9b778bb22235e58ee1a7b3fa0a80104bf37039b6"
+}
