@@ -109,6 +109,36 @@ describe('CommentsDrawer', () => {
     expect(screen.getByText('Lena')).toBeTruthy();
   });
 
+  it('allows posting an image-only comment', async () => {
+    api.presignImage.mockResolvedValue({
+      ok: true,
+      data: { objectKey: 'k1', uploadUrl: 'https://upload.example/k1', expiresIn: 600 },
+    });
+    api.uploadImage.mockResolvedValue({ ok: true, data: undefined });
+    api.create.mockResolvedValue({
+      ok: true,
+      data: { comment: { ...serverComment, body: '' }, commentCount: 1 },
+    });
+
+    renderDrawer();
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    const file = new File(['binary'], 'pic.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText('Attach image', { selector: 'input' }), {
+      target: { files: [file] },
+    });
+
+    // The post button enables without any text once an image is attached.
+    const post = screen.getByRole('button', { name: 'Post comment' }) as HTMLButtonElement;
+    expect(post.disabled).toBe(false);
+
+    fireEvent.click(post);
+
+    await waitFor(() =>
+      expect(api.create).toHaveBeenCalledWith('v1', { body: '', imageObjectKey: 'k1' }),
+    );
+  });
+
   it('reloads the thread with the top sort when toggled', async () => {
     renderDrawer();
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { videoApi, type VideoStatsResponse } from '../api/videos';
-import { ShareMenu, tryNativeShare } from './ShareMenu';
-import { VideoPlayer } from '../../../core/hls/VideoPlayer';
+import { ShareMenu } from './ShareMenu';
+import { MuteToggle, SeekBar } from './PlaybackControls';
+import { absoluteShareUrl, countShare, shareExternally } from '../share';
+import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
+import { Icon } from '../../../core/ui';
 import type { Video } from '../../../core/types';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
 import { InteractionRail } from '../../interactions/components/InteractionRail';
@@ -14,9 +17,9 @@ import { formatDuration, formatTimeAgo, formatCount } from '../../../core/utils/
 /**
  * Single video view for the deep link `/video/:id`.
  *
- * Loads the video via `GET /api/videos/{id}` (agent B) and renders player,
- * metadata, interaction rail, comments drawer and share sheet. Until agent B
- * is merged the endpoint returns 404 and the page shows a "not found" state.
+ * Loads the video via `GET /api/videos/{id}` and renders player, seekable
+ * progress bar, mute toggle, metadata, interaction rail, comments drawer and
+ * the fallback share sheet.
  */
 export function VideoDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -27,8 +30,12 @@ export function VideoDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [shareDialogUrl, setShareDialogUrl] = useState<string | null>(null);
+  const playerRef = useRef<VideoPlayerHandle>(null);
   const currentIdRef = useRef<string | undefined>(id);
 
   // Keep the current route id available to async share callbacks.
@@ -43,7 +50,7 @@ export function VideoDetailPage() {
       return;
     }
 
-    setShareUrl(null);
+    setShareDialogUrl(null);
     setLoading(true);
     setError(null);
     try {
@@ -70,35 +77,53 @@ export function VideoDetailPage() {
     void Promise.resolve().then(load);
   }, [load]);
 
-  const handleShareResolved = useCallback(
-    (resolvedUrl: string) => {
-      if (!video) {
-        return;
-      }
-      const url = resolvedUrl || video.shareUrl;
-      const sharedVideoId = video.id;
-
-      // Refresh the share counter after the backend persisted the share.
-      void videoApi
-        .getStats(sharedVideoId)
-        .then((fresh) => {
-          if (currentIdRef.current === sharedVideoId) {
-            setStats(fresh);
-          }
-        })
-        .catch((reason) => {
-          logger.warn('[Swipe] VideoDetailPage', 'Failed to refresh stats after share', reason);
-        });
-
-      // Native share first; the fallback sheet opens only when it fails.
-      void tryNativeShare(url, video.title).then((handled) => {
-        if (!handled && currentIdRef.current === sharedVideoId) {
-          setShareUrl(url);
+  /** Refreshes the share counter after a completed share action. */
+  const handleShared = useCallback((sharedVideoId: string, shareCount: number | null) => {
+    if (currentIdRef.current !== sharedVideoId) return;
+    if (shareCount !== null) {
+      setStats((prev) => (prev ? { ...prev, shareCount } : prev));
+      return;
+    }
+    void videoApi
+      .getStats(sharedVideoId)
+      .then((fresh) => {
+        if (currentIdRef.current === sharedVideoId) {
+          setStats(fresh);
         }
+      })
+      .catch((reason) => {
+        logger.warn('[Swipe] VideoDetailPage', 'Failed to refresh stats after share', reason);
+      });
+  }, []);
+
+  // Native sheet first; fallback dialog only when native sharing is
+  // unavailable. The counter is persisted after a completed action only.
+  const handleShareRequest = useCallback(
+    (urlFromRail: string) => {
+      if (!video) return;
+      const sharedVideoId = video.id;
+      const url = absoluteShareUrl(urlFromRail || video.shareUrl);
+      void shareExternally({
+        url,
+        title: video.title,
+        countShare: async () => {
+          const count = await countShare(sharedVideoId);
+          handleShared(sharedVideoId, count);
+        },
+        openFallback: () => {
+          if (currentIdRef.current === sharedVideoId) {
+            setShareDialogUrl(url);
+          }
+        },
       });
     },
-    [video]
+    [handleShared, video],
   );
+
+  const handleSeek = useCallback((timeSeconds: number) => {
+    playerRef.current?.seek(timeSeconds);
+    setCurrentTime(timeSeconds);
+  }, []);
 
   const interactionStats = useMemo<VideoStatsResponse>(() => {
     if (stats) {
@@ -131,7 +156,7 @@ export function VideoDetailPage() {
           <p>{error ?? 'Video not found.'}</p>
           <Link
             to="/for-you"
-            className="px-4 py-2 border border-primary text-primary rounded-xl hover:bg-primary-muted transition-colors"
+            className="px-4 py-2 border border-primary text-primary rounded-lg hover:bg-primary-muted transition-colors"
           >
             Back to feed
           </Link>
@@ -140,6 +165,8 @@ export function VideoDetailPage() {
     );
   }
 
+  const totalDuration = duration > 0 ? duration : video.durationSeconds;
+
   return (
     <div className="relative w-full max-w-page mx-auto px-4 md:px-10 py-8">
       <div className="mb-4">
@@ -147,7 +174,7 @@ export function VideoDetailPage() {
           to="/for-you"
           className="inline-flex items-center gap-1 text-body-sm text-text-secondary hover:text-text-primary transition-colors"
         >
-          <span className="material-symbols-outlined text-base">arrow_back</span>
+          <Icon name="arrow_back" className="text-icon-sm" />
           Back to feed
         </Link>
       </div>
@@ -155,11 +182,16 @@ export function VideoDetailPage() {
       <div className="flex flex-col gap-4 lg:flex-row">
         {/* Player */}
         <div className="relative flex-1 min-w-0">
-          <div className="relative aspect-video overflow-hidden rounded-xl border border-border-subtle bg-video-bg">
+          <div className="group relative aspect-video overflow-hidden rounded-lg border border-hairline bg-video-bg">
             <VideoPlayer
               className="w-full h-full"
+              muted={muted}
               paused={paused}
+              ref={playerRef}
+              status={video.status}
               video={video}
+              onLoadedMetadata={setDuration}
+              onTimeUpdate={setCurrentTime}
               showLoading={true}
             />
             <button
@@ -168,8 +200,22 @@ export function VideoDetailPage() {
               onClick={() => setPaused((value) => !value)}
               type="button"
             >
-              <span className="material-symbols-outlined text-3xl">{paused ? 'play_arrow' : 'pause'}</span>
+              <Icon name={paused ? 'play_arrow' : 'pause'} className="text-icon-2xl" />
             </button>
+          </div>
+
+          {/* Playback controls */}
+          <div className="mt-2 flex items-center gap-2">
+            <SeekBar
+              className="flex-1"
+              currentTime={currentTime}
+              duration={totalDuration}
+              onSeek={handleSeek}
+            />
+            <span className="text-caption-sm text-text-secondary tabular-nums">
+              {formatDuration(Math.floor(currentTime))} / {formatDuration(Math.floor(totalDuration))}
+            </span>
+            <MuteToggle muted={muted} onToggle={() => setMuted((value) => !value)} />
           </div>
 
           {/* Metadata */}
@@ -189,7 +235,7 @@ export function VideoDetailPage() {
               />
               <span className="text-caption-md text-text-secondary">{formatTimeAgo(video.createdAt)}</span>
               <span className="flex items-center gap-1 text-caption-md text-text-secondary">
-                <span className="material-symbols-outlined text-base">play_arrow</span>
+                <Icon name="play_arrow" className="text-icon-sm" />
                 {formatCount(interactionStats.viewCount)} views
               </span>
               <span className="text-caption-md text-text-secondary">{formatDuration(video.durationSeconds)}</span>
@@ -202,7 +248,7 @@ export function VideoDetailPage() {
                 {video.tags.map((tag) => (
                   <span
                     key={tag}
-                    className="px-2 py-0.5 text-caption-xs font-medium text-primary bg-primary-muted rounded-full"
+                    className="px-2 py-0.5 text-caption-xs font-medium text-primary bg-primary-muted rounded-lg"
                   >
                     #{tag}
                   </span>
@@ -212,16 +258,18 @@ export function VideoDetailPage() {
           </section>
         </div>
 
-        {/* Interaction Rail (agent B component; stub until merged) */}
+        {/* Interaction Rail */}
         <InteractionRail
-          videoId={video.id}
+          author={video.author}
+          shareUrl={video.shareUrl}
           stats={interactionStats}
+          videoId={video.id}
           onOpenComments={() => setCommentsOpen((prev) => !prev)}
-          onShareResolved={handleShareResolved}
+          onShareResolved={handleShareRequest}
         />
       </div>
 
-      {/* Comments Drawer (agent B component; stub until merged) */}
+      {/* Comments Drawer */}
       <CommentsDrawer
         videoId={video.id}
         open={commentsOpen}
@@ -229,8 +277,16 @@ export function VideoDetailPage() {
         commentCount={interactionStats.commentCount}
       />
 
-      {/* Fallback share sheet (native share is attempted by `handleShareResolved`) */}
-      {shareUrl && <ShareMenu url={shareUrl} onClose={() => setShareUrl(null)} />}
+      {/* Fallback share sheet (native share is attempted first) */}
+      {shareDialogUrl && (
+        <ShareMenu
+          url={shareDialogUrl}
+          title={video.title}
+          videoId={video.id}
+          onClose={() => setShareDialogUrl(null)}
+          onShared={(count) => handleShared(video.id, count)}
+        />
+      )}
     </div>
   );
 }

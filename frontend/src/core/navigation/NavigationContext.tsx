@@ -1,88 +1,56 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { createContext, useContext, useCallback, useMemo, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 /* eslint-disable react-refresh/only-export-components */
 
-type FeedTab = 'following' | 'foryou';
+/** The two ranked feed routes. */
+export type FeedTab = 'following' | 'foryou';
 
 interface NavigationContextValue {
-  // Feed tab state
-  activeFeedTab: FeedTab;
-  setActiveFeedTab: (tab: FeedTab) => void;
-  
-  // Sidebar navigation
-  activeSidebarRoute: string;
-  setActiveSidebarRoute: (route: string) => void;
-  
-  // Navigation helpers
+  /** Navigates to a feed tab (push navigation, browser back stays correct). */
   navigateToFeed: (tab: FeedTab) => void;
+  /** Navigates to a sidebar route. */
   navigateToSidebar: (route: string) => void;
 }
 
 const NavigationContext = createContext<NavigationContextValue | null>(null);
 
+/** Path of a feed tab. */
+export function feedTabPath(tab: FeedTab): string {
+  return tab === 'following' ? '/following' : '/for-you';
+}
+
+/**
+ * Wave-2 navigation context: the router location is the single source of
+ * truth. No mirrored `activeFeedTab`/`activeSidebarRoute` state exists anymore,
+ * so back/forward navigation can never desynchronise tabs or sidebar.
+ *
+ * The helpers are plain push navigations (no `replace`), so the browser back
+ * button returns to the previous tab.
+ */
 export function NavigationProvider({ children }: { children: ReactNode }) {
-  const location = useLocation();
   const navigate = useNavigate();
-  
-  // Derive initial active feed tab from URL
-  const getInitialFeedTab = (): FeedTab => {
-    if (location.pathname === '/following') return 'following';
-    return 'foryou';
-  };
-  
-  const getInitialSidebarRoute = (): string => {
-    return location.pathname || '/for-you';
-  };
-  
-  const [activeFeedTab, setActiveFeedTabState] = useState<FeedTab>(getInitialFeedTab);
-  const [activeSidebarRoute, setActiveSidebarRouteState] = useState<string>(getInitialSidebarRoute);
-  
-  // Update feed tab and sync URL
-  const setActiveFeedTab = useCallback((tab: FeedTab) => {
-    setActiveFeedTabState(tab);
-    const path = tab === 'following' ? '/following' : '/for-you';
-    if (location.pathname !== path) {
-      navigate(path, { replace: true });
-    }
-  }, [location.pathname, navigate]);
-  
-  // Update sidebar route and sync URL
-  const setActiveSidebarRoute = useCallback((route: string) => {
-    setActiveSidebarRouteState(route);
-    if (location.pathname !== route) {
-      navigate(route, { replace: true });
-    }
-  }, [location.pathname, navigate]);
-  
-  // Navigate to feed tab (used by both sidebar and topbar)
-  const navigateToFeed = useCallback((tab: FeedTab) => {
-    setActiveFeedTab(tab);
-  }, [setActiveFeedTab]);
-  
-  // Navigate to sidebar route (used by both sidebar and topbar)
-  const navigateToSidebar = useCallback((route: string) => {
-    setActiveSidebarRoute(route);
-  }, [setActiveSidebarRoute]);
-  
-  // Sync with URL changes (e.g., browser back/forward)
-  // This runs after navigation to keep state in sync
-  // We don't use useEffect here to avoid loops - instead components should use navigate functions
-  
-  const value: NavigationContextValue = {
-    activeFeedTab,
-    setActiveFeedTab,
-    activeSidebarRoute,
-    setActiveSidebarRoute,
-    navigateToFeed,
-    navigateToSidebar,
-  };
-  
-  return (
-    <NavigationContext.Provider value={value}>
-      {children}
-    </NavigationContext.Provider>
+
+  const navigateToFeed = useCallback(
+    (tab: FeedTab) => {
+      navigate(feedTabPath(tab));
+    },
+    [navigate],
   );
+
+  const navigateToSidebar = useCallback(
+    (route: string) => {
+      navigate(route);
+    },
+    [navigate],
+  );
+
+  const value = useMemo<NavigationContextValue>(
+    () => ({ navigateToFeed, navigateToSidebar }),
+    [navigateToFeed, navigateToSidebar],
+  );
+
+  return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;
 }
 
 export function useNavigation() {

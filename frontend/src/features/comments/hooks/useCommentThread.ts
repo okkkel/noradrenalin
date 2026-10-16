@@ -151,7 +151,9 @@ export function useCommentThread({
   const postComment = useCallback(
     async ({ body, imageFile, onUploadProgress }: PostCommentInput): Promise<boolean> => {
       const trimmed = body.trim();
-      if (!trimmed) return false;
+      // Image-only comments are allowed (wave 2): text is optional when an
+      // image is attached.
+      if (!trimmed && !imageFile) return false;
 
       setError(null);
       setPosting(true);
