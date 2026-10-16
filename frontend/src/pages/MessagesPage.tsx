@@ -9,8 +9,8 @@
 
 import { useState, type FormEvent } from 'react';
 
-import { Avatar, Button, Input, Modal } from '../components/ui';
-import { useAuth } from '../features/auth/context/AuthContext';
+import { Avatar, Button, Input, Modal } from '../core/ui';
+import { useAuth } from '../core/auth/context/AuthContext';
 import { createConversation } from '../features/chat/api';
 import { ChatComposer } from '../features/chat/components/ChatComposer';
 import { ConversationList } from '../features/chat/components/ConversationList';

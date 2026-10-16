@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { Button, Modal } from '../../../components/ui';
+import { Button, Modal } from '../../../core/ui';
 import { fetchMyVideos } from '../api';
 import type { MyVideo } from '../types';
 

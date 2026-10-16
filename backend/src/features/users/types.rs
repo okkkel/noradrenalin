@@ -12,6 +12,10 @@ pub struct UserProfile {
     pub avatar_url: Option<String>,
     pub created_at: String,
     pub videos_count: i64,
+    pub followers_count: i64,
+    pub following_count: i64,
+    /// Whether the requesting viewer follows this user; `false` without viewer.
+    pub is_following: bool,
 }
 
 /// Response for user's videos (includes all statuses for authenticated user).
@@ -36,6 +40,9 @@ mod tests {
             avatar_url: Some("https://example.com/avatar.jpg".to_string()),
             created_at: "2024-01-01T00:00:00Z".to_string(),
             videos_count: 5,
+            followers_count: 10,
+            following_count: 3,
+            is_following: true,
         };
 
         let json = serde_json::to_string(&profile).unwrap();
@@ -46,5 +53,8 @@ mod tests {
         assert!(json.contains("\"avatarUrl\":\"https://example.com/avatar.jpg\""));
         assert!(json.contains("\"createdAt\":\"2024-01-01T00:00:00Z\""));
         assert!(json.contains("\"videosCount\":5"));
+        assert!(json.contains("\"followersCount\":10"));
+        assert!(json.contains("\"followingCount\":3"));
+        assert!(json.contains("\"isFollowing\":true"));
     }
 }

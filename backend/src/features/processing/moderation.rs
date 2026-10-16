@@ -151,6 +151,69 @@ impl ContentModerator {
         Ok(score)
     }
 
+    /// Runs both configured models on one preprocessed tensor.
+    ///
+    /// Returns `(violence_score, nsfw_score)`; a missing model (development
+    /// fallback) contributes `0.0`.
+    fn evaluate_tensor(&self, tensor: &Tensor) -> Result<(f32, f32), ProcessingError> {
+        let mut violence_score = 0.0f32;
+        let mut nsfw_score = 0.0f32;
+
+        // 1. Violence check
+        if let Some(ref model) = self.violence_model {
+            violence_score = Self::predict_frame(model, tensor)?;
+        }
+
+        // 2. NSFW check
+        if let Some(ref model) = self.nsfw_model {
+            nsfw_score = Self::predict_frame(model, tensor)?;
+        }
+
+        Ok((violence_score, nsfw_score))
+    }
+
+    /// Applies the configured thresholds to the max scores and builds the result.
+    fn decide(&self, max_violence: f32, max_nsfw: f32) -> ModerationResult {
+        tracing::info!(
+            max_violence = %max_violence,
+            violence_threshold = %self.violence_threshold,
+            max_nsfw = %max_nsfw,
+            nsfw_threshold = %self.nsfw_threshold,
+            "Completed frame-level AI moderation evaluation"
+        );
+
+        if max_violence >= self.violence_threshold {
+            return ModerationResult {
+                is_safe: false,
+                violence_score: max_violence,
+                nsfw_score: max_nsfw,
+                reason: Some(format!(
+                    "Violence detected (score: {max_violence:.2} >= threshold: {:.2})",
+                    self.violence_threshold
+                )),
+            };
+        }
+
+        if max_nsfw >= self.nsfw_threshold {
+            return ModerationResult {
+                is_safe: false,
+                violence_score: max_violence,
+                nsfw_score: max_nsfw,
+                reason: Some(format!(
+                    "NSFW content detected (score: {max_nsfw:.2} >= threshold: {:.2})",
+                    self.nsfw_threshold
+                )),
+            };
+        }
+
+        ModerationResult {
+            is_safe: true,
+            violence_score: max_violence,
+            nsfw_score: max_nsfw,
+            reason: None,
+        }
+    }
+
     /// Evaluates all extracted video frames for violence and NSFW violations.
     #[tracing::instrument(skip(self, frame_paths), fields(frames_count = frame_paths.len()))]
     pub fn evaluate_frames(
@@ -171,62 +234,21 @@ impl ContentModerator {
 
         for frame_path in frame_paths {
             let tensor = self.preprocess_frame(frame_path)?;
-
-            // 1. Violence check
-            if let Some(ref model) = self.violence_model {
-                let score = Self::predict_frame(model, &tensor)?;
-                if score > max_violence {
-                    max_violence = score;
-                }
-            }
-
-            // 2. NSFW check
-            if let Some(ref model) = self.nsfw_model {
-                let score = Self::predict_frame(model, &tensor)?;
-                if score > max_nsfw {
-                    max_nsfw = score;
-                }
-            }
+            let (violence_score, nsfw_score) = self.evaluate_tensor(&tensor)?;
+            max_violence = max_violence.max(violence_score);
+            max_nsfw = max_nsfw.max(nsfw_score);
         }
 
-        tracing::info!(
-            max_violence = %max_violence,
-            violence_threshold = %self.violence_threshold,
-            max_nsfw = %max_nsfw,
-            nsfw_threshold = %self.nsfw_threshold,
-            "Completed frame-level AI moderation evaluation"
-        );
+        Ok(self.decide(max_violence, max_nsfw))
+    }
 
-        if max_violence >= self.violence_threshold {
-            return Ok(ModerationResult {
-                is_safe: false,
-                violence_score: max_violence,
-                nsfw_score: max_nsfw,
-                reason: Some(format!(
-                    "Violence detected (score: {max_violence:.2} >= threshold: {:.2})",
-                    self.violence_threshold
-                )),
-            });
-        }
-
-        if max_nsfw >= self.nsfw_threshold {
-            return Ok(ModerationResult {
-                is_safe: false,
-                violence_score: max_violence,
-                nsfw_score: max_nsfw,
-                reason: Some(format!(
-                    "NSFW content detected (score: {max_nsfw:.2} >= threshold: {:.2})",
-                    self.nsfw_threshold
-                )),
-            });
-        }
-
-        Ok(ModerationResult {
-            is_safe: true,
-            violence_score: max_violence,
-            nsfw_score: max_nsfw,
-            reason: None,
-        })
+    /// Evaluates a single image (e.g. a comment attachment) with the same
+    /// preprocessing/inference pipeline used for video frames.
+    #[tracing::instrument(skip(self))]
+    pub fn evaluate_image(&self, image_path: &Path) -> Result<ModerationResult, ProcessingError> {
+        let tensor = self.preprocess_frame(image_path)?;
+        let (violence_score, nsfw_score) = self.evaluate_tensor(&tensor)?;
+        Ok(self.decide(violence_score, nsfw_score))
     }
 }
 
@@ -235,9 +257,9 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    #[test]
-    fn test_moderator_empty_frames_is_safe() {
-        let config = Config {
+    /// Test config with the moderation fallback enabled (runs without ONNX models).
+    fn test_config() -> Config {
+        Config {
             host: "0.0.0.0".to_string(),
             port: 8000,
             database_url: "sqlite://test.db".to_string(),
@@ -271,7 +293,12 @@ mod tests {
             allow_landscape: false,
             sse_keepalive_secs: 15,
             ticket_secret: None,
-        };
+        }
+    }
+
+    #[test]
+    fn test_moderator_empty_frames_is_safe() {
+        let config = test_config();
 
         let moderator = ContentModerator::new(&config).unwrap();
         let result = moderator.evaluate_frames(&[]).unwrap();
@@ -280,6 +307,31 @@ mod tests {
         assert_eq!(result.violence_score, 0.0);
         assert_eq!(result.nsfw_score, 0.0);
         assert!(result.reason.is_none());
+    }
+
+    #[test]
+    fn test_moderator_evaluate_image_runs_single_image_pipeline() {
+        let config = test_config();
+        let moderator = ContentModerator::new(&config).unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/moderation_sample.png");
+
+        let result = moderator.evaluate_image(&fixture).unwrap();
+
+        // Fallback mode (no models configured): the pipeline runs and reports safe.
+        assert!(result.is_safe);
+        assert_eq!(result.violence_score, 0.0);
+        assert_eq!(result.nsfw_score, 0.0);
+        assert!(result.reason.is_none());
+    }
+
+    #[test]
+    fn test_moderator_evaluate_image_missing_file_errors() {
+        let config = test_config();
+        let moderator = ContentModerator::new(&config).unwrap();
+        let missing = Path::new("/definitely/not/existing/comment-image.png");
+
+        assert!(moderator.evaluate_image(missing).is_err());
     }
 
     #[test]

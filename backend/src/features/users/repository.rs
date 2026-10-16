@@ -9,6 +9,7 @@ use crate::features::users::types::UserProfile;
 pub async fn find_user_profile_by_id(
     pool: &SqlitePool,
     user_id: &str,
+    viewer_id: Option<&str>,
 ) -> Result<Option<UserProfile>, sqlx::Error> {
     debug!("Users repository: Fetching public user profile");
 
@@ -27,10 +28,22 @@ pub async fn find_user_profile_by_id(
                 WHERE v.creator_id = u.id
                   AND v.status = 'ready'
                   AND v.visibility = 'public'
-            ), 0) as videos_count
+            ), 0) as videos_count,
+            COALESCE((
+                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id
+            ), 0) as followers_count,
+            COALESCE((
+                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id
+            ), 0) as following_count,
+            EXISTS(
+                SELECT 1 FROM follows f
+                WHERE f.follower_id = ? AND f.following_id = u.id
+            ) as "is_following: bool"
         FROM users u
         WHERE u.id = ?
         "#,
+        // Placeholder order follows the SQL text: viewer first, then user id.
+        viewer_id,
         user_id
     )
     .fetch_optional(pool)
@@ -44,6 +57,9 @@ pub async fn find_user_profile_by_id(
         avatar_url: r.avatar_url,
         created_at: parse_created_at(&r.created_at),
         videos_count: r.videos_count,
+        followers_count: r.followers_count,
+        following_count: r.following_count,
+        is_following: r.is_following,
     });
 
     if result.is_some() {
@@ -60,6 +76,7 @@ pub async fn find_user_profile_by_id(
 pub async fn find_user_profile_by_id_full(
     pool: &SqlitePool,
     user_id: &str,
+    viewer_id: Option<&str>,
 ) -> Result<Option<UserProfile>, sqlx::Error> {
     debug!("Users repository: Fetching full user profile");
 
@@ -78,10 +95,22 @@ pub async fn find_user_profile_by_id_full(
                 WHERE v.creator_id = u.id
                   AND v.status = 'ready'
                   AND v.visibility = 'public'
-            ), 0) as videos_count
+            ), 0) as videos_count,
+            COALESCE((
+                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id
+            ), 0) as followers_count,
+            COALESCE((
+                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id
+            ), 0) as following_count,
+            EXISTS(
+                SELECT 1 FROM follows f
+                WHERE f.follower_id = ? AND f.following_id = u.id
+            ) as "is_following: bool"
         FROM users u
         WHERE u.id = ?
         "#,
+        // Placeholder order follows the SQL text: viewer first, then user id.
+        viewer_id,
         user_id
     )
     .fetch_optional(pool)
@@ -95,6 +124,9 @@ pub async fn find_user_profile_by_id_full(
         avatar_url: r.avatar_url,
         created_at: parse_created_at(&r.created_at),
         videos_count: r.videos_count,
+        followers_count: r.followers_count,
+        following_count: r.following_count,
+        is_following: r.is_following,
     });
 
     if result.is_some() {
@@ -130,6 +162,9 @@ struct VideoRow {
     status: String,
     views_count: i64,
     likes_count: i64,
+    comment_count: i64,
+    share_count: i64,
+    tags: String,
     created_at: i64,
     author_id: String,
     author_name: String,
@@ -144,6 +179,7 @@ impl VideoRow {
             id: self.video_id.clone(),
             title: self.title,
             description: self.description,
+            tags: crate::features::content::repository::split_tags(&self.tags),
             duration_seconds: self.duration_seconds,
             thumbnail_url: self.thumbnail_url,
             stream_url,
@@ -153,6 +189,7 @@ impl VideoRow {
                 username: self.author_username,
                 display_name: self.author_name,
                 avatar_url: self.author_picture_url,
+                is_following: None,
             },
             created_at: chrono::DateTime::from_timestamp(self.created_at, 0)
                 .map(|dt| dt.to_rfc3339())
@@ -160,6 +197,8 @@ impl VideoRow {
             status: self.status,
             views_count: self.views_count,
             likes_count: self.likes_count,
+            comment_count: self.comment_count,
+            share_count: self.share_count,
         }
     }
 }
@@ -186,8 +225,15 @@ pub async fn get_user_videos(
                 v.hls_playlist_url,
                 v.thumbnail_url,
                 v.status,
-                v.views_count,
-                v.likes_count,
+                COALESCE(vs.view_count, 0) as views_count,
+                COALESCE(vs.like_count, 0) as likes_count,
+                COALESCE(vs.comment_count, 0) as comment_count,
+                COALESCE(vs.share_count, 0) as share_count,
+                COALESCE((
+                    SELECT GROUP_CONCAT(vt.tag, char(31))
+                    FROM video_tags vt
+                    WHERE vt.video_id = v.id
+                ), '') as tags,
                 v.created_at,
                 u.id as author_id,
                 u.name as author_name,
@@ -195,6 +241,7 @@ pub async fn get_user_videos(
                 u.picture_url as author_picture_url
             FROM videos v
             JOIN users u ON u.id = v.creator_id
+            LEFT JOIN video_stats vs ON vs.video_id = v.id
             WHERE v.creator_id = ?
             ORDER BY v.created_at DESC
             "#,
@@ -214,8 +261,15 @@ pub async fn get_user_videos(
                 v.hls_playlist_url,
                 v.thumbnail_url,
                 v.status,
-                v.views_count,
-                v.likes_count,
+                COALESCE(vs.view_count, 0) as views_count,
+                COALESCE(vs.like_count, 0) as likes_count,
+                COALESCE(vs.comment_count, 0) as comment_count,
+                COALESCE(vs.share_count, 0) as share_count,
+                COALESCE((
+                    SELECT GROUP_CONCAT(vt.tag, char(31))
+                    FROM video_tags vt
+                    WHERE vt.video_id = v.id
+                ), '') as tags,
                 v.created_at,
                 u.id as author_id,
                 u.name as author_name,
@@ -223,6 +277,7 @@ pub async fn get_user_videos(
                 u.picture_url as author_picture_url
             FROM videos v
             JOIN users u ON u.id = v.creator_id
+            LEFT JOIN video_stats vs ON vs.video_id = v.id
             WHERE v.creator_id = ?
               AND v.status = 'ready'
               AND v.visibility = 'public'
@@ -251,7 +306,9 @@ mod tests {
     #[sqlx::test]
     async fn test_find_user_profile_by_id(pool: SqlitePool) {
         // Setup test user and query
-        let result = find_user_profile_by_id(&pool, "non-existent").await.unwrap();
+        let result = find_user_profile_by_id(&pool, "non-existent", None)
+            .await
+            .unwrap();
         assert!(result.is_none());
     }
 }

@@ -5,7 +5,7 @@
 
 import { useEffect, useRef } from 'react';
 
-import { Button } from '../../../components/ui';
+import { Button } from '../../../core/ui';
 import { formatClock } from '../chatFormat';
 import { receiptTicks, type ReceiptTicks } from '../chatState';
 import type { MessageDto } from '../types';

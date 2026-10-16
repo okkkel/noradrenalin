@@ -425,8 +425,7 @@ pub async fn conversation_peer(
     conversation_id: &str,
     user_id: &str,
 ) -> Result<Option<VideoAuthor>, sqlx::Error> {
-    sqlx::query_as!(
-        VideoAuthor,
+    let row = sqlx::query!(
         r#"
         SELECT
             u.id AS "id!",
@@ -443,7 +442,17 @@ pub async fn conversation_peer(
         user_id,
     )
     .fetch_optional(pool)
-    .await
+    .await?;
+
+    Ok(row.map(|row| VideoAuthor {
+        id: row.id,
+        username: row.username,
+        display_name: row.display_name,
+        avatar_url: row.avatar_url,
+        // No viewer-follow context is resolved for chat peers (same as the
+        // plain feed listing), so the flag stays unknown (`None`).
+        is_following: None,
+    }))
 }
 
 /// Id of the newest message of a conversation, if any.

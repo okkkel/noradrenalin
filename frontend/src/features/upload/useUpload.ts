@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { SseConnection } from '../../core/net/sse';
-import { logger } from '../../utils/logger';
+import { logger } from '../../core/logger';
 import { fetchUploadStatus, openUploadEvents, uploadVideo } from './api';
 import type { UploadJobStatus, UploadMetadata, UploadPhase, UploadStatusResponse } from './types';
 import { isTerminalStatus } from './uploadStatus';

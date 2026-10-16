@@ -1,15 +1,9 @@
 use anyhow::Context;
-use axum::middleware::from_fn_with_state;
-use axum::{Router, routing::get};
 use google_oauth::AsyncClient;
 use std::net::ToSocketAddrs;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
-use utoipa::OpenApi;
-use utoipa_swagger_ui::SwaggerUi;
-
-use crate::core::openapi::ApiDoc;
 
 mod core;
 mod features;
@@ -76,26 +70,15 @@ async fn main() -> anyhow::Result<()> {
 
     let public_media_dir = state.config.storage_dir.join("videos");
 
-    let protected_routes = Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .nest("/api/videos", features::upload::router())
-        .nest("/api/feed", features::content::router())
-        .nest("/api/telemetry", features::telemetry::router())
-        .nest("/api/users", features::users::router())
-        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
-        .layer(from_fn_with_state(
-            state.clone(),
-            core::middleware::require_jwt,
-        ));
-
-    let app = Router::new()
-        .nest("/api/auth", features::auth::router())
+    // Route topology is frozen in core/router.rs (wave-0 contract). The shared
+    // AppState travels via a request extension so the builder stays state-free.
+    let app = core::router::build_app_router()
+        .layer(axum::Extension(Arc::new(state.clone())))
         .nest_service(
             "/media/videos",
             tower_http::services::ServeDir::new(public_media_dir)
                 .append_index_html_on_directories(false),
         )
-        .merge(protected_routes)
         .with_state(state.clone());
 
     let app = core::middleware::apply_middleware(app);

@@ -2,10 +2,23 @@ use sqlx::SqlitePool;
 
 use crate::features::content::types::{FeedVideo, VideoAuthor};
 
+/// Separator used with `GROUP_CONCAT` to encode tag lists in a single column.
+const TAG_SEPARATOR: char = '\u{1f}';
+
+/// Splits a `GROUP_CONCAT`-encoded tag list back into individual tags.
+pub(crate) fn split_tags(raw: &str) -> Vec<String> {
+    raw.split(TAG_SEPARATOR)
+        .filter(|tag| !tag.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 /// Retrieves a paginated list of ready, public videos for the feed.
 ///
 /// Joins videos with their authors. Filters by status='ready' and
 /// visibility='public'. Uses cursor-based pagination (created_at timestamp).
+/// Interaction counters come from `video_stats` (source of truth), tags from
+/// `video_tags` — see `CONTRACTS.md`.
 ///
 /// # Arguments
 /// * `pool` - Database connection pool.
@@ -29,8 +42,15 @@ pub async fn get_feed_videos(
             v.hls_playlist_url,
             v.thumbnail_url,
             v.status,
-            v.views_count,
-            v.likes_count,
+            COALESCE(vs.view_count, 0) as views_count,
+            COALESCE(vs.like_count, 0) as likes_count,
+            COALESCE(vs.comment_count, 0) as comment_count,
+            COALESCE(vs.share_count, 0) as share_count,
+            COALESCE((
+                SELECT GROUP_CONCAT(vt.tag, char(31))
+                FROM video_tags vt
+                WHERE vt.video_id = v.id
+            ), '') as tags,
             v.created_at,
             u.id as author_id,
             u.name as author_name,
@@ -38,6 +58,7 @@ pub async fn get_feed_videos(
             u.picture_url as author_picture_url
         FROM videos v
         JOIN users u ON u.id = v.creator_id
+        LEFT JOIN video_stats vs ON vs.video_id = v.id
         WHERE v.status = 'ready'
           AND v.visibility = 'public'
           AND (? IS NULL OR v.created_at < ?)
@@ -59,6 +80,7 @@ pub async fn get_feed_videos(
                 id: row.video_id.clone(),
                 title: row.title,
                 description: row.description,
+                tags: split_tags(&row.tags),
                 duration_seconds: row.duration_seconds,
                 thumbnail_url: row.thumbnail_url,
                 stream_url,
@@ -68,6 +90,7 @@ pub async fn get_feed_videos(
                     username: row.author_username,
                     display_name: row.author_name,
                     avatar_url: row.author_picture_url,
+                    is_following: None,
                 },
                 created_at: chrono::DateTime::from_timestamp(row.created_at, 0)
                     .map(|dt| dt.to_rfc3339())
@@ -75,6 +98,8 @@ pub async fn get_feed_videos(
                 status: row.status,
                 views_count: row.views_count,
                 likes_count: row.likes_count,
+                comment_count: row.comment_count,
+                share_count: row.share_count,
             }
         })
         .collect();

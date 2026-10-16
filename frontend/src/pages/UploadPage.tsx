@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Input, Textarea, Chip, Modal } from '../components/ui';
+import { Button, Input, Textarea, Chip, Modal } from '../core/ui';
 import { UploadStatusPanel } from '../features/upload/components/UploadStatusPanel';
 import {
   defaultTitleFromFilename,
@@ -9,7 +9,7 @@ import {
 } from '../features/upload/fileUtils';
 import { useUpload } from '../features/upload/useUpload';
 import { isSubmitDisabled } from '../features/upload/uploadStatus';
-import { formatFileSize } from '../utils/format';
+import { formatFileSize } from '../core/utils/format';
 
 const CATEGORIES = ['Pets', 'Tech', 'Food', 'Skate', 'Music', 'DIY', 'Style', 'Travel', 'Comedy', 'Gaming'];
 

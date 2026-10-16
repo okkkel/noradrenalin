@@ -3,7 +3,7 @@
  * offline fallbacks and the history/list endpoints).
  */
 
-import { apiClient } from '../../api/client';
+import { apiClient } from '../../core/api-client';
 import type {
   ConversationDto,
   MessageDto,

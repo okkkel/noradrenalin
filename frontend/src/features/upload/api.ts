@@ -6,9 +6,9 @@
  * `initiate → PUT parts (or direct to R2) → complete → abort on failure`.
  */
 
-import { apiClient } from '../../api/client';
+import { apiClient } from '../../core/api-client';
 import { openSseWithTicket, type SseConnection } from '../../core/net/sse';
-import { logger } from '../../utils/logger';
+import { logger } from '../../core/logger';
 import type {
   CompletedUploadPart,
   CompletedUploadVideo,

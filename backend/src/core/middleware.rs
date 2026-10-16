@@ -1,7 +1,7 @@
 use axum::error_handling::HandleErrorLayer;
 use axum::{
     Json, Router,
-    extract::State,
+    extract::Extension,
     http::{HeaderValue, Method, Request, StatusCode, header::AUTHORIZATION},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -11,15 +11,21 @@ use std::time::Duration;
 use tower::{ServiceBuilder, timeout::TimeoutLayer};
 use tower_http::LatencyUnit;
 use tower_http::cors::CorsLayer;
-use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+use tower_http::trace::{DefaultOnResponse, TraceLayer};
 // Import custom handler from error.rs
 use crate::core::error::handle_timeout_error;
 use crate::core::{config::AppState, security};
 use crate::features::auth::repository;
 use uuid::Uuid;
 
+/// JWT gate for all protected routes.
+///
+/// Reads the shared `AppState` from the request extensions; an outer
+/// `Extension` layer (see `main.rs` / `core/router.rs` tests) inserts it so
+/// that `build_app_router()` itself can stay state-free (axum 0.8 no longer
+/// derives the router state into `middleware::from_fn`).
 pub async fn require_jwt(
-    State(state): State<AppState>,
+    Extension(state): Extension<std::sync::Arc<AppState>>,
     mut request: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
@@ -94,7 +100,15 @@ pub fn apply_middleware(router: Router) -> Router {
         ServiceBuilder::new()
             .layer(
                 TraceLayer::new_for_http()
-                    .make_span_with(DefaultMakeSpan::new().level(tracing::Level::INFO))
+                    // Log only the path: query strings may carry SSE/WS tickets.
+                    .make_span_with(|request: &Request<axum::body::Body>| {
+                        tracing::info_span!(
+                            "request",
+                            method = %request.method(),
+                            uri = %request.uri().path(),
+                            version = ?request.version(),
+                        )
+                    })
                     .on_response(
                         DefaultOnResponse::new()
                             .level(tracing::Level::INFO)

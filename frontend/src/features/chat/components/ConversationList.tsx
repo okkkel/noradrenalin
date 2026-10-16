@@ -2,7 +2,7 @@
  * Left column of the messages page: conversation list with unread badges.
  */
 
-import { Avatar, Button } from '../../../components/ui';
+import { Avatar, Button } from '../../../core/ui';
 import { formatListTime, previewText } from '../chatFormat';
 import type { ConversationDto } from '../types';
 

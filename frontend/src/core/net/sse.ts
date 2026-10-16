@@ -11,8 +11,8 @@
  * Tickets are never logged.
  */
 
-import { apiClient } from '../../api/client';
-import { logger } from '../../utils/logger';
+import { apiClient } from '../api-client';
+import { logger } from '../logger';
 
 /** Response body of a ticket endpoint (`expiresAt` is a Unix timestamp in seconds). */
 export interface SseTicketResponse {

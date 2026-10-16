@@ -129,7 +129,7 @@ pub async fn handle_timeout_error(err: BoxError) -> (StatusCode, Json<serde_json
     if err.is::<tower::timeout::error::Elapsed>() {
         (
             StatusCode::REQUEST_TIMEOUT,
-            Json(json!({ "error": "Request timed out after 30 seconds" })),
+            Json(json!({ "error": "Request timed out after 300 seconds" })),
         )
     } else {
         (

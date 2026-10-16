@@ -1,0 +1,167 @@
+use axum::Router;
+use axum::middleware::from_fn;
+use axum::routing::get;
+use utoipa::OpenApi;
+use utoipa_swagger_ui::SwaggerUi;
+
+use crate::core::config::AppState;
+use crate::core::middleware::require_jwt;
+use crate::core::openapi::ApiDoc;
+
+/// Builds the application router without state (pure wiring).
+///
+/// Frozen wave-0 route topology — feature agents only fill their own
+/// `features/*/routes.rs`. This function is orchestrated centrally:
+///
+/// | Mount           | Module(s)                             |
+/// |-----------------|---------------------------------------|
+/// | `/api/auth`     | auth (public)                         |
+/// | `/health`       | public health probe (no JWT)          |
+/// | `/api`          | social + comments                     |
+/// | `/api/videos`   | upload + interactions                 |
+/// | `/api/feed`     | content                               |
+/// | `/api/uploads`  | upload jobs (status/SSE)              |
+/// | `/api/chat`     | chat                                  |
+/// | `/api/telemetry`| telemetry                             |
+/// | `/api/users`    | users                                 |
+pub fn build_app_router() -> Router<AppState> {
+    // Public routes: reachable without a JWT (login flow + health probe).
+    let public_routes = Router::new()
+        .nest("/api/auth", crate::features::auth::router())
+        .route("/health", get(|| async { "OK" }));
+
+    // Everything below requires a valid access token.
+    let protected_routes = Router::new()
+        .nest(
+            "/api",
+            crate::features::social::router().merge(crate::features::comments::router()),
+        )
+        .nest(
+            "/api/videos",
+            crate::features::upload::router().merge(crate::features::interactions::router()),
+        )
+        .nest("/api/feed", crate::features::content::router())
+        .nest("/api/uploads", crate::features::upload::jobs_router())
+        .nest("/api/chat", crate::features::chat::router())
+        .nest("/api/telemetry", crate::features::telemetry::router())
+        .nest("/api/users", crate::features::users::router())
+        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        // `route_layer` (not `layer`): unknown paths under /api stay 404 instead of
+        // running the auth middleware for the fallback.
+        .route_layer(from_fn(require_jwt));
+
+    public_routes.merge(protected_routes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::config::Config;
+    use crate::core::storage::R2Client;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    fn test_config() -> Config {
+        Config {
+            host: "0.0.0.0".to_string(),
+            port: 8000,
+            database_url: "sqlite::memory:".to_string(),
+            jwt_secret: "test-secret".to_string(),
+            base_dir: PathBuf::from("/tmp"),
+            storage_dir: PathBuf::from("/tmp/storage"),
+            upload_dir: PathBuf::from("/tmp/uploads"),
+            max_file_size_mb: 50,
+            google_client_id: "test-client-id".to_string(),
+            jwt_access_expiration_minutes: 15,
+            jwt_refresh_expiration_days: 30,
+            cookie_secure: false,
+            admin_email: None,
+            admin_password: None,
+            r2_account_id: None,
+            r2_access_key_id: None,
+            r2_secret_access_key: None,
+            r2_bucket_name: "test-bucket".to_string(),
+            r2_endpoint_url: None,
+            r2_public_url_prefix: "https://cdn.test".to_string(),
+            moderation_nsfw_model_path: None,
+            moderation_violence_model_path: None,
+            moderation_nsfw_threshold: 0.6,
+            moderation_violence_threshold: 0.6,
+            moderation_allow_fallback: true,
+            feed_w_like: 1.0,
+            feed_w_watch: 1.5,
+            feed_w_share: 2.0,
+            follow_boost: 0.75,
+            public_app_url: None,
+            allow_landscape: false,
+            sse_keepalive_secs: 15,
+            ticket_secret: None,
+        }
+    }
+
+    async fn test_app() -> Router {
+        let config = test_config();
+        let state = AppState {
+            db: sqlx::SqlitePool::connect_lazy("sqlite::memory:").expect("lazy in-memory pool"),
+            config: config.clone(),
+            google_client: google_oauth::AsyncClient::new("test-client-id"),
+            r2_client: Arc::new(R2Client::new(&config).await),
+            processing_queue: tokio::sync::mpsc::channel(1).0,
+            job_events: tokio::sync::broadcast::channel(1).0,
+            chat_hub: Arc::new(crate::features::chat::ChatHub::new()),
+            moderator: None,
+        };
+        build_app_router()
+            .layer(axum::Extension(Arc::new(state.clone())))
+            .with_state(state)
+    }
+
+    async fn get_status(app: &Router, uri: &str) -> StatusCode {
+        app.clone()
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .expect("router responds")
+            .status()
+    }
+
+    /// `/health` must stay reachable without a token.
+    #[tokio::test]
+    async fn test_health_is_public() {
+        let app = test_app().await;
+        assert_eq!(get_status(&app, "/health").await, StatusCode::OK);
+    }
+
+    /// A real protected route without a token must be rejected by the JWT layer.
+    #[tokio::test]
+    async fn test_protected_route_requires_jwt() {
+        let app = test_app().await;
+        assert_eq!(get_status(&app, "/api/users/me").await, StatusCode::UNAUTHORIZED);
+    }
+
+    /// Building the router must not panic (guards against `matchit` conflicts
+    /// as agents fill in their route modules) and one sample path per frozen
+    /// mount must be dispatchable. Stub routers are empty in wave 0, so those
+    /// sample paths currently yield 404 instead of a panic.
+    #[tokio::test]
+    async fn test_route_topology_has_no_conflicts() {
+        let app = test_app().await;
+
+        for uri in [
+            "/api/friends",                                             // social
+            "/api/comments/some-id",                                    // comments
+            "/api/videos/00000000-0000-0000-0000-000000000000/stats",   // interactions
+            "/api/uploads/some-id/events",                              // upload jobs
+            "/api/chat/conversations",                                  // chat
+            "/api/feed/unknown-subpath",                                // content
+        ] {
+            assert_eq!(
+                get_status(&app, uri).await,
+                StatusCode::NOT_FOUND,
+                "unexpected status for {uri}"
+            );
+        }
+    }
+}

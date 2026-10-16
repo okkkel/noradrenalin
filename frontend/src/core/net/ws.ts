@@ -9,8 +9,8 @@
  * use exponential backoff with jitter. Tickets are never logged.
  */
 
-import { apiClient } from '../../api/client';
-import { logger } from '../../utils/logger';
+import { apiClient } from '../api-client';
+import { logger } from '../logger';
 
 /** Response body of a WebSocket ticket endpoint. */
 export interface WsTicketResponse {

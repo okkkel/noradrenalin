@@ -16,6 +16,9 @@ pub enum AuthError {
 
     #[error("Invalid email or password")]
     InvalidCredentials,
+
+    #[error("System clock error: {0}")]
+    SystemTime(String),
 }
 
 // Convert JWT errors into AuthError::InvalidToken(String).

@@ -48,9 +48,11 @@ pub async fn me(
 #[tracing::instrument(skip(state))]
 pub async fn get_user(
     State(state): State<AppState>,
+    axum::Extension(viewer_id): axum::Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<UserProfile>, AppError> {
-    let profile = service::get_user_profile(&state.db, &id)
+    let viewer_id = viewer_id.to_string();
+    let profile = service::get_user_profile(&state.db, &id, Some(&viewer_id))
         .await?
         .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
     Ok(Json(profile))

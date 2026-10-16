@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { logger } from '../../utils/logger';
+import { logger } from '../../core/logger';
 import {
   createReconnectingSocket,
   type ReconnectingSocket,

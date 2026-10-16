@@ -1,17 +1,20 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
-import { AuthProvider, useAuth } from './features/auth/context/AuthContext';
-import { GoogleLoginButton } from './features/auth/components/GoogleLoginButton';
-import { AdminLoginForm } from './features/auth/components/AdminLoginForm';
-import { Sidebar } from './components/Sidebar';
-import { TopBar } from './components/TopBar';
+import { AuthProvider, useAuth } from './core/auth/context/AuthContext';
+import { GoogleLoginButton } from './core/auth/components/GoogleLoginButton';
+import { AdminLoginForm } from './core/auth/components/AdminLoginForm';
+import { Sidebar } from './core/layout/Sidebar';
+import { TopBar } from './core/layout/TopBar';
 import { MockPage } from './components/MockPage';
 import { UploadPage } from './pages/UploadPage';
-import { ForYouPage } from './pages/ForYouPage';
+import { FeedPage } from './pages/FeedPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage } from './pages/SettingsPage';
-import { NavigationProvider } from './context/NavigationContext';
+import { FriendsPage } from './pages/FriendsPage';
+import { MessagesPage } from './pages/MessagesPage';
+import { VideoDetailPage } from './pages/VideoDetailPage';
+import { NavigationProvider } from './core/navigation/NavigationContext';
 
 const titles: Record<string, string> = {
   '/for-you': 'For You',
@@ -69,16 +72,18 @@ function AppShell() {
       <TopBar title={titles[location.pathname] ?? 'For You'} user={currentUser} />
       <main className="ml-sidebar pt-topbar min-h-page">
         <Routes>
-          <Route element={<ForYouPage />} path="/for-you" />
-          <Route element={<ForYouPage />} path="/following" />
+          <Route element={<FeedPage />} path="/for-you" />
+          <Route element={<FeedPage />} path="/following" />
           <Route element={<DiscoverPage />} path="/discover" />
           <Route element={<UploadPage />} path="/upload" />
           <Route element={<ProfilePage />} path="/profile" />
           <Route element={<ProfilePage />} path="/profile/:userId" />
+          <Route element={<FriendsPage />} path="/friends" />
+          <Route element={<MessagesPage />} path="/messages" />
+          <Route element={<VideoDetailPage />} path="/video/:id" />
+          <Route element={<MockPage title={titles['/live']} />} path="/live" />
+          <Route element={<MockPage title={titles['/notifications']} />} path="/notifications" />
           <Route element={<SettingsPage />} path="/settings" />
-          {Object.entries(titles).filter(([path]) => !['/upload', '/for-you', '/following', '/discover', '/settings'].includes(path)).map(([path, title]) => (
-            <Route element={<MockPage title={title} />} key={path} path={path} />
-          ))}
           <Route element={<Navigate replace to="/for-you" />} path="*" />
         </Routes>
       </main>

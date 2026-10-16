@@ -3,7 +3,7 @@
  * server-provided reject/fail reasons and a retry action.
  */
 
-import { Button } from '../../../components/ui';
+import { Button } from '../../../core/ui';
 import type { UploadPhase } from '../types';
 import { phaseMessage, phaseShowsSpinner, phaseTone } from '../uploadStatus';
 
