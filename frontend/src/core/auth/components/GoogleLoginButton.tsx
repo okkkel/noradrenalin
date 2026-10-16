@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from '../../i18n';
 import { config } from '../../../config';
 
 interface GoogleCredentialResponse {
@@ -32,8 +33,9 @@ const GOOGLE_CLIENT_ID = config.auth.googleClientId;
 export function GoogleLoginButton() {
   const buttonRef = useRef<HTMLDivElement>(null);
   const { loginWithGoogle } = useAuth();
+  const { t } = useTranslation();
   const [error, setError] = useState<string | null>(
-    GOOGLE_CLIENT_ID ? null : 'Google login is not configured. Set VITE_GOOGLE_CLIENT_ID.',
+    GOOGLE_CLIENT_ID ? null : t('auth.google.not_configured'),
   );
 
   useEffect(() => {
@@ -52,7 +54,7 @@ export function GoogleLoginButton() {
         callback: async ({ credential }) => {
           const result = await loginWithGoogle({ id_token: credential });
           if (!result.ok) {
-            setError(result.error.message || 'Google login failed.');
+            setError(result.error.message || t('auth.google.failed'));
           }
         },
       });
@@ -87,7 +89,7 @@ export function GoogleLoginButton() {
       cancelled = true;
       script.removeEventListener('load', renderGoogleButton);
     };
-  }, [loginWithGoogle]);
+  }, [loginWithGoogle, t]);
 
   return (
     <div className="flex flex-col items-center gap-3">

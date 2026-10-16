@@ -31,13 +31,13 @@ describe('validateVideoFile', () => {
   it('rejects unsupported types', () => {
     const result = validateVideoFile(fakeFile('video/avi', 1024));
     expect(result.valid).toBe(false);
-    expect(result.error).toContain('Unsupported file type');
+    expect(result.errorKey).toBe('upload.file.error.type');
   });
 
   it('rejects files above the size limit', () => {
     const result = validateVideoFile(fakeFile('video/mp4', MAX_UPLOAD_BYTES + 1));
     expect(result.valid).toBe(false);
-    expect(result.error).toContain('3GB');
+    expect(result.errorKey).toBe('upload.file.error.size');
   });
 });
 

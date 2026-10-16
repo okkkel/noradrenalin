@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
+import type { I18nContextValue } from '../../../core/i18n';
 import type { VideoAuthor } from '../../../core/types';
 import { commentsApi } from '../api';
 import type { Comment, CommentSort } from '../types';
@@ -45,7 +47,10 @@ export interface UseCommentThreadResult {
 }
 
 /** Turns an API error into a short, user-facing message. */
-export function describeError(error: { message: string; statusCode: number }): string {
+export function describeError(
+  error: { message: string; statusCode: number },
+  t: I18nContextValue['t'],
+): string {
   let backendMessage = error.message;
   try {
     const parsed = JSON.parse(error.message) as { error?: unknown };
@@ -56,13 +61,13 @@ export function describeError(error: { message: string; statusCode: number }): s
     // Not JSON (e.g. proxy error page): keep the raw text.
   }
 
-  if (backendMessage === 'image_rejected') return 'Image rejected by moderation.';
-  if (error.statusCode === 0) return 'Network error — please try again.';
-  if (error.statusCode === 401) return 'Please sign in again.';
+  if (backendMessage === 'image_rejected') return t('comments.error.image_rejected');
+  if (error.statusCode === 0) return t('comments.error.network');
+  if (error.statusCode === 401) return t('comments.error.auth');
   if (backendMessage && backendMessage.length <= 200 && !backendMessage.startsWith('<')) {
     return backendMessage;
   }
-  return `Request failed (${error.statusCode}).`;
+  return t('comments.error.request', { status: error.statusCode });
 }
 
 /**
@@ -86,6 +91,14 @@ export function useCommentThread({
   const [loadingMore, setLoadingMore] = useState(false);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Error messages are stored as resolved strings; `t` is read through a ref
+  // so the load effect keeps a stable identity across language switches.
+  const { t } = useTranslation();
+  const translateRef = useRef(t);
+  useEffect(() => {
+    translateRef.current = t;
+  }, [t]);
 
   // Live count, derived instead of synced via effects: the parent's prop is
   // the base until a server response provides an authoritative value, and
@@ -121,7 +134,7 @@ export function useCommentThread({
         applyComments(() => result.data.comments);
         setNextCursor(result.data.nextCursor);
       } else {
-        setError(describeError(result.error));
+        setError(describeError(result.error, translateRef.current));
       }
       setLoading(false);
     })();
@@ -143,7 +156,7 @@ export function useCommentThread({
       applyComments((prev) => [...prev, ...result.data.comments]);
       setNextCursor(result.data.nextCursor);
     } else {
-      setError(describeError(result.error));
+      setError(describeError(result.error, translateRef.current));
     }
     setLoadingMore(false);
   }, [applyComments, loading, loadingMore, nextCursor, sort, videoId]);
@@ -166,7 +179,7 @@ export function useCommentThread({
             size: imageFile.size,
           });
           if (!presign.ok) {
-            setError(describeError(presign.error));
+            setError(describeError(presign.error, translateRef.current));
             return false;
           }
 
@@ -176,7 +189,7 @@ export function useCommentThread({
             onUploadProgress,
           );
           if (!upload.ok) {
-            setError(describeError(upload.error));
+            setError(describeError(upload.error, translateRef.current));
             return false;
           }
           imageObjectKey = presign.data.objectKey;
@@ -212,7 +225,7 @@ export function useCommentThread({
         // Rollback: drop the placeholder and restore the count.
         applyComments((prev) => prev.filter((comment) => comment.id !== optimistic.id));
         setCountDelta((delta) => delta - 1);
-        setError(describeError(result.error));
+        setError(describeError(result.error, translateRef.current));
         logger.warn('useCommentThread', 'Comment post failed, rolled back', {
           videoId,
           statusCode: result.error.statusCode,
@@ -244,7 +257,7 @@ export function useCommentThread({
           return next;
         });
         setCountDelta((delta) => delta + 1);
-        setError(describeError(result.error));
+        setError(describeError(result.error, translateRef.current));
         logger.warn('useCommentThread', 'Comment delete failed, rolled back', {
           commentId,
           statusCode: result.error.statusCode,
@@ -296,7 +309,7 @@ export function useCommentThread({
               : comment,
           ),
         );
-        setError(describeError(result.error));
+        setError(describeError(result.error, translateRef.current));
         logger.warn('useCommentThread', 'Comment like failed, rolled back', {
           commentId,
           statusCode: result.error.statusCode,

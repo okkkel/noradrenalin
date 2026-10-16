@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Icon } from '../../../core/ui';
+import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
 import { formatCount } from '../../../core/utils/format';
 import { interactionsApi } from '../api';
@@ -131,6 +132,7 @@ export function InteractionRail({
   const [pending, setPending] = useState(false);
   const [pendingSave, setPendingSave] = useState(false);
   const lastPropsRef = useRef(stats);
+  const { t } = useTranslation();
 
   // Parent props are authoritative: only sync when the values actually
   // changed (a parent re-render with an equal snapshot must not clobber an
@@ -220,12 +222,14 @@ export function InteractionRail({
     >
       {author && (
         <Link
-          aria-label={`Open profile of ${author.username ?? 'creator'}`}
+          aria-label={t('rail.a11y.open_profile', {
+            name: author.username ?? t('rail.creator_fallback'),
+          })}
           className="block overflow-hidden rounded-full border border-hairline transition-opacity hover:opacity-80"
           to={`/profile/${author.id}`}
         >
           <Avatar
-            name={author.username ?? 'Creator'}
+            name={author.username ?? t('rail.creator_fallback')}
             size="sm"
             src={author.avatarUrl}
           />
@@ -236,7 +240,7 @@ export function InteractionRail({
         <RailAction
           active={liked}
           disabled={pending}
-          label={liked ? 'Unlike' : 'Like'}
+          label={liked ? t('rail.a11y.unlike') : t('rail.a11y.like')}
           onClick={() => void toggleReaction('like')}
           pressed={liked}
         >
@@ -249,7 +253,7 @@ export function InteractionRail({
         <RailAction
           active={disliked}
           disabled={pending}
-          label={disliked ? 'Remove dislike' : 'Dislike'}
+          label={disliked ? t('rail.a11y.undislike') : t('rail.a11y.dislike')}
           onClick={() => void toggleReaction('dislike')}
           pressed={disliked}
         >
@@ -259,7 +263,7 @@ export function InteractionRail({
       </div>
 
       <div className="flex flex-col items-center gap-1">
-        <RailAction label="Show comments" onClick={onOpenComments}>
+        <RailAction label={t('rail.a11y.comments')} onClick={onOpenComments}>
           <Icon name="chat_bubble" />
         </RailAction>
         <RailCount>{formatCount(current.commentCount)}</RailCount>
@@ -269,7 +273,7 @@ export function InteractionRail({
         <RailAction
           active={saved}
           disabled={pendingSave}
-          label={saved ? 'Remove from saved' : 'Save video'}
+          label={saved ? t('rail.a11y.unsave') : t('rail.a11y.save')}
           onClick={() => void toggleSave()}
           pressed={saved}
         >
@@ -278,7 +282,7 @@ export function InteractionRail({
       </div>
 
       <div className="flex flex-col items-center gap-1">
-        <RailAction label="Share video" onClick={handleShareClick}>
+        <RailAction label={t('rail.a11y.share')} onClick={handleShareClick}>
           <Icon name="share" />
         </RailAction>
         <RailCount>{formatCount(current.shareCount)}</RailCount>

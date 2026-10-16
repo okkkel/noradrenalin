@@ -15,7 +15,8 @@ export const ALLOWED_VIDEO_TYPES = [
 
 export interface FileValidationResult {
   valid: boolean;
-  error?: string;
+  /** i18n key of the validation error (`upload.file.error.*`). */
+  errorKey?: string;
 }
 
 /** Validates type and size of a selected video file. */
@@ -23,11 +24,11 @@ export function validateVideoFile(file: File): FileValidationResult {
   if (!ALLOWED_VIDEO_TYPES.includes(file.type)) {
     return {
       valid: false,
-      error: 'Unsupported file type. Please upload MP4, WebM, MOV, or MKV.',
+      errorKey: 'upload.file.error.type',
     };
   }
   if (file.size > MAX_UPLOAD_BYTES) {
-    return { valid: false, error: 'File size exceeds 3GB limit.' };
+    return { valid: false, errorKey: 'upload.file.error.size' };
   }
   return { valid: true };
 }

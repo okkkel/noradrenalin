@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
+import { useTranslation } from '../../i18n';
 import { useAuth } from '../context/AuthContext';
 
 export function AdminLoginForm() {
   const { loginWithAdmin } = useAuth();
+  const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +24,7 @@ export function AdminLoginForm() {
       } catch {
         // Keep the raw response when the server did not return JSON.
       }
-      setError(message || 'Admin login failed.');
+      setError(message || t('auth.admin.failed'));
     }
 
     setIsSubmitting(false);
@@ -31,7 +33,7 @@ export function AdminLoginForm() {
   return (
     <form className="w-full space-y-3 text-left" onSubmit={handleSubmit}>
       <label className="block text-caption-lg font-semibold uppercase tracking-wide text-text-secondary">
-        Admin email
+        {t('auth.admin.email')}
         <input
           autoComplete="username"
           className="mt-1 w-full rounded-xl border border-border-default bg-surface-high px-3 py-2.5 text-body-sm text-text-primary outline-none focus:border-primary"
@@ -43,7 +45,7 @@ export function AdminLoginForm() {
         />
       </label>
       <label className="block text-caption-lg font-semibold uppercase tracking-wide text-text-secondary">
-        Password
+        {t('auth.admin.password')}
         <input
           autoComplete="current-password"
           className="mt-1 w-full rounded-xl border border-border-default bg-surface-high px-3 py-2.5 text-body-sm text-text-primary outline-none focus:border-primary"
@@ -61,7 +63,7 @@ export function AdminLoginForm() {
         disabled={isSubmitting}
         type="submit"
       >
-        {isSubmitting ? 'Signing in...' : 'Sign in as admin'}
+        {isSubmitting ? t('auth.admin.signing_in') : t('auth.admin.submit')}
       </button>
     </form>
   );

@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
+import { useTranslation } from '../i18n';
 import { useNavigation, type FeedTab } from '../navigation/NavigationContext';
 import { Avatar } from '../ui';
 import type { UserProfile } from '../auth/types/auth.types';
@@ -14,9 +15,9 @@ interface TopBarProps {
 const FEED_ROUTES = ['/for-you', '/following'] as const;
 
 /** Tab order in the bar (Following first, mirroring the reference design). */
-const FEED_TABS: ReadonlyArray<{ tab: FeedTab; label: string }> = [
-  { tab: 'following', label: 'Following' },
-  { tab: 'foryou', label: 'For You' },
+const FEED_TABS: ReadonlyArray<{ tab: FeedTab; labelKey: string }> = [
+  { tab: 'following', labelKey: 'nav.following' },
+  { tab: 'foryou', labelKey: 'nav.for_you' },
 ];
 
 /** Class names for a feed tab button. */
@@ -37,6 +38,7 @@ function tabClass(active: boolean): string {
 export function TopBar({ title, user }: TopBarProps) {
   const { navigateToFeed } = useNavigation();
   const location = useLocation();
+  const { t } = useTranslation();
 
   const isFeedRoute = (FEED_ROUTES as readonly string[]).includes(location.pathname);
   const activeTab: FeedTab = location.pathname === '/following' ? 'following' : 'foryou';
@@ -46,11 +48,11 @@ export function TopBar({ title, user }: TopBarProps) {
       <span className="text-body-md font-semibold text-text-primary">{title}</span>
       {isFeedRoute ? (
         <nav
-          aria-label="Feed selection"
+          aria-label={t('topbar.a11y.feed_selection')}
           className="flex h-full flex-1 items-center justify-center gap-6"
           role="tablist"
         >
-          {FEED_TABS.map(({ tab, label }) => {
+          {FEED_TABS.map(({ tab, labelKey }) => {
             const active = activeTab === tab;
             return (
               <button
@@ -61,7 +63,7 @@ export function TopBar({ title, user }: TopBarProps) {
                 role="tab"
                 type="button"
               >
-                {label}
+                {t(labelKey)}
                 {active && (
                   <span
                     aria-hidden="true"
@@ -75,7 +77,7 @@ export function TopBar({ title, user }: TopBarProps) {
       ) : (
         <div className="flex-1" />
       )}
-      <Link aria-label="Profile" to="/profile">
+      <Link aria-label={t('topbar.a11y.profile')} to="/profile">
         <Avatar src={user.avatarUrl} name={user.displayName} size="sm" />
       </Link>
     </header>

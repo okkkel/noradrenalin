@@ -2,6 +2,7 @@
  * Pure status helpers of the upload feature (unit-tested, no React/DOM).
  */
 
+import type { I18nContextValue } from '../../core/i18n';
 import type { UploadJobStatus, UploadPhase } from './types';
 
 /** Terminal job statuses stop the SSE stream. */
@@ -22,25 +23,33 @@ export function isTerminalPhase(phase: UploadPhase): boolean {
   return phase === 'ready' || phase === 'rejected' || phase === 'failed' || phase === 'error';
 }
 
-/** Human readable status message for the status panel. */
-export function phaseMessage(phase: UploadPhase, errorMessage: string | null): string {
+/** Human readable status message for the status panel (translated via `t`). */
+export function phaseMessage(
+  phase: UploadPhase,
+  errorMessage: string | null,
+  t: I18nContextValue['t'],
+): string {
   switch (phase) {
     case 'preparing':
-      return 'Preparing upload session…';
+      return t('upload.status.preparing');
     case 'uploading':
-      return 'Uploading…';
+      return t('upload.status.uploading');
     case 'queued':
-      return 'Upload complete. Your video is queued for processing…';
+      return t('upload.status.queued');
     case 'processing':
-      return 'Your video is being processed (transcoding and moderation)…';
+      return t('upload.status.processing');
     case 'ready':
-      return 'Your video has been published! ✓';
+      return t('upload.status.ready');
     case 'rejected':
-      return `The video was rejected: ${errorMessage ?? 'unknown reason'}`;
+      return t('upload.status.rejected', {
+        reason: errorMessage ?? t('upload.status.unknown_reason'),
+      });
     case 'failed':
-      return `Processing failed: ${errorMessage ?? 'unknown error'}`;
+      return t('upload.status.failed', {
+        reason: errorMessage ?? t('upload.status.unknown_error'),
+      });
     case 'error':
-      return errorMessage ?? 'Upload failed.';
+      return errorMessage ?? t('upload.status.error');
     default:
       return '';
   }

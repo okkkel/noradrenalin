@@ -5,6 +5,7 @@ import { ShareMenu } from './ShareMenu';
 import { MuteToggle, SeekBar } from './PlaybackControls';
 import { absoluteShareUrl, countShare, shareExternally } from '../share';
 import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
+import { useTranslation } from '../../../core/i18n';
 import { Icon } from '../../../core/ui';
 import type { Video } from '../../../core/types';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
@@ -24,6 +25,7 @@ import { formatDuration, formatTimeAgo, formatCount } from '../../../core/utils/
 export function VideoDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { trackView } = useTelemetry();
+  const { t } = useTranslation();
 
   const [video, setVideo] = useState<Video | null>(null);
   const [stats, setStats] = useState<VideoStatsResponse | null>(null);
@@ -38,6 +40,14 @@ export function VideoDetailPage() {
   const playerRef = useRef<VideoPlayerHandle>(null);
   const currentIdRef = useRef<string | undefined>(id);
 
+  // `load` is an effect dependency; reading `t` through a ref keeps the
+  // callback identity stable so a language switch does not reload the video
+  // (and does not double-count the view).
+  const translateRef = useRef(t);
+  useEffect(() => {
+    translateRef.current = t;
+  }, [t]);
+
   // Keep the current route id available to async share callbacks.
   useEffect(() => {
     currentIdRef.current = id;
@@ -45,7 +55,7 @@ export function VideoDetailPage() {
 
   const load = useCallback(async () => {
     if (!id) {
-      setError('Missing video id');
+      setError(translateRef.current('video.error.missing_id'));
       setLoading(false);
       return;
     }
@@ -64,7 +74,9 @@ export function VideoDetailPage() {
       }
     } catch (reason) {
       setVideo(null);
-      setError(reason instanceof Error ? reason.message : 'Could not load video');
+      setError(
+        reason instanceof Error ? reason.message : translateRef.current('video.error.load'),
+      );
       logger.warn('[Swipe] VideoDetailPage', 'Failed to load video', reason);
     } finally {
       setLoading(false);
@@ -143,7 +155,7 @@ export function VideoDetailPage() {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
         <div className="flex min-h-75 items-center justify-center text-text-secondary">
-          <p>Loading video…</p>
+          <p>{t('video.loading')}</p>
         </div>
       </div>
     );
@@ -153,12 +165,12 @@ export function VideoDetailPage() {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
         <div className="flex min-h-75 flex-col items-center justify-center gap-4 text-text-secondary">
-          <p>{error ?? 'Video not found.'}</p>
+          <p>{error ?? t('video.error.not_found')}</p>
           <Link
             to="/for-you"
             className="px-4 py-2 border border-primary text-primary rounded-lg hover:bg-primary-muted transition-colors"
           >
-            Back to feed
+            {t('video.back')}
           </Link>
         </div>
       </div>
@@ -175,7 +187,7 @@ export function VideoDetailPage() {
           className="inline-flex items-center gap-1 text-body-sm text-text-secondary hover:text-text-primary transition-colors"
         >
           <Icon name="arrow_back" className="text-icon-sm" />
-          Back to feed
+          {t('video.back')}
         </Link>
       </div>
 
@@ -195,7 +207,7 @@ export function VideoDetailPage() {
               showLoading={true}
             />
             <button
-              aria-label={paused ? 'Play video' : 'Pause video'}
+              aria-label={paused ? t('player.a11y.play') : t('player.a11y.pause')}
               className="absolute inset-0 flex items-center justify-center text-text-primary/80 opacity-0 hover:opacity-80 transition-opacity pointer-events-auto"
               onClick={() => setPaused((value) => !value)}
               type="button"
@@ -236,7 +248,7 @@ export function VideoDetailPage() {
               <span className="text-caption-md text-text-secondary">{formatTimeAgo(video.createdAt)}</span>
               <span className="flex items-center gap-1 text-caption-md text-text-secondary">
                 <Icon name="play_arrow" className="text-icon-sm" />
-                {formatCount(interactionStats.viewCount)} views
+                {t('video.views', { count: formatCount(interactionStats.viewCount) })}
               </span>
               <span className="text-caption-md text-text-secondary">{formatDuration(video.durationSeconds)}</span>
             </div>
