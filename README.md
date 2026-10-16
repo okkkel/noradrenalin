@@ -509,6 +509,20 @@ npm run build
 npm test
 ```
 
+### Migrations and compile-time query checks
+
+`cargo build` / `cargo run` verify every SQL query against the `DATABASE_URL` database at compile time. If your local database predates newly pulled migrations, an online build fails with errors like `no such table: comments`. Apply the migrations first, or build against the committed offline metadata:
+
+```bash
+# from the repository root (reads DATABASE_URL from .env)
+sqlx migrate run --source backend/migrations
+
+# or compile without a database connection:
+SQLX_OFFLINE=true cargo run --manifest-path backend/Cargo.toml
+```
+
+The app also applies pending migrations automatically on startup. In development you can always delete the local SQLite file and let the backend recreate it; for a database with data, repair any schema drift (missing columns) and update the recorded checksum in `_sqlx_migrations` if a pre-release migration file was edited after it had been applied.
+
 ## Repository structure
 
 ```text
