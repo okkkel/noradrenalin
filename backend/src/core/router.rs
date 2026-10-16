@@ -26,9 +26,22 @@ use crate::core::openapi::ApiDoc;
 /// | `/api/users`    | users                                 |
 pub fn build_app_router() -> Router<AppState> {
     // Public routes: reachable without a JWT (login flow + health probe).
+    //
+    // `/api/uploads` and `/api/chat` are mounted publicly by design: their REST
+    // endpoints validate the bearer token themselves via `AuthedUser` (the SSE /
+    // WebSocket sibling routes are authenticated by short-lived query tickets
+    // only, because `EventSource`/`WebSocket` cannot send an `Authorization`
+    // header). See CONTRACTS.md §6 and `features/upload/auth.rs`.
+    // `GET /api/videos/{id}` is public for share deep links (agent-B brief).
     let public_routes = Router::new()
         .nest("/api/auth", crate::features::auth::router())
-        .route("/health", get(|| async { "OK" }));
+        .route("/health", get(|| async { "OK" }))
+        .nest(
+            "/api/videos",
+            crate::features::interactions::public_router(),
+        )
+        .nest("/api/uploads", crate::features::upload::jobs_router())
+        .nest("/api/chat", crate::features::chat::router());
 
     // Everything below requires a valid access token.
     let protected_routes = Router::new()
@@ -41,8 +54,6 @@ pub fn build_app_router() -> Router<AppState> {
             crate::features::upload::router().merge(crate::features::interactions::router()),
         )
         .nest("/api/feed", crate::features::content::router())
-        .nest("/api/uploads", crate::features::upload::jobs_router())
-        .nest("/api/chat", crate::features::chat::router())
         .nest("/api/telemetry", crate::features::telemetry::router())
         .nest("/api/users", crate::features::users::router())
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))

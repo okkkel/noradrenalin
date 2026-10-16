@@ -94,11 +94,11 @@ function AppShell() {
 export function App() {
   return (
     <AuthProvider>
-      <NavigationProvider>
-        <BrowserRouter>
+      <BrowserRouter>
+        <NavigationProvider>
           <AppShell />
-        </BrowserRouter>
-      </NavigationProvider>
+        </NavigationProvider>
+      </BrowserRouter>
     </AuthProvider>
   );
 }
