@@ -8,13 +8,16 @@ export interface VideoGridProps {
   videos: Video[];
 }
 
+/** Shared grid track: 2 columns on mobile up to 4 on desktop. */
+const gridClass = 'grid gap-3 grid-cols-2 md:gap-4 md:grid-cols-3 lg:grid-cols-4';
+
 /** Skeleton placeholder while the first profile video page loads. */
 export function VideoGridSkeleton({ cards = 8 }: { cards?: number }) {
   return (
-    <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4" aria-hidden="true">
+    <div className={gridClass} aria-hidden="true">
       {Array.from({ length: cards }, (_, index) => (
         <div key={index} className="skeleton-card">
-          <div className="skeleton skeleton--thumb" />
+          <div className="skeleton skeleton--thumb-video" />
           <div className="p-3 space-y-2">
             <div className="skeleton skeleton--text w-3/4" />
             <div className="skeleton skeleton--text w-1/2" />
@@ -28,27 +31,31 @@ export function VideoGridSkeleton({ cards = 8 }: { cards?: number }) {
 /**
  * Card grid of a user's videos (profile tabs).
  *
- * Each card shows a paused stream preview, the first tag, the duration and
- * the view count and links to `/video/:id`. Card styling comes from the
- * shared `core/ui/VideoCard` primitive (`.video-card*` classes in index.css).
+ * Each 9:16 tile shows a paused stream preview; the duration sits bottom
+ * right, the view count (play icon) bottom left — both as overlay badges.
+ * The body carries title, @handle and the first hashtag. Styling comes from
+ * the shared `core/ui/VideoCard` primitive (`.video-card*` in index.css).
  */
 export function VideoGrid({ videos }: VideoGridProps) {
   const { t } = useTranslation();
 
   return (
-    <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+    <div className={gridClass}>
       {videos.map((video) => (
         <VideoCard
           key={video.id}
           to={`/video/${video.id}`}
           lift
           playOverlay
-          thumbAspect="card"
+          thumbAspect="video"
           thumbnail={<VideoPlayer className="video-card__media" paused video={video} />}
           badgeTopLeft={
             <OverlayBadge position="top-left" tone="tag">
               {video.tags[0] ? `#${video.tags[0]}` : t('profile.grid.badge')}
             </OverlayBadge>
+          }
+          badgeBottomLeft={
+            <CountBadge overlay>{video.viewsCount?.toLocaleString() ?? 0}</CountBadge>
           }
           badgeBottomRight={
             <OverlayBadge position="bottom-right">
@@ -57,8 +64,14 @@ export function VideoGrid({ videos }: VideoGridProps) {
           }
           title={video.title}
           handle={`@${video.author.username ?? video.author.displayName.toLowerCase().replace(/\s+/g, '.')}`}
-          views={<CountBadge>{video.viewsCount?.toLocaleString() ?? 0}</CountBadge>}
-          metaEnd={<span className="video-card__tag">#{video.tags[0] ?? 'video'}</span>}
+          views={
+            video.likesCount !== undefined ? (
+              <CountBadge icon="favorite">{video.likesCount.toLocaleString()}</CountBadge>
+            ) : undefined
+          }
+          metaEnd={
+            video.tags[0] ? <span className="video-card__tag">#{video.tags[0]}</span> : undefined
+          }
         />
       ))}
     </div>

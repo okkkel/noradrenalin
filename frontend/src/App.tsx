@@ -91,7 +91,7 @@ function AppShell() {
   return (
     <div className="min-h-screen bg-surface">
       <Sidebar />
-      <TopBar title={t(resolveTitleKey(location.pathname))} user={currentUser} />
+      <TopBar title={t(resolveTitleKey(location.pathname))} />
       <main className="ml-sidebar pt-topbar min-h-page">
         <Routes>
           <Route element={<FeedPage />} path="/for-you" />

@@ -1,14 +1,20 @@
 /**
- * Bottom-left account block of the sidebar: an avatar chip that opens a
- * popover with "Settings" and "Log out" (wave 2).
+ * Bottom-left account block of the sidebar: a chip with two separate click
+ * areas (wave 2, reworked in the profile wave).
  *
- * Props are frozen (`{ className? }`, wave-2 CONTRACTS.md addendum). The
- * popover opens upward, closes on outside click/Escape and is keyboard
- * accessible (`aria-haspopup`/`aria-expanded`). User and logout come from the
- * auth context.
+ * - The avatar/name area links to the own profile (`/profile`).
+ * - The chevron toggle opens a drop-up popover with "Settings" and "Log out".
+ *
+ * The two controls are siblings (no nested buttons). The popover closes on
+ * outside click/Escape; the toggle carries `aria-haspopup="menu"`,
+ * `aria-expanded` and `aria-controls`. The second line shows `@username`,
+ * falling back to the (truncated) email when no username is set. User and
+ * logout come from the auth context; the chip styling lives in the
+ * `.usermenu*`/`.dropdown*` classes of `src/index.css`.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { useAuth } from '../auth/context/AuthContext';
 import { useTranslation } from '../i18n';
@@ -25,6 +31,7 @@ export function UserMenu({ className = '' }: UserMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -53,6 +60,9 @@ export function UserMenu({ className = '' }: UserMenuProps) {
 
   if (!currentUser) return null;
 
+  // Second line: `@username` when set, else the email (truncated via CSS).
+  const secondary = currentUser.username ? `@${currentUser.username}` : currentUser.email;
+
   const openSettings = () => {
     close();
     navigateToSidebar('/settings');
@@ -65,52 +75,54 @@ export function UserMenu({ className = '' }: UserMenuProps) {
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-surface-hover transition-colors"
-      >
-        <Avatar src={currentUser.avatarUrl} name={currentUser.displayName} size="md" />
-        <div className="flex-1 min-w-0 flex flex-col items-start">
-          <strong className="text-body-sm text-text-primary truncate max-w-full">
-            {currentUser.displayName}
-          </strong>
-          {currentUser.username && (
-            <small className="text-caption-sm text-text-secondary truncate max-w-full">
-              @{currentUser.username}
-            </small>
-          )}
-        </div>
-        <Icon
-          name={open ? 'expand_more' : 'expand_less'}
-          className="text-icon-md text-text-secondary"
-        />
-      </button>
+      <div className="usermenu__row">
+        <Link className="usermenu__profile" to="/profile" onClick={close}>
+          <Avatar src={currentUser.avatarUrl} name={currentUser.displayName} size="md" />
+          <span className="usermenu__meta">
+            <strong className="usermenu__name">{currentUser.displayName}</strong>
+            {secondary && <small className="usermenu__sub">{secondary}</small>}
+          </span>
+        </Link>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={menuId}
+          aria-label={t('usermenu.a11y.toggle')}
+          onClick={() => setOpen((value) => !value)}
+          className="icon-btn icon-btn--sm usermenu__toggle"
+        >
+          <Icon name="expand_more" className="usermenu__chevron" />
+        </button>
+      </div>
 
       {open && (
         <div
+          id={menuId}
           role="menu"
           aria-label={t('usermenu.a11y.menu')}
-          className="absolute bottom-full left-3 right-3 mb-2 z-dropdown overflow-hidden rounded-modal border border-hairline bg-surface-raised animate-scale-in"
+          className="dropdown__menu dropdown__menu--up dropdown__menu--inset"
         >
           <button
             type="button"
             role="menuitem"
             onClick={openSettings}
-            className="w-full flex items-center gap-3 px-3 py-2.5 text-body-sm text-text-primary hover:bg-surface-hover transition-colors"
+            className="dropdown__item"
           >
-            <Icon name="settings" className="text-icon-md text-text-secondary" />
+            <span className="dropdown__item-icon" aria-hidden="true">
+              <Icon name="settings" />
+            </span>
             {t('usermenu.settings')}
           </button>
           <button
             type="button"
             role="menuitem"
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-2.5 text-body-sm text-text-primary hover:bg-error/10 hover:text-error transition-colors"
+            className="dropdown__item dropdown__item--danger"
           >
-            <Icon name="logout" className="text-icon-md text-text-secondary" />
+            <span className="dropdown__item-icon" aria-hidden="true">
+              <Icon name="logout" />
+            </span>
             {t('usermenu.logout')}
           </button>
         </div>

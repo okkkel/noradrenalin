@@ -4,24 +4,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { TopBar } from './TopBar';
 import { NavigationProvider } from '../navigation/NavigationContext';
-import type { UserProfile } from '../auth/types/auth.types';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
 // registered; unmount between tests explicitly.
 afterEach(cleanup);
-
-const user: UserProfile = {
-  id: 'me',
-  username: 'ole',
-  displayName: 'Ole',
-  email: null,
-  avatarUrl: null,
-  createdAt: '2026-01-01T00:00:00Z',
-  videosCount: 0,
-  followersCount: 0,
-  followingCount: 0,
-  bio: null,
-};
 
 /** Renders the pathname so navigation effects are observable. */
 function LocationProbe() {
@@ -33,7 +19,7 @@ function renderTopBar(path: string, title = 'For You') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <NavigationProvider>
-        <TopBar title={title} user={user} />
+        <TopBar title={title} />
         <LocationProbe />
       </NavigationProvider>
     </MemoryRouter>,
@@ -70,6 +56,12 @@ describe('TopBar', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getByText('Discover')).toBeTruthy();
+  });
+
+  it('renders no profile avatar link anymore (own profile lives in the sidebar chip)', () => {
+    renderTopBar('/discover', 'Discover');
+
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('navigates to the tab route on click', () => {

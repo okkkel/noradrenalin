@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Button, Tabs } from '../../../core/ui';
+import { Avatar, Button, Icon, Tabs } from '../../../core/ui';
 import { FollowButton } from '../../friends/components/FollowButton';
 import { MessageButton } from '../../friends/components/MessageButton';
 import { profileService } from '../api/profileService';
@@ -13,13 +13,16 @@ import { VideoGrid, VideoGridSkeleton } from './VideoGrid';
 
 type ProfileTab = 'videos' | 'liked' | 'saved';
 
-/** One profile stat (value above label). */
+/** Status of the "copy own profile link" share action. */
+type ShareStatus = 'idle' | 'copied' | 'error';
+
+/** One profile stat: value and label on a shared baseline (`.profile-stat*`). */
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="flex flex-col">
-      <strong className="text-heading-md text-text-primary">{value.toLocaleString()}</strong>
-      <span className="text-caption-sm text-text-secondary">{label}</span>
-    </div>
+    <span className="profile-stat">
+      <strong className="profile-stat__value">{value.toLocaleString()}</strong>
+      <span className="profile-stat__label">{label}</span>
+    </span>
   );
 }
 
@@ -61,14 +64,15 @@ function PaginatedVideoSection({
       <VideoGrid videos={list.videos} />
       {list.hasMore && (
         <div className="flex justify-center mt-6">
-          <button
-            type="button"
-            onClick={() => void list.loadMore()}
+          <Button
+            variant="outline"
             disabled={list.status === 'loading'}
-            className="px-6 py-2.5 text-body-sm font-semibold rounded-xl border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60"
+            onClick={() => void list.loadMore()}
           >
-            {list.status === 'loading' ? t('profile.action.loading_more') : t('profile.action.load_more')}
-          </button>
+            {list.status === 'loading'
+              ? t('profile.action.loading_more')
+              : t('profile.action.load_more')}
+          </Button>
         </div>
       )}
       {list.status === 'error' && list.videos.length > 0 && (
@@ -79,11 +83,15 @@ function PaginatedVideoSection({
 }
 
 /**
- * Profile page with videos grid and liked/saved tabs (own profile only).
+ * Profile page in the TikTok/Instagram style: decorative cover, avatar
+ * overlapping into it, name/@handle/bio/stats block, actions on the right,
+ * underline tabs and a 9:16 video grid.
  *
  * Own profile: avatar click uploads a new picture, "Edit profile" opens the
- * modal, Liked/Saved render the wave-2 lists. Foreign profile: "Message"
- * (stub of the friends feature) and the shared `FollowButton`; no lists.
+ * modal, the share icon copies the profile link, Liked/Saved render the
+ * wave-2 lists. Foreign profile: "Message" (friends feature) and the shared
+ * `FollowButton`; no lists. The cover is decorative (`.profile-cover`) — the
+ * backend has no banner field, so no upload is faked.
  */
 export function ProfilePage() {
   const { userId } = useParams<{ userId: string }>();
@@ -94,6 +102,7 @@ export function ProfilePage() {
   const [editOpen, setEditOpen] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [shareStatus, setShareStatus] = useState<ShareStatus>('idle');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { profile, videos, loading, error, isOwnProfile, refresh, applyProfile } = useProfile(
@@ -153,18 +162,32 @@ export function ProfilePage() {
     }
   };
 
+  const handleShareProfile = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/profile`);
+      setShareStatus('copied');
+    } catch {
+      setShareStatus('error');
+    }
+  };
+
   if (loading) {
     return (
-      <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-        <div className="flex items-center gap-4 mb-8" aria-hidden="true">
-          <div className="skeleton skeleton--circle w-28 h-28 md:w-32 md:h-32" />
-          <div className="flex flex-col gap-3 flex-1">
-            <div className="skeleton h-5 w-48" />
-            <div className="skeleton h-4 w-32" />
-            <div className="skeleton h-4 w-64" />
+      <div className="w-full max-w-page mx-auto px-4 md:px-10 py-6 md:py-8">
+        <div aria-hidden="true">
+          <div className="skeleton h-40 md:h-56 rounded-xl" />
+          <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-5 -mt-12">
+            <div className="skeleton skeleton--circle w-24 h-24 self-start" />
+            <div className="flex flex-col gap-3 flex-1 md:pt-14">
+              <div className="skeleton skeleton--text w-48" />
+              <div className="skeleton skeleton--text w-32" />
+              <div className="skeleton skeleton--text w-64 max-w-full" />
+            </div>
           </div>
         </div>
-        <VideoGridSkeleton />
+        <div className="mt-8">
+          <VideoGridSkeleton />
+        </div>
       </div>
     );
   }
@@ -193,83 +216,110 @@ export function ProfilePage() {
   }
 
   return (
-    <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-      <header className="flex flex-col gap-6 mb-8 md:flex-row md:items-center md:justify-between">
-        <div className="flex gap-4 md:items-center">
-          <div className="relative flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={!isOwnProfile || avatarUploading}
-              aria-label={t('profile.avatar.change')}
-              className={`relative block rounded-full ${
-                isOwnProfile ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary' : ''
-              }`}
-            >
-              <Avatar
-                src={profile.avatarUrl}
-                name={profile.displayName}
-                size="2xl"
-                className="w-28 h-28 md:w-32 md:h-32 border border-border-subtle"
-              />
-              {isOwnProfile && (
-                <span className="absolute bottom-0 right-0 p-1.5 bg-primary rounded-full text-text-inverse shadow-lg transition-colors">
-                  <span className="material-symbols-outlined text-base" aria-hidden="true">
-                    {avatarUploading ? 'progress_activity' : 'camera_alt'}
-                  </span>
+    <div className="w-full max-w-page mx-auto px-4 md:px-10 py-6 md:py-8">
+      <header className="mb-6">
+        {/* Decorative banner: the backend has no banner field, so the themed
+            `.profile-cover` gradient keeps the header plane stable. */}
+        <div
+          aria-hidden="true"
+          className="profile-cover profile-cover--lg profile-cover--accent"
+        />
+
+        <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-8">
+          <div className="flex min-w-0 flex-col gap-4 md:flex-row md:items-start md:gap-5">
+            {isOwnProfile ? (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={avatarUploading}
+                aria-label={t('profile.avatar.change')}
+                className="profile-avatar self-start"
+              >
+                <Avatar src={profile.avatarUrl} name={profile.displayName} size="2xl" />
+                <span className="profile-avatar__action" aria-hidden="true">
+                  <Icon name={avatarUploading ? 'progress_activity' : 'photo_camera'} />
                 </span>
-              )}
-            </button>
-            {isOwnProfile && (
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                aria-label={t('profile.avatar.upload')}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = '';
-                  if (file) void handleAvatarFile(file);
-                }}
-              />
+              </button>
+            ) : (
+              <span className="profile-avatar self-start">
+                <Avatar src={profile.avatarUrl} name={profile.displayName} size="2xl" />
+              </span>
             )}
-          </div>
-          <div className="flex flex-col">
-            <div className="flex items-baseline gap-3 flex-wrap">
-              <h1 className="text-display-md text-text-primary font-normal">{profile.displayName}</h1>
+
+            <div className="min-w-0 md:pt-1">
+              <h1 className="text-display-md text-text-primary">{profile.displayName}</h1>
               {profile.username && (
-                <span className="text-body-md text-text-secondary">@{profile.username}</span>
+                <p className="text-body-sm text-text-secondary mt-0.5">@{profile.username}</p>
               )}
+              {profile.bio && (
+                <p className="text-body-md text-text-primary mt-2 max-w-2xl">{profile.bio}</p>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                <Stat label={t('profile.stat.videos')} value={profile.videosCount} />
+                <Stat label={t('profile.stat.followers')} value={profile.followersCount} />
+                <Stat label={t('profile.stat.following')} value={profile.followingCount} />
+                <Stat label={t('profile.stat.likes')} value={profile.likesCount} />
+              </div>
             </div>
-            {profile.bio && (
-              <p className="text-body-md text-text-primary mt-2 max-w-2xl">{profile.bio}</p>
+          </div>
+
+          <div className="flex items-center gap-3 md:pt-1">
+            {isOwnProfile ? (
+              <>
+                <Button
+                  variant="secondary"
+                  leftIcon={<Icon name="edit" size={18} />}
+                  onClick={() => setEditOpen(true)}
+                >
+                  {t('profile.action.edit')}
+                </Button>
+                <button
+                  type="button"
+                  aria-label={t('profile.action.share')}
+                  className="icon-btn icon-btn--bordered icon-btn--md"
+                  onClick={() => void handleShareProfile()}
+                >
+                  <Icon name="ios_share" />
+                </button>
+              </>
+            ) : (
+              <>
+                <MessageButton userId={profile.id} />
+                <FollowButton
+                  userId={profile.id}
+                  initialIsFollowing={profile.isFollowing}
+                  onSettled={handleFollowSettled}
+                />
+              </>
             )}
-            <div className="flex gap-6 mt-4">
-              <Stat label={t('profile.stat.videos')} value={profile.videosCount} />
-              <Stat label={t('profile.stat.followers')} value={profile.followersCount} />
-              <Stat label={t('profile.stat.following')} value={profile.followingCount} />
-              <Stat label={t('profile.stat.likes')} value={profile.likesCount} />
-            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          {isOwnProfile ? (
-            <Button variant="secondary" onClick={() => setEditOpen(true)}>
-              {t('profile.action.edit')}
-            </Button>
-          ) : (
-            <>
-              <MessageButton userId={profile.id} />
-              <FollowButton
-                userId={profile.id}
-                initialIsFollowing={profile.isFollowing}
-                onSettled={handleFollowSettled}
-              />
-            </>
-          )}
-        </div>
+        {shareStatus !== 'idle' && (
+          <p
+            className={`mt-2 text-caption-sm md:text-right ${
+              shareStatus === 'copied' ? 'text-primary' : 'text-error'
+            }`}
+            role={shareStatus === 'copied' ? 'status' : 'alert'}
+          >
+            {shareStatus === 'copied' ? t('share.copied') : t('share.error.copy')}
+          </p>
+        )}
+
+        {isOwnProfile && (
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            aria-label={t('profile.avatar.upload')}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void handleAvatarFile(file);
+            }}
+          />
+        )}
       </header>
 
       {avatarError && (
@@ -280,7 +330,7 @@ export function ProfilePage() {
         items={tabs}
         value={activeTab}
         onChange={(id) => setTab(id as ProfileTab)}
-        variant="pill"
+        variant="underline"
         ariaLabel={t('profile.tabs.aria')}
         className="mb-6"
       />

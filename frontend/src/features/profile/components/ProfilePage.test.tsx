@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ProfilePage } from './ProfilePage';
 import { profileService, type ProfileData } from '../api/profileService';
+import type { Video } from '../../../core/types';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
 // registered; unmount between tests explicitly.
@@ -46,6 +47,22 @@ const ownProfile: ProfileData = {
   hasPassword: true,
 };
 
+const video: Video = {
+  id: 'v1',
+  title: 'Sunset timelapse',
+  description: null,
+  tags: ['timelapse'],
+  durationSeconds: 65,
+  thumbnailUrl: null,
+  streamUrl: 'http://localhost/media/videos/v1/video.mp4',
+  shareUrl: '/video/v1',
+  author: { id: 'me', username: 'meuser', displayName: 'Me User' },
+  createdAt: '2026-10-15T10:00:00Z',
+  status: 'ready',
+  viewsCount: 234,
+  likesCount: 12,
+};
+
 function renderProfile(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -71,6 +88,7 @@ describe('ProfilePage', () => {
     expect(await screen.findByRole('tab', { name: 'Videos' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Liked' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Saved' })).toBeTruthy();
+    expect(screen.getByRole('tablist').className).toContain('tabs--underline');
     expect(screen.getByText('7')).toBeTruthy(); // likes stat
 
     // Nothing is fetched before the tab is opened.
@@ -118,5 +136,47 @@ describe('ProfilePage', () => {
 
     expect(await screen.findByRole('button', { name: 'Edit profile' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+  });
+
+  it('renders the cover header with an overlapping avatar and the @handle', async () => {
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+
+    const { container } = renderProfile('/profile');
+
+    expect(await screen.findByRole('heading', { name: 'Me User' })).toBeTruthy();
+    expect(container.querySelector('.profile-cover')).toBeTruthy();
+    expect(container.querySelector('.profile-avatar')).toBeTruthy();
+    expect(screen.getByText('@meuser')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Change avatar' })).toBeTruthy();
+  });
+
+  it('renders videos as cards with duration, view and like meta', async () => {
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [video] });
+
+    renderProfile('/profile');
+
+    const card = await screen.findByRole('link', { name: /Sunset timelapse/ });
+    expect(card.getAttribute('href')).toBe('/video/v1');
+    expect(screen.getByText('1:05')).toBeTruthy();
+    expect(screen.getByText('234')).toBeTruthy();
+    expect(screen.getByText('12')).toBeTruthy();
+    expect(screen.getAllByText('#timelapse').length).toBe(2);
+  });
+
+  it('copies the own profile link via the share button', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+
+    renderProfile('/profile');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Share profile' }));
+
+    await waitFor(() => expect(screen.getByRole('status')).toBeTruthy());
+    expect(screen.getByRole('status').textContent).toBe('Copied');
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/profile`);
   });
 });

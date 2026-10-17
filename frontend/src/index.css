@@ -1270,6 +1270,32 @@ a {
   left: auto;
 }
 
+/* Drop-up variant (sidebar account menu): opens upward from the trigger. */
+.dropdown__menu--up {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: theme('spacing[1.5]');
+  animation-name: dropdown-up-in;
+}
+
+/* 12px insets on both sides (menu hugs the chip row, not the sidebar edge). */
+.dropdown__menu--inset {
+  right: theme('spacing.3');
+  left: theme('spacing.3');
+}
+
+@keyframes dropdown-up-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 .dropdown__list {
   max-height: theme('maxHeight.menu');
   overflow: auto;
@@ -1324,6 +1350,71 @@ a {
 .dropdown__check {
   width: theme('spacing.4');
   height: theme('spacing.4');
+}
+
+/* ---------------------------------------------------------------------------
+ * Sidebar account chip — `core/layout/UserMenu.tsx`. The chip splits into two
+ * sibling click areas: a profile link (avatar/name → own profile) and a
+ * chevron toggle that opens the drop-up menu. The chevron rotates while the
+ * toggle reports `aria-expanded='true'`.
+ * ---------------------------------------------------------------------------
+ */
+.usermenu__row {
+  display: flex;
+  align-items: center;
+  gap: theme('spacing.1');
+}
+
+.usermenu__profile {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: theme('spacing.3');
+  padding: theme('spacing.2');
+  border-radius: theme('borderRadius.lg');
+  transition: background-color theme('transitionDuration.fast') ease;
+}
+
+.usermenu__profile:hover {
+  background-color: theme('colors.surface-hover');
+}
+
+.usermenu__meta {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.usermenu__name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+  font-weight: 600;
+  color: theme('colors.text-primary');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usermenu__sub {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+  color: theme('colors.text-secondary');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usermenu__chevron {
+  transition: transform theme('transitionDuration.fast') ease;
+}
+
+.usermenu__toggle[aria-expanded='true'] .usermenu__chevron {
+  transform: rotate(180deg);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1561,7 +1652,25 @@ a {
 }
 
 .profile-cover--sm { height: theme('spacing.24'); }
-.profile-cover--lg { height: theme('spacing.56'); }
+
+/* Banner height: 160px on mobile, 224px from the md breakpoint up. */
+.profile-cover--lg { height: theme('spacing.40'); }
+
+@media (min-width: theme('screens.md')) {
+  .profile-cover--lg { height: theme('spacing.56'); }
+}
+
+/* Subtle sage glow over the neutral gradient (decorative profile banner). */
+.profile-cover--accent {
+  background-image:
+    radial-gradient(120% 180% at 88% -30%, theme('colors.primary-muted') 0%, transparent 60%),
+    linear-gradient(
+      135deg,
+      theme('colors.surface-high') 0%,
+      theme('colors.surface-low') 55%,
+      theme('colors.surface-raised') 100%
+    );
+}
 
 .profile-avatar {
   position: relative;
@@ -1598,6 +1707,26 @@ a {
 .profile-avatar__action:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Baseline-aligned stats row of the profile header (value + label). */
+.profile-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: theme('spacing[1.5]');
+}
+
+.profile-stat__value {
+  font-size: theme('fontSize.body-md[0]');
+  line-height: theme('fontSize.body-md[1].lineHeight');
+  font-weight: 600;
+  color: theme('colors.text-primary');
+}
+
+.profile-stat__label {
+  font-size: theme('fontSize.caption-md[0]');
+  line-height: theme('fontSize.caption-md[1].lineHeight');
+  color: theme('colors.text-secondary');
 }
 
 /* ---------------------------------------------------------------------------

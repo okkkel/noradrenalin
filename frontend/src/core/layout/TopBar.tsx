@@ -1,14 +1,10 @@
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useTranslation } from '../i18n';
 import { useNavigation, type FeedTab } from '../navigation/NavigationContext';
-import { Avatar } from '../ui';
-import type { UserProfile } from '../auth/types/auth.types';
 
 interface TopBarProps {
   /** Page title shown on the left. */
   title: string;
-  /** Currently signed-in user. */
-  user: UserProfile;
 }
 
 /** The feed routes that show the Following / For You tab strip. */
@@ -34,8 +30,12 @@ function tabClass(active: boolean): string {
  * route shows the page title without tabs. The active tab is derived from the
  * router location — never from mirrored state — so it can not desynchronise
  * with the sidebar or the browser back button.
+ *
+ * The former top-right profile avatar was removed in the profile wave: the
+ * own profile opens via the sidebar account chip (bottom left) on every
+ * breakpoint.
  */
-export function TopBar({ title, user }: TopBarProps) {
+export function TopBar({ title }: TopBarProps) {
   const { navigateToFeed } = useNavigation();
   const location = useLocation();
   const { t } = useTranslation();
@@ -77,9 +77,6 @@ export function TopBar({ title, user }: TopBarProps) {
       ) : (
         <div className="flex-1" />
       )}
-      <Link aria-label={t('topbar.a11y.profile')} to="/profile">
-        <Avatar src={user.avatarUrl} name={user.displayName} size="sm" />
-      </Link>
     </header>
   );
 }
