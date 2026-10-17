@@ -249,6 +249,79 @@ impl R2Client {
         Ok(())
     }
 
+    /// Deletes every stored object under `prefix` (recursively for local dirs).
+    ///
+    /// Used by the upload-failure cleanup: a terminally failed/rejected video
+    /// leaves partially uploaded HLS artifacts under `videos/{id}/` which must
+    /// disappear together with the database row. Returns the number of deleted
+    /// objects (local mode: `1` when a directory existed and was removed).
+    ///
+    /// A missing prefix is not an error (`Ok(0)` semantics); real storage
+    /// failures are reported so callers can log them.
+    #[tracing::instrument(skip(self), fields(bucket = %self.bucket, prefix = %prefix))]
+    pub async fn delete_prefix(&self, prefix: &str) -> Result<u64, ProcessingError> {
+        if let Some(client) = &self.client {
+            let mut deleted = 0u64;
+            let mut continuation_token: Option<String> = None;
+
+            loop {
+                let mut request = client.list_objects_v2().bucket(&self.bucket).prefix(prefix);
+                if let Some(token) = &continuation_token {
+                    request = request.continuation_token(token.clone());
+                }
+
+                let response = request.send().await.map_err(|err| {
+                    ProcessingError::UploadFailed(format!(
+                        "Failed to list objects under '{prefix}' in bucket '{}': {err}",
+                        self.bucket
+                    ))
+                })?;
+
+                for object in response.contents() {
+                    if let Some(key) = object.key() {
+                        client
+                            .delete_object()
+                            .bucket(&self.bucket)
+                            .key(key)
+                            .send()
+                            .await
+                            .map_err(|err| {
+                                ProcessingError::UploadFailed(format!(
+                                    "Failed to delete object '{key}' from bucket '{}': {err}",
+                                    self.bucket
+                                ))
+                            })?;
+                        deleted += 1;
+                    }
+                }
+
+                let is_truncated = response.is_truncated().unwrap_or(false);
+                if !is_truncated {
+                    break;
+                }
+                continuation_token = response.next_continuation_token().map(str::to_string);
+            }
+
+            if deleted > 0 {
+                tracing::debug!(deleted = %deleted, "Deleted objects under prefix from R2");
+            }
+            Ok(deleted)
+        } else {
+            let local_dir = self.local_storage_root.join(prefix);
+            match tokio::fs::remove_dir_all(&local_dir).await {
+                Ok(()) => {
+                    tracing::debug!(dir = ?local_dir, "Removed local prefix directory");
+                    Ok(1)
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(0),
+                Err(err) => Err(ProcessingError::UploadFailed(format!(
+                    "Failed to remove local prefix directory '{}': {err}",
+                    local_dir.display()
+                ))),
+            }
+        }
+    }
+
     /// Starts a multipart upload. In local mode returns a synthetic upload id.
     #[tracing::instrument(
         skip(self),
@@ -612,6 +685,32 @@ mod tests {
             client.public_url("/videos/123/thumbnail.jpg"),
             "https://pub.swipe.dev/videos/123/thumbnail.jpg"
         );
+    }
+
+    /// `delete_prefix` removes a whole local directory tree and reports a
+    /// missing prefix as zero (idempotent cleanup building block).
+    #[tokio::test]
+    async fn test_r2_client_delete_prefix_local_mode() {
+        let mut config = test_config();
+        let root = std::env::temp_dir().join(format!("swipe-r2-delete-{}", Uuid::new_v4()));
+        config.storage_dir = root.clone();
+        let client = R2Client::new(&config).await;
+
+        let video_dir = root.join("videos").join("abc");
+        tokio::fs::create_dir_all(&video_dir).await.unwrap();
+        tokio::fs::write(video_dir.join("playlist.m3u8"), b"#EXTM3U")
+            .await
+            .unwrap();
+
+        assert_eq!(client.delete_prefix("videos/abc").await.unwrap(), 1);
+        assert!(!video_dir.exists());
+        assert_eq!(
+            client.delete_prefix("videos/abc").await.unwrap(),
+            0,
+            "a second call is a no-op"
+        );
+
+        tokio::fs::remove_dir_all(&root).await.unwrap();
     }
 
     /// An empty `LOCAL_MEDIA_BASE_URL` falls back to the configured port; a

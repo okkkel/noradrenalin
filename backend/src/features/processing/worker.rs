@@ -14,11 +14,12 @@ use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
 /// 1. **Main worker**: Continuously receives video IDs from the channel and runs
 ///    the full processing pipeline (download, moderate, transcode, upload, update DB).
 ///    On failure, transitions the video **and** the upload job to 'failed' (with a
-///    guard so an already rejected video is never overwritten) and publishes the event.
+///    guard so an already rejected video is never overwritten), publishes the event
+///    and purges the video row plus its stored files (job history survives).
 /// 2. **Recovery task**: On startup, reconciles legacy `pending`/`processing` videos
 ///    without an `upload_jobs` row, repairs legacy local media URLs of `ready`
-///    videos (see [`repair_local_media_urls`]) and re-queues all interrupted
-///    videos for processing.
+///    videos (see [`repair_local_media_urls`]), purges legacy `rejected`/`failed`
+///    ghosts and re-queues all interrupted videos for processing.
 ///
 /// # Arguments
 /// * `state` - Shared application state (DB, R2 client, config, processing queue).
@@ -66,10 +67,26 @@ pub fn start_processing_worker(
                     };
 
                     match jobs::transition_and_publish(&state_for_worker, video_id, spec).await {
-                        Ok(Some(outcome)) => debug!(
-                            job_id = %outcome.job_id,
-                            "Marked video and upload job as failed"
-                        ),
+                        Ok(Some(outcome)) => {
+                            debug!(
+                                job_id = %outcome.job_id,
+                                "Marked video and upload job as failed"
+                            );
+                            // Terminal failure: remove the video row and all
+                            // stored files; only the job/event history stays.
+                            if let Err(purge_error) = crate::features::upload::cleanup::purge_video(
+                                &state_for_worker,
+                                video_id,
+                            )
+                            .await
+                            {
+                                error!(
+                                    video_id = %video_id,
+                                    error = %purge_error,
+                                    "Failed to purge failed video; startup sweep will retry"
+                                );
+                            }
+                        }
                         Ok(None) => debug!(
                             video_id = %video_id,
                             "Failure transition skipped; video is no longer in processing state"
@@ -118,7 +135,20 @@ pub fn start_processing_worker(
             }
         }
 
-        // 2c. Re-queue pending or interrupted videos.
+        // 2c. Purge legacy terminal-failure ghosts: rejected/failed videos from
+        //     before the cleanup fix kept a row plus raw/HLS files. After this
+        //     sweep only the upload_jobs/events history remains.
+        match crate::features::upload::cleanup::purge_terminal_failures(&recovery_state).await {
+            Ok(0) => debug!("No legacy terminal-failure videos required purging"),
+            Ok(count) => {
+                info!(count = %count, "Purged legacy rejected/failed videos on startup")
+            }
+            Err(err) => {
+                warn!(error = %err, "Failed to purge legacy terminal-failure videos on startup");
+            }
+        }
+
+        // 2d. Re-queue pending or interrupted videos.
         match sqlx::query!(
             r#"
             SELECT id FROM videos WHERE status = 'pending' OR status = 'processing'
@@ -165,6 +195,10 @@ pub fn start_processing_worker(
 /// - `thumbnail_url` → `{LOCAL_MEDIA_BASE_URL}/videos/{id}/thumbnail.jpg`
 /// - `thumbnail_url` values that are raw object keys (no `http` scheme, e.g.
 ///   legacy custom thumbnails from `upload/service.rs`) → `public_url(key)`.
+/// - `users.picture_url` / `users.banner_url`: raw keys or foreign-prefix URLs
+///   that match the user's `avatars/{id}/…` / `banners/{id}/…` object → the
+///   canonical `{LOCAL_MEDIA_BASE_URL}/…` URL (foreign URLs only when the file
+///   exists, so a deliberately external avatar is never rewritten).
 ///
 /// URLs already pointing at the active local base are left untouched (protects
 /// custom thumbnails and keeps the repair idempotent). Returns the number of
@@ -249,7 +283,101 @@ pub async fn repair_local_media_urls(state: &AppState) -> Result<u64, sqlx::Erro
         repaired += 1;
     }
 
+    // Avatar/banner URLs of user profiles follow the same normalization.
+    let users = sqlx::query!(
+        r#"
+        SELECT id AS "id!", picture_url, banner_url
+        FROM users
+        "#
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    for user in users {
+        let avatar_prefix = format!("avatars/{}/", user.id);
+        let banner_prefix = format!("banners/{}/", user.id);
+        let avatar_final = repair_profile_media_url(
+            state,
+            &base_with_slash,
+            &avatar_prefix,
+            user.picture_url.as_deref(),
+        )
+        .await;
+        let banner_final = repair_profile_media_url(
+            state,
+            &base_with_slash,
+            &banner_prefix,
+            user.banner_url.as_deref(),
+        )
+        .await;
+
+        if avatar_final == user.picture_url && banner_final == user.banner_url {
+            continue;
+        }
+
+        sqlx::query!(
+            r#"
+            UPDATE users SET picture_url = ?, banner_url = ?, updated_at = ?
+            WHERE id = ?
+            "#,
+            avatar_final,
+            banner_final,
+            now,
+            user.id,
+        )
+        .execute(&state.db)
+        .await?;
+
+        debug!(user_id = %user.id, "Repaired local avatar/banner URLs of user");
+        repaired += 1;
+    }
+
     Ok(repaired)
+}
+
+/// Normalizes one stored avatar/banner value for the local fallback.
+///
+/// Accepted inputs: `None`/empty (kept), a value already under the active
+/// local base (kept — idempotency), a raw object key or relative path (minted
+/// to `public_url(key)` when it matches `expected_prefix`), and a foreign
+/// absolute URL containing `expected_prefix` (canonicalized only when the file
+/// exists on disk; a deliberate external avatar is never rewritten).
+async fn repair_profile_media_url(
+    state: &AppState,
+    base_with_slash: &str,
+    expected_prefix: &str,
+    current: Option<&str>,
+) -> Option<String> {
+    let Some(raw_value) = current else {
+        return None;
+    };
+    let value = raw_value.trim();
+    if value.is_empty() {
+        return Some(raw_value.to_string());
+    }
+    if value.starts_with(base_with_slash) {
+        return Some(value.to_string());
+    }
+
+    let (key, require_existing_file) =
+        if value.starts_with("http://") || value.starts_with("https://") {
+            match value.find(expected_prefix) {
+                Some(index) => (value[index..].to_string(), true),
+                // Foreign URL without our object prefix → leave untouched.
+                None => return Some(value.to_string()),
+            }
+        } else {
+            (value.trim_start_matches('/').to_string(), false)
+        };
+
+    if !key.starts_with(expected_prefix) || key.contains("..") {
+        return Some(value.to_string());
+    }
+    if require_existing_file && !local_media_file_exists(state, &key).await {
+        return Some(value.to_string());
+    }
+
+    Some(state.r2_client.public_url(&key))
 }
 
 /// Checks whether a storage key exists as a local file (missing = false).
@@ -320,6 +448,47 @@ mod tests {
         .await
         .unwrap();
         (row.hls_playlist_url, row.thumbnail_url)
+    }
+
+    /// Writes a single media file (avatar/banner) into the test storage dir.
+    async fn write_media_file(state: &AppState, key: &str) {
+        let path = state.config.storage_dir.join(key);
+        tokio::fs::create_dir_all(path.parent().unwrap())
+            .await
+            .unwrap();
+        tokio::fs::write(&path, b"img").await.unwrap();
+    }
+
+    async fn set_profile_media(
+        pool: &SqlitePool,
+        user_id: &str,
+        avatar: Option<&str>,
+        banner: Option<&str>,
+    ) {
+        sqlx::query!(
+            r#"
+            UPDATE users SET picture_url = ?, banner_url = ? WHERE id = ?
+            "#,
+            avatar,
+            banner,
+            user_id,
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn profile_media(pool: &SqlitePool, user_id: &str) -> (Option<String>, Option<String>) {
+        let row = sqlx::query!(
+            r#"
+            SELECT picture_url, banner_url FROM users WHERE id = ?
+            "#,
+            user_id,
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        (row.picture_url, row.banner_url)
     }
 
     /// Legacy Moto URLs are rewritten to the local canon when the files exist —
@@ -430,6 +599,71 @@ mod tests {
         );
 
         // Idempotent: the converted URL already uses the active base.
+        assert_eq!(repair_local_media_urls(&state).await.unwrap(), 0);
+    }
+
+    /// Avatar (raw key) and banner (foreign-prefix URL with a local file) are
+    /// canonicalized together; external URLs and missing files stay untouched
+    /// and a second run changes nothing.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_repair_normalizes_avatar_and_banner_urls(pool: SqlitePool) {
+        let user = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        seed_user(&pool, user, "Uploader").await;
+        seed_user(&pool, other, "Bystander").await;
+
+        let state = test_state(pool.clone()).await;
+
+        let avatar_key = format!("avatars/{user}/self.png");
+        let banner_key = format!("banners/{user}/cover.png");
+        write_media_file(&state, &avatar_key).await;
+        write_media_file(&state, &banner_key).await;
+
+        // Raw key → URL; foreign host URL with an existing local object → canon.
+        set_profile_media(
+            &pool,
+            &user.to_string(),
+            Some(&avatar_key),
+            Some(&format!("http://localhost:9200/swipe-media/{banner_key}")),
+        )
+        .await;
+        // A deliberate external avatar without our object prefix stays as-is.
+        set_profile_media(
+            &pool,
+            &other.to_string(),
+            Some("https://cdn.example.com/pic.png"),
+            Some(&format!(
+                "https://cdn.example.com/banners/{other}/missing.png"
+            )),
+        )
+        .await;
+
+        assert_eq!(repair_local_media_urls(&state).await.unwrap(), 1);
+
+        let (avatar, banner) = profile_media(&pool, &user.to_string()).await;
+        assert_eq!(
+            avatar.as_deref(),
+            Some(format!("{LOCAL_BASE}/{avatar_key}").as_str())
+        );
+        assert_eq!(
+            banner.as_deref(),
+            Some(format!("{LOCAL_BASE}/{banner_key}").as_str())
+        );
+
+        let (other_avatar, other_banner) = profile_media(&pool, &other.to_string()).await;
+        assert_eq!(
+            other_avatar.as_deref(),
+            Some("https://cdn.example.com/pic.png"),
+            "external avatar without a local file must never be rewritten"
+        );
+        assert_eq!(
+            other_banner.as_deref(),
+            Some(format!("https://cdn.example.com/banners/{other}/missing.png").as_str()),
+            "foreign URL without a local file stays untouched"
+        );
+
+        // Second startup: everything is on the active base (or intentionally
+        // external) → idempotent no-op.
         assert_eq!(repair_local_media_urls(&state).await.unwrap(), 0);
     }
 

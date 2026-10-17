@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO video_tags (video_id, tag) VALUES (?, 'ghost')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "da8f16ff0e4d17c4280db93c3eecec8364e8aa6c741777411fbf157569944504"
+}

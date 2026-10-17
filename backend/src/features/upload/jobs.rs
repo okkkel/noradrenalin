@@ -179,7 +179,10 @@ pub async fn find_job(pool: &SqlitePool, id: &str) -> Result<Option<UploadJobRow
 }
 
 /// Loads the full event history of a job in ascending order (SSE catch-up).
-pub async fn fetch_events(pool: &SqlitePool, job_id: &str) -> Result<Vec<JobEventRow>, sqlx::Error> {
+pub async fn fetch_events(
+    pool: &SqlitePool,
+    job_id: &str,
+) -> Result<Vec<JobEventRow>, sqlx::Error> {
     sqlx::query_as!(
         JobEventRow,
         r#"
@@ -290,6 +293,22 @@ pub async fn apply_transition_conn(
                 now,
             )
             .await?;
+
+            // Legacy videos get their job row created by `insert_job_conn`,
+            // which leaves `error_message` NULL; terminal transitions must
+            // still expose their reason through the status endpoint.
+            if let Some(error_message) = spec.error_message.as_deref() {
+                sqlx::query!(
+                    r#"
+                    UPDATE upload_jobs SET error_message = ? WHERE id = ?
+                    "#,
+                    error_message,
+                    job_id,
+                )
+                .execute(&mut *conn)
+                .await?;
+            }
+
             (job_id, creator_id)
         }
     };
@@ -530,10 +549,14 @@ mod tests {
         seed_video(&pool, video, user, "pending").await;
 
         // Legacy video without job row: the first transition pulls the job in.
-        let outcome = apply_transition(&pool, video, TransitionSpec::new(UploadJobStatus::Processing))
-            .await
-            .unwrap()
-            .expect("transition applied");
+        let outcome = apply_transition(
+            &pool,
+            video,
+            TransitionSpec::new(UploadJobStatus::Processing),
+        )
+        .await
+        .unwrap()
+        .expect("transition applied");
         assert_eq!(outcome.status, UploadJobStatus::Processing);
         assert_eq!(outcome.user_id, user.to_string());
 
@@ -551,10 +574,16 @@ mod tests {
         assert_eq!(video_status, "processing");
 
         // Ready transition carries the processed asset metadata.
-        let ready = apply_ready_transition(&pool, video, "http://media/videos/x/master.m3u8", Some("http://media/videos/x/thumb.jpg"), 42)
-            .await
-            .unwrap()
-            .expect("ready transition applied");
+        let ready = apply_ready_transition(
+            &pool,
+            video,
+            "http://media/videos/x/master.m3u8",
+            Some("http://media/videos/x/thumb.jpg"),
+            42,
+        )
+        .await
+        .unwrap()
+        .expect("ready transition applied");
         assert_eq!(ready.status, UploadJobStatus::Ready);
 
         let (job_status, error) = job_row(&pool, &video.to_string()).await;
@@ -577,7 +606,10 @@ mod tests {
         assert!(video_row.thumbnail_url.is_some());
 
         // Events: processing (from legacy insert) + ready, in chronological order.
-        assert_eq!(event_statuses(&pool, &video.to_string()).await, vec!["processing", "ready"]);
+        assert_eq!(
+            event_statuses(&pool, &video.to_string()).await,
+            vec!["processing", "ready"]
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -623,8 +655,14 @@ mod tests {
         assert_eq!(reconciled, 2);
 
         // Mapping pending ≡ queued, processing ≡ processing.
-        assert_eq!(event_statuses(&pool, &pending.to_string()).await, vec!["queued"]);
-        assert_eq!(event_statuses(&pool, &processing.to_string()).await, vec!["processing"]);
+        assert_eq!(
+            event_statuses(&pool, &pending.to_string()).await,
+            vec!["queued"]
+        );
+        assert_eq!(
+            event_statuses(&pool, &processing.to_string()).await,
+            vec!["processing"]
+        );
 
         let (status, _) = job_row(&pool, &pending.to_string()).await;
         assert_eq!(status, "queued");

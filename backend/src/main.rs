@@ -87,6 +87,8 @@ async fn main() -> anyhow::Result<()> {
     features::processing::worker::start_processing_worker(state.clone(), rx, tx.clone());
 
     let public_media_dir = state.config.storage_dir.join("videos");
+    let public_avatars_dir = state.config.storage_dir.join("avatars");
+    let public_banners_dir = state.config.storage_dir.join("banners");
 
     // Route topology is frozen in core/router.rs (wave-0 contract). The shared
     // AppState travels via a request extension so the builder stays state-free.
@@ -95,6 +97,16 @@ async fn main() -> anyhow::Result<()> {
         .nest_service(
             "/media/videos",
             tower_http::services::ServeDir::new(public_media_dir)
+                .append_index_html_on_directories(false),
+        )
+        .nest_service(
+            "/media/avatars",
+            tower_http::services::ServeDir::new(public_avatars_dir)
+                .append_index_html_on_directories(false),
+        )
+        .nest_service(
+            "/media/banners",
+            tower_http::services::ServeDir::new(public_banners_dir)
                 .append_index_html_on_directories(false),
         )
         .with_state(state.clone());
