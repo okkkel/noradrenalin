@@ -490,6 +490,31 @@ a {
 }
 
 /* ---------------------------------------------------------------------------
+ * Note — quiet inline explanation inside cards (e.g. features that are not
+ * delivered yet). The optional leading `.note__icon` is decorative; the copy
+ * carries the meaning.
+ * ---------------------------------------------------------------------------
+ */
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: theme('spacing.2');
+  padding: theme('spacing.3');
+  border: 1px solid theme('colors.border-subtle');
+  border-radius: theme('borderRadius.lg');
+  background-color: theme('colors.surface-high');
+  color: theme('colors.text-secondary');
+  font-size: theme('fontSize.caption-md[0]');
+  line-height: theme('fontSize.caption-md[1].lineHeight');
+}
+
+.note__icon {
+  flex-shrink: 0;
+  margin-top: theme('spacing[0.5]');
+  color: theme('colors.text-muted');
+}
+
+/* ---------------------------------------------------------------------------
  * Icon buttons — square, quiet actions (close, like, chat, …). Rendered
  * directly by features/`Modal`/`Dropdown`/`PlaybackControls`; use
  * `Button` with `size="icon"` for a labelled sage/dynamic action instead.
@@ -1827,4 +1852,25 @@ a {
 
 ::placeholder {
   color: theme('colors.text-muted');
+}
+
+/*
+ * ---------------------------------------------------------------------------
+ * Reduced motion (a11y) — honors the OS-level "reduce motion" setting.
+ * Animations and transitions collapse to ~0ms instead of being removed, so
+ * every state change stays instant while logic that waits on animation/timer
+ * phases (e.g. the Select close phase, which unmounts via a timer) keeps
+ * working unchanged. JS-driven smooth scrolling is short-circuited in
+ * `SettingsPage.jumpTo` via `matchMedia`.
+ * ---------------------------------------------------------------------------
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

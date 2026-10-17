@@ -16,11 +16,13 @@ import {
 /** Settings sections; every section owns its inline save status. */
 export type SettingsSectionId =
   | 'account'
+  | 'security'
   | 'privacy'
   | 'notifications'
   | 'playback'
   | 'language'
-  | 'danger';
+  | 'danger'
+  | 'about';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -45,17 +47,21 @@ export interface UseSettingsReturn {
   uploadAvatar: (file: File) => Promise<boolean>;
   /** Clears the avatar. */
   removeAvatar: () => Promise<boolean>;
+  /** Changes the password (password-based accounts only). */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
   /** Re-loads profile and settings. */
   reload: () => Promise<void>;
 }
 
 const SECTIONS: SettingsSectionId[] = [
   'account',
+  'security',
   'privacy',
   'notifications',
   'playback',
   'language',
   'danger',
+  'about',
 ];
 
 function emptyStatus(): Record<SettingsSectionId, SaveStatus> {
@@ -205,6 +211,23 @@ export function useSettings(): UseSettingsReturn {
     }
   }, [refreshCurrentUser, setSectionStatus, setSectionError]);
 
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<boolean> => {
+      setSectionStatus('security', 'saving');
+      setSectionError('security', null);
+      try {
+        await settingsService.changePassword(currentPassword, newPassword);
+        setSectionStatus('security', 'saved');
+        return true;
+      } catch (err) {
+        setSectionStatus('security', 'error');
+        setSectionError('security', messageOf(err, tRef.current('settings.error.password')));
+        return false;
+      }
+    },
+    [setSectionStatus, setSectionError]
+  );
+
   return {
     profile,
     settings,
@@ -216,6 +239,7 @@ export function useSettings(): UseSettingsReturn {
     saveAccount,
     uploadAvatar,
     removeAvatar,
+    changePassword,
     reload,
   };
 }

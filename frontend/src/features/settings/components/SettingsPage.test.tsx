@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { SettingsPage } from './SettingsPage';
 import { settingsService } from '../api/settingsService';
 import { profileService, type ProfileData } from '../../profile/api/profileService';
+import packageJson from '../../../../package.json';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
 // registered; unmount between tests explicitly.
@@ -13,6 +14,7 @@ vi.mock('../api/settingsService', () => ({
   settingsService: {
     fetchSettings: vi.fn(),
     updateSettings: vi.fn(),
+    changePassword: vi.fn(),
     deleteAccount: vi.fn(),
   },
 }));
@@ -42,6 +44,8 @@ const defaultSettings = {
   notifyEmail: false,
   notifyMentions: true,
   autoplayMuted: true,
+  autoplay: true,
+  loop: true,
 };
 
 const profile: ProfileData = {
@@ -110,6 +114,26 @@ describe('SettingsPage', () => {
     );
   });
 
+  it('persists the playback toggles autoplay and loop', async () => {
+    settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
+    profileApi.fetchMyProfile.mockResolvedValue(profile);
+    settingsApi.updateSettings
+      .mockResolvedValueOnce({ ...defaultSettings, autoplay: false })
+      .mockResolvedValueOnce({ ...defaultSettings, autoplay: false, loop: false });
+
+    render(<SettingsPage />);
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Autoplay' }));
+    await waitFor(() =>
+      expect(settingsApi.updateSettings).toHaveBeenCalledWith({ autoplay: false }),
+    );
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Loop videos' }));
+    await waitFor(() =>
+      expect(settingsApi.updateSettings).toHaveBeenCalledWith({ loop: false }),
+    );
+  });
+
   it('renders the Language section with the settings language controls', async () => {
     settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
     profileApi.fetchMyProfile.mockResolvedValue(profile);
@@ -120,16 +144,110 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('combobox', { name: 'App language' })).toBeTruthy();
   });
 
-  it('never renders the password section, even for password-based accounts', async () => {
+  it('marks the notification toggles as not delivered yet', async () => {
     settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
     profileApi.fetchMyProfile.mockResolvedValue(profile);
 
     render(<SettingsPage />);
-    await screen.findByRole('switch', { name: 'Private account' });
 
-    expect(screen.queryByText('Change password')).toBeNull();
+    const section = await screen.findByRole('region', { name: 'Notifications' });
+    expect(within(section).getByText('Coming soon')).toBeTruthy();
+    expect(within(section).getByText(/does not send notifications yet/i)).toBeTruthy();
+    // The toggles stay functional (selection is persisted).
+    expect(within(section).getByRole('switch', { name: 'Push notifications' })).toBeTruthy();
+  });
+
+  it('changes the password for password-based accounts', async () => {
+    settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
+    profileApi.fetchMyProfile.mockResolvedValue(profile);
+    settingsApi.changePassword.mockResolvedValue(undefined);
+
+    render(<SettingsPage />);
+
+    fireEvent.change(await screen.findByLabelText('Current password'), {
+      target: { value: 'old-secret-1' },
+    });
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'new-secret-1' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'new-secret-1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
+
+    await waitFor(() =>
+      expect(settingsApi.changePassword).toHaveBeenCalledWith('old-secret-1', 'new-secret-1'),
+    );
+    expect(
+      await screen.findByText('Password updated. All sessions were signed out.'),
+    ).toBeTruthy();
+  });
+
+  it('validates the password form before calling the API', async () => {
+    settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
+    profileApi.fetchMyProfile.mockResolvedValue(profile);
+
+    render(<SettingsPage />);
+
+    fireEvent.change(await screen.findByLabelText('Current password'), {
+      target: { value: 'old-secret-1' },
+    });
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'new-secret-1' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'other-secret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
+
+    expect(await screen.findByText('Passwords do not match')).toBeTruthy();
+    expect(settingsApi.changePassword).not.toHaveBeenCalled();
+  });
+
+  it('shows the server error when the password change fails', async () => {
+    settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
+    profileApi.fetchMyProfile.mockResolvedValue(profile);
+    settingsApi.changePassword.mockRejectedValue(new Error('Current password is incorrect'));
+
+    render(<SettingsPage />);
+
+    fireEvent.change(await screen.findByLabelText('Current password'), {
+      target: { value: 'wrong-secret' },
+    });
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'new-secret-1' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'new-secret-1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
+
+    expect(await screen.findByText('Current password is incorrect')).toBeTruthy();
+  });
+
+  it('shows the Google note instead of the password form for Google-only accounts', async () => {
+    settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
+    profileApi.fetchMyProfile.mockResolvedValue({ ...profile, hasPassword: false });
+
+    render(<SettingsPage />);
+
+    expect(
+      await screen.findByText('You signed in with Google, so your account has no password.'),
+    ).toBeTruthy();
     expect(screen.queryByLabelText('Current password')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Update password' })).toBeNull();
+  });
+
+  it('renders the About & Legal section with app name, version and license note', async () => {
+    settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
+    profileApi.fetchMyProfile.mockResolvedValue(profile);
+
+    render(<SettingsPage />);
+
+    const section = await screen.findByRole('region', { name: 'About & Legal' });
+    expect(within(section).getByText('Swipe')).toBeTruthy();
+    expect(within(section).getByText(`v${packageJson.version}`)).toBeTruthy();
+    expect(within(section).getByText('Not specified yet')).toBeTruthy();
   });
 
   it('deletes the account only after confirmation with the password', async () => {

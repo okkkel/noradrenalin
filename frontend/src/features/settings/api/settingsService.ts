@@ -15,6 +15,10 @@ export interface UserSettingsDto {
   notifyMentions: boolean;
   /** Playback preference: start videos muted. */
   autoplayMuted: boolean;
+  /** Playback preference: videos start playing automatically in feeds. */
+  autoplay: boolean;
+  /** Playback preference: repeat the current video when it ends. */
+  loop: boolean;
 }
 
 /** Partial update of `PUT /api/users/me/settings` (omitted fields unchanged). */
@@ -122,6 +126,18 @@ export const settingsService = {
   /** Partial settings update; returns the full stored settings. */
   async updateSettings(patch: UpdateSettingsPatch): Promise<UserSettingsDto> {
     return jsonRequest<UserSettingsDto>('PUT', '/api/users/me/settings', JSON.stringify(patch));
+  },
+
+  /**
+   * Changes the password (`POST /api/users/me/password`, 204).
+   *
+   * Only available for password-based accounts; the backend revokes all
+   * refresh tokens after a successful change (other sessions are signed out).
+   */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    return unwrap(
+      await apiClient.post<void>('/api/users/me/password', { currentPassword, newPassword })
+    );
   },
 
   /**

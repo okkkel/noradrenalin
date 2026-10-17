@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Button, Input, Modal, Select, Textarea, Toggle } from '../../../core/ui';
+import { Avatar, Badge, Button, Icon, Input, Modal, Select, Textarea, Toggle } from '../../../core/ui';
+import packageJson from '../../../../package.json';
 import {
   settingsService,
   type DmPolicy,
@@ -11,11 +12,13 @@ import { useSettings, type SaveStatus, type SettingsSectionId } from '../hooks/u
 
 const SECTIONS: Array<{ id: SettingsSectionId; labelKey: string }> = [
   { id: 'account', labelKey: 'settings.section.account' },
+  { id: 'security', labelKey: 'settings.section.security' },
   { id: 'privacy', labelKey: 'settings.section.privacy' },
   { id: 'notifications', labelKey: 'settings.section.notifications' },
   { id: 'playback', labelKey: 'settings.section.playback' },
-  { id: 'language', labelKey: 'settings.language.title' },
+  { id: 'language', labelKey: 'settings.section.language' },
   { id: 'danger', labelKey: 'settings.section.danger' },
+  { id: 'about', labelKey: 'settings.section.about' },
 ];
 
 const DM_OPTIONS = [
@@ -26,10 +29,23 @@ const DM_OPTIONS = [
 
 const USERNAME_PATTERN = /^[a-z0-9._]{3,30}$/;
 const MAX_BIO_CHARS = 160;
+const MIN_PASSWORD_CHARS = 8;
 
 /** DOM id of a settings section (also used by the scroll spy). */
 function sectionDomId(id: SettingsSectionId): string {
   return `settings-${id}`;
+}
+
+/**
+ * True when the OS asks for reduced motion; guarded because jsdom (unit tests)
+ * has no `window.matchMedia`.
+ */
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 }
 
 /**
@@ -86,6 +102,7 @@ function SectionStatusLabel({ status }: { status: SaveStatus }) {
 function SettingsSection({
   id,
   title,
+  badge,
   status,
   error,
   danger = false,
@@ -93,6 +110,8 @@ function SettingsSection({
 }: {
   id: SettingsSectionId;
   title: string;
+  /** Optional quiet label next to the title (e.g. "Coming soon"). */
+  badge?: ReactNode;
   status: SaveStatus;
   error: string | null;
   danger?: boolean;
@@ -107,9 +126,12 @@ function SettingsSection({
       }`}
     >
       <div className="flex items-center justify-between gap-4 mb-5">
-        <h2 className={`text-heading-md font-semibold ${danger ? 'text-error' : 'text-text-primary'}`}>
-          {title}
-        </h2>
+        <div className="flex items-center gap-3 min-w-0">
+          <h2 className={`text-heading-md font-semibold ${danger ? 'text-error' : 'text-text-primary'}`}>
+            {title}
+          </h2>
+          {badge}
+        </div>
         <SectionStatusLabel status={status} />
       </div>
       <div className="space-y-5">{children}</div>
@@ -160,6 +182,7 @@ export function SettingsPage() {
     saveAccount,
     uploadAvatar,
     removeAvatar,
+    changePassword,
     reload,
   } = useSettings();
 
@@ -168,6 +191,11 @@ export function SettingsPage() {
   const [username, setUsername] = useState('');
   const [bio, setBio] = useState('');
   const [accountValidationError, setAccountValidationError] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -188,7 +216,10 @@ export function SettingsPage() {
   const jumpTo = (id: SettingsSectionId) => {
     document
       .getElementById(sectionDomId(id))
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      ?.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'start',
+      });
   };
 
   const handleSaveAccount = async (event: FormEvent) => {
@@ -222,6 +253,32 @@ export function SettingsPage() {
       patch.username = normalisedUsername;
     }
     await saveAccount(patch);
+  };
+
+  const handleChangePassword = async (event: FormEvent) => {
+    event.preventDefault();
+    setPasswordChanged(false);
+    if (!currentPassword) {
+      setPasswordError(t('settings.security.password.error.current'));
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_CHARS) {
+      setPasswordError(t('settings.security.password.error.min'));
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError(t('settings.security.password.error.match'));
+      return;
+    }
+
+    setPasswordError(null);
+    const ok = await changePassword(currentPassword, newPassword);
+    if (ok) {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordChanged(true);
+    }
   };
 
   const handleDeleteAccount = async () => {
@@ -386,6 +443,81 @@ export function SettingsPage() {
           </SettingsSection>
 
           <SettingsSection
+            id="security"
+            title={t('settings.section.security')}
+            status={status.security}
+            error={errors.security}
+          >
+            {profile.hasPassword ? (
+              <form onSubmit={handleChangePassword} className="space-y-5">
+                <h3 className="text-body-md font-semibold text-text-primary">
+                  {t('settings.security.password.title')}
+                </h3>
+                <Input
+                  label={t('settings.security.password.current')}
+                  type="password"
+                  value={currentPassword}
+                  onChange={(event) => {
+                    setPasswordChanged(false);
+                    setCurrentPassword(event.target.value);
+                  }}
+                  autoComplete="current-password"
+                />
+                <Input
+                  label={t('settings.security.password.new')}
+                  type="password"
+                  value={newPassword}
+                  onChange={(event) => {
+                    setPasswordChanged(false);
+                    setNewPassword(event.target.value);
+                  }}
+                  hint={t('settings.security.password.hint')}
+                  autoComplete="new-password"
+                />
+                <Input
+                  label={t('settings.security.password.confirm')}
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(event) => {
+                    setPasswordChanged(false);
+                    setConfirmPassword(event.target.value);
+                  }}
+                  autoComplete="new-password"
+                />
+                {passwordError && (
+                  <p className="text-caption-md text-error" role="alert">{passwordError}</p>
+                )}
+                {passwordChanged && (
+                  <p className="text-caption-md text-primary" role="status">
+                    {t('settings.security.password.success')}
+                  </p>
+                )}
+                <p className="text-caption-sm text-text-secondary">
+                  {t('settings.security.password.sessions')}
+                </p>
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    loading={status.security === 'saving'}
+                  >
+                    {t('settings.security.password.update')}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="note">
+                <Icon name="info" className="note__icon" />
+                <span>{t('settings.security.google')}</span>
+              </div>
+            )}
+            <div className="note">
+              <Icon name="devices" className="note__icon" />
+              <span>{t('settings.security.sessions.hint')}</span>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection
             id="privacy"
             title={t('settings.section.privacy')}
             status={status.privacy}
@@ -430,9 +562,16 @@ export function SettingsPage() {
           <SettingsSection
             id="notifications"
             title={t('settings.section.notifications')}
+            badge={
+              <Badge variant="outline" size="sm">{t('settings.notifications.soon')}</Badge>
+            }
             status={status.notifications}
             error={errors.notifications}
           >
+            <div className="note">
+              <Icon name="info" className="note__icon" />
+              <span>{t('settings.notifications.unavailable')}</span>
+            </div>
             <SettingRow
               label={t('settings.notifications.push')}
               hint={t('settings.notifications.push.hint')}
@@ -474,6 +613,16 @@ export function SettingsPage() {
             error={errors.playback}
           >
             <SettingRow
+              label={t('settings.playback.autoplay')}
+              hint={t('settings.playback.autoplay.hint')}
+            >
+              <Toggle
+                checked={settings.autoplay}
+                onChange={(checked) => void updateSettings('playback', { autoplay: checked })}
+                ariaLabel={t('settings.playback.autoplay')}
+              />
+            </SettingRow>
+            <SettingRow
               label={t('settings.playback.muted')}
               hint={t('settings.playback.muted.hint')}
             >
@@ -483,11 +632,21 @@ export function SettingsPage() {
                 ariaLabel={t('settings.playback.muted')}
               />
             </SettingRow>
+            <SettingRow
+              label={t('settings.playback.loop')}
+              hint={t('settings.playback.loop.hint')}
+            >
+              <Toggle
+                checked={settings.loop}
+                onChange={(checked) => void updateSettings('playback', { loop: checked })}
+                ariaLabel={t('settings.playback.loop')}
+              />
+            </SettingRow>
           </SettingsSection>
 
           <SettingsSection
             id="language"
-            title={t('settings.language.title')}
+            title={t('settings.section.language')}
             status={status.language}
             error={errors.language}
           >
@@ -528,6 +687,34 @@ export function SettingsPage() {
               >
                 {t('settings.danger.delete.title')}
               </Button>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection
+            id="about"
+            title={t('settings.section.about')}
+            status={status.about}
+            error={errors.about}
+          >
+            <div className="flex flex-col gap-1">
+              <span className="text-body-lg font-semibold text-text-primary">
+                {t('settings.about.app_name')}
+              </span>
+              <p className="text-body-sm text-text-secondary">
+                {t('settings.about.description')}
+              </p>
+            </div>
+            <SettingRow label={t('settings.about.version')}>
+              <span className="text-body-sm text-text-secondary">v{packageJson.version}</span>
+            </SettingRow>
+            <SettingRow label={t('settings.about.license')}>
+              <span className="text-body-sm text-text-muted">
+                {t('settings.about.license.none')}
+              </span>
+            </SettingRow>
+            <div className="note">
+              <Icon name="gavel" className="note__icon" />
+              <span>{t('settings.about.legal_note')}</span>
             </div>
           </SettingsSection>
         </main>
