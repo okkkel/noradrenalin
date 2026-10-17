@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import type { Video } from '../../../core/types';
 import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
@@ -7,6 +7,7 @@ import { Icon } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { formatDuration } from '../../../core/utils/format';
 import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
+import { useVideoFrameInsets } from '../hooks/useVideoFrameInsets';
 import { useVideoOrientation } from '../hooks/useVideoOrientation';
 import {
   InteractionRail,
@@ -72,6 +73,7 @@ export function FeedVideoItem({
 }: FeedVideoItemProps) {
   const { t } = useTranslation();
   const playerRef = useRef<VideoPlayerHandle>(null);
+  const playerBoxRef = useRef<HTMLDivElement>(null);
   const [stats, setStats] = useState<InteractionStats | null>(null);
   const [shareDialogUrl, setShareDialogUrl] = useState<string | null>(null);
   const statsRequestedRef = useRef(false);
@@ -86,8 +88,26 @@ export function FeedVideoItem({
     setCurrentTime,
     setDuration,
   } = useVideoPlayer(true);
-  const { orientation, reportSize } = useVideoOrientation(video);
+  const { orientation, reportSize, frameAspectRatio } = useVideoOrientation(video);
   const wide = orientation === 'landscape';
+  const frameInsets = useVideoFrameInsets({
+    enabled: wide,
+    frameAspectRatio,
+    boxRef: playerBoxRef,
+  });
+  /**
+   * Wide stages center the `contain`-fitted frame between letterbox bars: the
+   * custom properties push the rail (and the overlay's reserved strip) past
+   * the bars onto the frame's actual edge. Portrait stages use the static
+   * insets of `.feed-rail`/`.feed-overlay`.
+   */
+  const railFrameVars =
+    wide && frameInsets && (frameInsets.x > 0 || frameInsets.y > 0)
+      ? ({
+          '--feed-rail-inset-x': `${frameInsets.x}px`,
+          '--feed-rail-inset-y': `${frameInsets.y}px`,
+        } as CSSProperties)
+      : undefined;
 
   // Autoplay: start as soon as the item becomes engaged — but wait for the
   // real preference and never override an explicit user start.
@@ -209,6 +229,7 @@ export function FeedVideoItem({
       dislikeCount: 0,
       shareCount: video.shareCount ?? 0,
       commentCount: video.commentCount ?? 0,
+      savesCount: video.savesCount ?? 0,
       myReaction: null,
     };
   }, [stats, video]);
@@ -235,7 +256,11 @@ export function FeedVideoItem({
             src={video.thumbnailUrl}
           />
         )}
-        <div className={wide ? 'feed-player feed-player--wide group' : 'feed-player group'}>
+        <div
+          className={wide ? 'feed-player feed-player--wide group' : 'feed-player group'}
+          ref={playerBoxRef}
+          style={railFrameVars}
+        >
           <VideoPlayer
             active={active}
             className="absolute inset-0"
@@ -256,8 +281,9 @@ export function FeedVideoItem({
           {/* Letterbox tint + bottom scrim */}
           <div className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-gradient-video-end via-transparent to-transparent" />
 
-          {/* Bottom overlay — creator, caption and playback controls */}
-          <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-b from-gradient-video-start to-gradient-video-end p-4">
+          {/* Bottom overlay — creator, caption and playback controls. The
+              overlay's own padding keeps the rail strip on the right free. */}
+          <div className="feed-overlay pointer-events-none absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-b from-gradient-video-start to-gradient-video-end">
             <div className="pointer-events-auto mb-2 flex items-center gap-2">
               <Link
                 className="truncate text-body-md font-semibold text-text-primary hover:underline"
@@ -303,19 +329,19 @@ export function FeedVideoItem({
           >
             <Icon className="text-icon-2xl" name={paused ? 'play_arrow' : 'pause'} />
           </button>
-        </div>
-      </div>
 
-      {/* Interaction rail */}
-      <div className="feed-rail">
-        <InteractionRail
-          author={video.author}
-          shareUrl={video.shareUrl}
-          stats={interactionStats}
-          videoId={video.id}
-          onOpenComments={() => onOpenComments(video.id, interactionStats.commentCount)}
-          onShareResolved={handleShareRequest}
-        />
+          {/* Interaction rail — anchored to the video rectangle, bottom-right */}
+          <div className="feed-rail">
+            <InteractionRail
+              author={video.author}
+              shareUrl={video.shareUrl}
+              stats={interactionStats}
+              videoId={video.id}
+              onOpenComments={() => onOpenComments(video.id, interactionStats.commentCount)}
+              onShareResolved={handleShareRequest}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Fallback share sheet (native share is attempted first) */}

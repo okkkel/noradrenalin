@@ -68,6 +68,29 @@ describe('useVideoOrientation', () => {
     expect(result.current.orientation).toBe('portrait');
   });
 
+  it('exposes the measured frame aspect ratio for rail anchoring', async () => {
+    stubImageSize(1920, 1080);
+    const { result } = renderHook(() =>
+      useVideoOrientation({ thumbnailUrl: 'http://localhost/land.jpg' }),
+    );
+
+    // No measurement yet → no ratio (callers must fall back).
+    expect(result.current.frameAspectRatio).toBeNull();
+
+    await waitFor(() => expect(result.current.frameAspectRatio).toBeCloseTo(16 / 9));
+  });
+
+  it('reports the aspect ratio from the media metadata fallback too', () => {
+    const { result } = renderHook(() => useVideoOrientation({ thumbnailUrl: null }));
+
+    act(() => result.current.reportSize(1080, 1920));
+    expect(result.current.frameAspectRatio).toBeCloseTo(9 / 16);
+
+    // Unusable measurements leave the previous ratio untouched.
+    act(() => result.current.reportSize(0, 0));
+    expect(result.current.frameAspectRatio).toBeCloseTo(9 / 16);
+  });
+
   it('corrects items without a thumbnail from the media metadata', () => {
     const { result } = renderHook(() => useVideoOrientation({ thumbnailUrl: null }));
 

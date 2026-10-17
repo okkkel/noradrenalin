@@ -211,6 +211,71 @@ describe('FeedPage', () => {
     expect(container.querySelector('.feed-backdrop')).toBeNull();
   });
 
+  it('anchors the interaction rail inside the portrait video rectangle', async () => {
+    stubImageSize(1080, 1920);
+    const { container } = renderFeed();
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const player = container.querySelector('.feed-player');
+    expect(player).toBeTruthy();
+    expect(container.querySelector('.feed-player--wide')).toBeNull();
+
+    // The rail lives inside the 9:16 player box (not in a column beside the
+    // stage, where it used to stick to the window edge).
+    const rail = player?.querySelector('.feed-rail');
+    expect(rail).toBeTruthy();
+    expect(rail?.querySelector('[data-purpose="interaction-rail"]')).toBeTruthy();
+    expect(container.querySelector('.feed-item')?.querySelector(':scope > .feed-rail')).toBeNull();
+
+    // Portrait keeps the static CSS inset — no inline letterbox offset.
+    expect((rail as HTMLElement).style.right).toBe('');
+  });
+
+  it('keeps the rail inside the wide stage for landscape videos', async () => {
+    stubImageSize(1920, 1080);
+    const { container } = renderFeed();
+
+    await waitFor(() => expect(container.querySelector('.feed-player--wide')).toBeTruthy());
+
+    const rail = container
+      .querySelector('.feed-player--wide')
+      ?.querySelector('.feed-rail');
+    expect(rail).toBeTruthy();
+    expect(rail?.querySelector('[data-purpose="interaction-rail"]')).toBeTruthy();
+
+    // jsdom reports a zero-sized box, so the measured letterbox is zero and
+    // the static CSS inset applies (no inline override).
+    expect((rail as HTMLElement).style.right).toBe('');
+  });
+
+  it('shows the saves counter from the stats response', async () => {
+    api.getStats.mockResolvedValue({
+      viewCount: 10,
+      likeCount: 4,
+      dislikeCount: 1,
+      shareCount: 2,
+      commentCount: 7,
+      savesCount: 3,
+      myReaction: null,
+      saved: false,
+    });
+
+    renderFeed();
+
+    await waitFor(() => expect(screen.getByText('3')).toBeTruthy());
+  });
+
+  it('falls back to zero saves while the backend does not deliver savesCount', () => {
+    renderFeed();
+
+    // The default stats mock carries no savesCount (dev server may lag).
+    const saveGroup = screen.getByRole('button', { name: 'Save video' }).closest('.rail__group');
+    expect(saveGroup?.querySelector('.rail__count')?.textContent).toBe('0');
+  });
+
   it('links the creator handle to the profile and shows the caption', () => {
     renderFeed();
 

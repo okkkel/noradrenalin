@@ -13,6 +13,11 @@ import type { ApiResult } from '../../../core/types';
 /** Response of `POST/DELETE /api/videos/{id}/save` (idempotent). */
 export interface SaveResponse {
   saved: boolean;
+  /**
+   * Total number of saves, when the backend delivers it (camelCase, integer).
+   * Optional: the rail keeps its optimistic counter when the field is absent.
+   */
+  savesCount?: number;
 }
 
 /** Builds headers with the stored access token (when present). */

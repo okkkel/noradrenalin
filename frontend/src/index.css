@@ -2061,6 +2061,9 @@ a {
  * `.feed-player--wide`: the box fills the whole stage (still `contain`, so
  * the frame is centered as large as fits) and `.feed-backdrop` — the poster
  * scaled to `cover`, blurred and dimmed — calmly fills the empty bars.
+ * The interaction rail (`.feed-rail`) is absolutely positioned inside
+ * `.feed-player`, so it always sits on the video rectangle, not on the window
+ * edge; wide stages add the measured letterbox bars via custom properties.
  * ---------------------------------------------------------------------------
  */
 .feed-root {
@@ -2132,11 +2135,96 @@ a {
   pointer-events: none;
 }
 
+/*
+ * Bottom overlay of a feed item (creator, caption, playback controls). The
+ * asymmetric padding reserves the rail strip on the right so the controls
+ * never run under the action column; `--feed-rail-inset-x` (wide stages) adds
+ * the measured letterbox bar to that reservation.
+ */
+.feed-overlay {
+  padding: theme('spacing.4');
+  padding-right: calc(theme('spacing.3') + theme('spacing.12') + var(--feed-rail-inset-x, 0px));
+}
+
+/*
+ * Interaction rail — anchored to the video rectangle (TikTok style). The rail
+ * lives inside `.feed-player` (the actual video box), so it overlays the
+ * frame's right edge, bottom-near. `--feed-rail-inset-x/y` is set by
+ * `FeedVideoItem` from the measured letterbox bars of a wide stage, pushing
+ * the rail past the bars onto the frame's edge instead of the window edge.
+ */
 .feed-rail {
+  position: absolute;
+  right: calc(theme('spacing.3') + var(--feed-rail-inset-x, 0px));
+  bottom: calc(theme('spacing.4') + var(--feed-rail-inset-y, 0px));
+  z-index: 30;
+}
+
+/*
+ * Rail internals (`InteractionRail`): one column of quiet icon actions, no
+ * boxes — readability over the video comes from one shared drop shadow. The
+ * rhythm (group gap / icon-counter gap) and the single icon size live here.
+ */
+.rail {
   display: flex;
-  flex: 0 0 auto;
+  flex-direction: column;
   align-items: center;
-  padding-right: theme('spacing.2');
+  gap: theme('spacing.3');
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
+}
+
+.rail__group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: theme('spacing.1');
+}
+
+.rail__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: theme('spacing.9');
+  height: theme('spacing.9');
+  border: none;
+  border-radius: theme('borderRadius.pill');
+  background-color: transparent;
+  color: theme('colors.text-primary');
+  transition:
+    color theme('transitionDuration.fast') ease,
+    background-color theme('transitionDuration.fast') ease,
+    transform theme('transitionDuration.fast') ease;
+}
+
+/* One icon size for every action, independent of per-call defaults. */
+.rail__action .icon {
+  font-size: theme('fontSize.icon-lg');
+}
+
+.rail__action:hover:not(:disabled) {
+  color: theme('colors.primary');
+}
+
+.rail__action:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.rail__action:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.rail__action--active {
+  color: theme('colors.primary');
+}
+
+/* Counter directly under the icon: one type style, tabular digits. */
+.rail__count {
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  font-weight: 600;
+  color: theme('colors.text-primary');
+  font-variant-numeric: tabular-nums;
 }
 
 /* Global focus style driven by design tokens */

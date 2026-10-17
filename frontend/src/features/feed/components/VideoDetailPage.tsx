@@ -147,6 +147,7 @@ export function VideoDetailPage() {
       dislikeCount: 0,
       shareCount: video?.shareCount ?? 0,
       commentCount: video?.commentCount ?? 0,
+      savesCount: video?.savesCount ?? 0,
       myReaction: null,
     };
   }, [stats, video]);

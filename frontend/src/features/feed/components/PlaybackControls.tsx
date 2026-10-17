@@ -1,4 +1,11 @@
-import { useCallback, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useCallback,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react';
 import { useTranslation } from '../../../core/i18n';
 import { Icon } from '../../../core/ui';
 
@@ -20,9 +27,21 @@ const SEEK_STEP_SECONDS = 5;
 /**
  * Clickable/seekable progress bar (design: hairline track, sage fill, no
  * shadow). Exposed as a slider for keyboard users (arrows, Home/End).
+ *
+ * Drag scrubbing (pointer events — mouse and touch): `pointerdown` on the bar
+ * seeks immediately, `pointermove` scrubs live through the existing `onSeek`
+ * player flow (the parent mirrors position/time as a preview) and `pointerup`
+ * finalises the seek. `touch-action: none` keeps the snap feed from scrolling
+ * underneath the drag. Click and keyboard behaviour are unchanged.
  */
 export function SeekBar({ currentTime, duration, onSeek, className = '' }: SeekBarProps) {
   const { t } = useTranslation();
+  const [dragging, setDragging] = useState(false);
+  /** Set synchronously on pointerdown — the state value lags fast moves. */
+  const draggingRef = useRef(false);
+  /** Latest scrub position, re-applied on release ("let go"). */
+  const lastTimeRef = useRef<number | null>(null);
+
   const hasDuration = Number.isFinite(duration) && duration > 0;
   const percent = hasDuration
     ? Math.min(Math.max((currentTime / duration) * 100, 0), 100)
@@ -35,6 +54,64 @@ export function SeekBar({ currentTime, duration, onSeek, className = '' }: SeekB
     },
     [duration, hasDuration, onSeek],
   );
+
+  /** Target position for a pointer at `clientX` (`null` without geometry). */
+  const timeFromPointer = (element: HTMLElement, clientX: number): number | null => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0) return null;
+    const ratio = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
+    return ratio * duration;
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!hasDuration) return;
+    const element = event.currentTarget;
+    draggingRef.current = true;
+    setDragging(true);
+    // Pointer capture keeps move/up on the bar even when the pointer leaves
+    // it mid-drag (guarded: some environments lack/deny capture).
+    if (typeof element.setPointerCapture === 'function') {
+      try {
+        element.setPointerCapture(event.pointerId);
+      } catch {
+        // Unknown pointer id — handlers still work without capture.
+      }
+    }
+    const target = timeFromPointer(element, event.clientX);
+    if (target !== null) {
+      lastTimeRef.current = target;
+      seekTo(target);
+    }
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    const target = timeFromPointer(event.currentTarget, event.clientX);
+    if (target === null) return;
+    lastTimeRef.current = target;
+    seekTo(target);
+  };
+
+  /**
+   * Ends the drag; `commit` re-applies the final position ("let go") — from
+   * the release event when available, otherwise from the last move.
+   */
+  const endDrag = (
+    commit: boolean,
+    release?: { clientX: number; element: HTMLElement },
+  ) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    setDragging(false);
+    let final = lastTimeRef.current;
+    lastTimeRef.current = null;
+    if (!commit || final === null) return;
+    if (release) {
+      const fresh = timeFromPointer(release.element, release.clientX);
+      if (fresh !== null) final = fresh;
+    }
+    seekTo(final);
+  };
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!hasDuration) return;
@@ -73,9 +150,15 @@ export function SeekBar({ currentTime, duration, onSeek, className = '' }: SeekB
       aria-valuemax={Math.round(duration)}
       aria-valuemin={0}
       aria-valuenow={Math.round(currentTime)}
-      className={`group/seek relative flex h-4 cursor-pointer items-center ${className}`}
+      className={`group/seek relative flex h-4 cursor-pointer touch-none select-none items-center ${className}`}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
+      onPointerCancel={() => endDrag(false)}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(event) =>
+        endDrag(true, { clientX: event.clientX, element: event.currentTarget })
+      }
       role="slider"
       tabIndex={0}
     >
@@ -85,6 +168,14 @@ export function SeekBar({ currentTime, duration, onSeek, className = '' }: SeekB
           style={{ width: `${percent}%` }}
         />
       </div>
+      {/* Drag affordance: a small handle appears on hover/focus/drag. */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary transition-opacity ${
+          dragging ? 'opacity-100' : 'opacity-0 group-hover/seek:opacity-100'
+        }`}
+        style={{ left: `${percent}%` }}
+      />
     </div>
   );
 }

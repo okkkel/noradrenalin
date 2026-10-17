@@ -60,6 +60,65 @@ describe('SeekBar', () => {
 
     expect(onSeek).not.toHaveBeenCalled();
   });
+
+  it('scrubs with a pointer drag: down seeks at once, move follows, up finalises', () => {
+    const onSeek = vi.fn();
+    render(<SeekBar currentTime={0} duration={100} onSeek={onSeek} />);
+
+    const slider = screen.getByRole('slider', { name: 'Seek' });
+    mockRect(slider, 200);
+
+    // Pointerdown sets the position immediately (live preview).
+    fireEvent.pointerDown(slider, { clientX: 20, pointerId: 1 });
+    expect(onSeek).toHaveBeenLastCalledWith(10);
+
+    // Pointermove keeps scrubbing.
+    fireEvent.pointerMove(slider, { clientX: 100, pointerId: 1 });
+    expect(onSeek).toHaveBeenLastCalledWith(50);
+
+    // Beyond the right edge clamps to the duration.
+    fireEvent.pointerMove(slider, { clientX: 260, pointerId: 1 });
+    expect(onSeek).toHaveBeenLastCalledWith(100);
+
+    // Pointerup finalises the last position ("let go").
+    fireEvent.pointerUp(slider, { clientX: 260, pointerId: 1 });
+    expect(onSeek).toHaveBeenLastCalledWith(100);
+    expect(onSeek).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not seek on pointer moves without an active drag', () => {
+    const onSeek = vi.fn();
+    render(<SeekBar currentTime={0} duration={100} onSeek={onSeek} />);
+
+    const slider = screen.getByRole('slider', { name: 'Seek' });
+    mockRect(slider, 200);
+
+    fireEvent.pointerMove(slider, { clientX: 100, pointerId: 1 });
+    fireEvent.pointerUp(slider, { clientX: 100, pointerId: 1 });
+
+    expect(onSeek).not.toHaveBeenCalled();
+  });
+
+  it('ignores drags while the duration is unknown', () => {
+    const onSeek = vi.fn();
+    render(<SeekBar currentTime={0} duration={0} onSeek={onSeek} />);
+
+    const slider = screen.getByRole('slider', { name: 'Seek' });
+    mockRect(slider, 200);
+
+    fireEvent.pointerDown(slider, { clientX: 20, pointerId: 1 });
+    fireEvent.pointerMove(slider, { clientX: 100, pointerId: 1 });
+    fireEvent.pointerUp(slider, { clientX: 100, pointerId: 1 });
+
+    expect(onSeek).not.toHaveBeenCalled();
+  });
+
+  it('disables native touch panning so the feed does not scroll while dragging', () => {
+    render(<SeekBar currentTime={0} duration={100} onSeek={vi.fn()} />);
+
+    const slider = screen.getByRole('slider', { name: 'Seek' });
+    expect(slider.className).toContain('touch-none');
+  });
 });
 
 describe('MuteToggle', () => {

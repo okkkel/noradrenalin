@@ -23,6 +23,11 @@ export interface InteractionStats {
   myReaction: 'like' | 'dislike' | null;
   /** Wave-2 addendum: viewer's bookmark state (`GET /stats`). */
   saved?: boolean;
+  /**
+   * Total number of saves. Added by the backend alongside `saved`; optional so
+   * the rail renders `0` until the field is delivered (no hard dependency).
+   */
+  savesCount?: number;
 }
 
 /** Minimal creator info shown pinned at the top of the rail. */
@@ -63,17 +68,12 @@ function statsChanged(a: InteractionStats, b: InteractionStats): boolean {
     a.shareCount !== b.shareCount ||
     a.commentCount !== b.commentCount ||
     a.myReaction !== b.myReaction ||
-    (a.saved ?? false) !== (b.saved ?? false)
+    (a.saved ?? false) !== (b.saved ?? false) ||
+    (a.savesCount ?? 0) !== (b.savesCount ?? 0)
   );
 }
 
-/** Shared classes for the 36px icon actions (design: hairline, no shadow). */
-const actionButtonClass =
-  'flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-surface-elevated/80 transition-all duration-fast active:scale-95 disabled:opacity-60';
-const activeColor = 'text-primary';
-const inactiveColor = 'text-text-secondary hover:text-text-primary hover:bg-surface-elevated';
-
-/** One labelled icon action of the rail. */
+/** One labelled icon action of the rail (no box — the shadow carries contrast). */
 function RailAction({
   label,
   active = false,
@@ -93,7 +93,7 @@ function RailAction({
     <button
       aria-label={label}
       aria-pressed={pressed}
-      className={`${actionButtonClass} ${active ? activeColor : inactiveColor}`}
+      className={`rail__action ${active ? 'rail__action--active' : ''}`}
       disabled={disabled}
       onClick={onClick}
       type="button"
@@ -105,11 +105,7 @@ function RailAction({
 
 /** Counter under an action button. */
 function RailCount({ children }: { children: ReactNode }) {
-  return (
-    <span className="text-caption-xs font-semibold text-text-primary/90 tabular-nums">
-      {children}
-    </span>
-  );
+  return <span className="rail__count">{children}</span>;
 }
 
 /**
@@ -189,14 +185,26 @@ export function InteractionRail({
 
     const previous = current;
     const nextSaved = !(current.saved ?? false);
-    setCurrent((prev) => ({ ...prev, saved: nextSaved }));
+    // Optimistic like/share behaviour: flip the state and move the counter
+    // right away (clamped at zero), roll both back when the server rejects.
+    setCurrent((prev) => ({
+      ...prev,
+      saved: nextSaved,
+      savesCount: Math.max((prev.savesCount ?? 0) + (nextSaved ? 1 : -1), 0),
+    }));
     setPendingSave(true);
 
     const result = nextSaved ? await saveApi.save(videoId) : await saveApi.unsave(videoId);
     setPendingSave(false);
 
     if (result.ok) {
-      setCurrent((prev) => ({ ...prev, saved: result.data.saved }));
+      setCurrent((prev) => ({
+        ...prev,
+        saved: result.data.saved,
+        // Authoritative when the backend delivers it; otherwise keep the
+        // optimistic value (dev server may not send `savesCount` yet).
+        savesCount: result.data.savesCount ?? prev.savesCount,
+      }));
     } else {
       logger.warn('InteractionRail', 'Save toggle failed, rolling back', {
         videoId,
@@ -213,10 +221,11 @@ export function InteractionRail({
   const liked = current.myReaction === 'like';
   const disliked = current.myReaction === 'dislike';
   const saved = current.saved ?? false;
+  const savesCount = current.savesCount ?? 0;
 
   return (
     <aside
-      className="flex flex-col items-center gap-3 p-2"
+      className="rail"
       data-video-id={videoId}
       data-purpose="interaction-rail"
     >
@@ -236,7 +245,7 @@ export function InteractionRail({
         </Link>
       )}
 
-      <div className="flex flex-col items-center gap-1">
+      <div className="rail__group">
         <RailAction
           active={liked}
           disabled={pending}
@@ -249,7 +258,7 @@ export function InteractionRail({
         <RailCount>{formatCount(current.likeCount)}</RailCount>
       </div>
 
-      <div className="flex flex-col items-center gap-1">
+      <div className="rail__group">
         <RailAction
           active={disliked}
           disabled={pending}
@@ -262,14 +271,14 @@ export function InteractionRail({
         <RailCount>{formatCount(current.dislikeCount)}</RailCount>
       </div>
 
-      <div className="flex flex-col items-center gap-1">
+      <div className="rail__group">
         <RailAction label={t('rail.a11y.comments')} onClick={onOpenComments}>
           <Icon name="chat_bubble" />
         </RailAction>
         <RailCount>{formatCount(current.commentCount)}</RailCount>
       </div>
 
-      <div className="flex flex-col items-center gap-1">
+      <div className="rail__group">
         <RailAction
           active={saved}
           disabled={pendingSave}
@@ -279,9 +288,10 @@ export function InteractionRail({
         >
           <Icon className={saved ? 'animate-like-pop' : ''} filled={saved} name="bookmark" />
         </RailAction>
+        <RailCount>{formatCount(savesCount)}</RailCount>
       </div>
 
-      <div className="flex flex-col items-center gap-1">
+      <div className="rail__group">
         <RailAction label={t('rail.a11y.share')} onClick={handleShareClick}>
           <Icon name="share" />
         </RailAction>

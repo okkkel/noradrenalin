@@ -28,6 +28,8 @@ export interface Video {
   likesCount?: number;
   commentCount?: number;
   shareCount?: number;
+  /** Total saves (camelCase); delivered by the backend, optional until then. */
+  savesCount?: number;
 }
 
 export interface FeedRequest {

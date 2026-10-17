@@ -29,13 +29,28 @@ export function orientationFromSize(width: number, height: number): VideoOrienta
 export function useVideoOrientation(video: Pick<Video, 'thumbnailUrl'>): {
   orientation: VideoOrientation;
   reportSize: (width: number, height: number) => void;
+  /**
+   * Intrinsic width/height ratio of the measured frame (`null` until a
+   * measurement is available). Used to anchor overlays to the rendered video
+   * rectangle when a wide stage letterboxes the frame (`object-fit: contain`).
+   */
+  frameAspectRatio: number | null;
 } {
   const thumbnailUrl = video.thumbnailUrl ?? null;
   /** Last measurement plus the thumbnail URL it belongs to. */
   const [measured, setMeasured] = useState<{
     url: string | null;
     orientation: VideoOrientation;
+    aspectRatio: number | null;
   } | null>(null);
+
+  /** Positive width/height ratio, or `null` for unusable measurements. */
+  const aspectRatioFromSize = (width: number, height: number): number | null => {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      return null;
+    }
+    return width / height;
+  };
 
   // Thumbnail probe: `naturalWidth/Height` mirror the video frame's size.
   useEffect(() => {
@@ -45,7 +60,13 @@ export function useVideoOrientation(video: Pick<Video, 'thumbnailUrl'>): {
     probe.onload = () => {
       if (cancelled) return;
       const detected = orientationFromSize(probe.naturalWidth, probe.naturalHeight);
-      if (detected) setMeasured({ url: thumbnailUrl, orientation: detected });
+      if (detected) {
+        setMeasured({
+          url: thumbnailUrl,
+          orientation: detected,
+          aspectRatio: aspectRatioFromSize(probe.naturalWidth, probe.naturalHeight),
+        });
+      }
     };
     probe.src = thumbnailUrl;
     return () => {
@@ -58,11 +79,18 @@ export function useVideoOrientation(video: Pick<Video, 'thumbnailUrl'>): {
   const reportSize = useCallback(
     (width: number, height: number) => {
       const detected = orientationFromSize(width, height);
-      if (detected) setMeasured({ url: thumbnailUrl, orientation: detected });
+      if (detected) {
+        setMeasured({
+          url: thumbnailUrl,
+          orientation: detected,
+          aspectRatio: aspectRatioFromSize(width, height),
+        });
+      }
     },
     [thumbnailUrl],
   );
 
+  const aspectRatioFromThumbnail = measured?.url === thumbnailUrl ? measured.aspectRatio : null;
   const orientation = measured?.url === thumbnailUrl ? measured.orientation : 'portrait';
-  return { orientation, reportSize };
+  return { orientation, reportSize, frameAspectRatio: aspectRatioFromThumbnail };
 }

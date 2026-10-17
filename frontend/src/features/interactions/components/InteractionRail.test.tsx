@@ -42,7 +42,7 @@ const baseStats: InteractionStats = {
 };
 
 /** The rail renders profile links, so every render needs a router. */
-function renderRail(props: Partial<InteractionRailProps> = {}): void {
+function renderRail(props: Partial<InteractionRailProps> = {}): ReturnType<typeof render> {
   const element: ReactElement = (
     <MemoryRouter>
       <InteractionRail
@@ -53,7 +53,16 @@ function renderRail(props: Partial<InteractionRailProps> = {}): void {
       />
     </MemoryRouter>
   );
-  render(element);
+  return render(element);
+}
+
+/** Re-renders the rail with a fresh (authoritative) stats snapshot. */
+function rerenderRail(view: ReturnType<typeof render>, stats: InteractionStats): void {
+  view.rerender(
+    <MemoryRouter>
+      <InteractionRail videoId="v1" stats={stats} onOpenComments={() => {}} />
+    </MemoryRouter>,
+  );
 }
 
 describe('InteractionRail', () => {
@@ -162,6 +171,71 @@ describe('InteractionRail', () => {
 
     await waitFor(() => expect(save.unsave).toHaveBeenCalledWith('v1'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save video' })).toBeTruthy());
+  });
+
+  it('shows the saves counter and updates it optimistically on save', async () => {
+    save.save.mockResolvedValue({ ok: true, data: { saved: true } });
+
+    renderRail({ stats: { ...baseStats, savesCount: 12 } });
+    expect(screen.getByText('12')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save video' }));
+
+    // Optimistic like/share behaviour: the counter moves before the server answers.
+    expect(screen.getByText('13')).toBeTruthy();
+
+    await waitFor(() => expect(save.save).toHaveBeenCalledWith('v1'));
+    // The response carried no savesCount → the optimistic value is kept.
+    await waitFor(() => expect(screen.getByText('13')).toBeTruthy());
+  });
+
+  it('decrements the saves counter when unsaving and clamps at zero', async () => {
+    save.unsave.mockResolvedValue({ ok: true, data: { saved: false } });
+
+    renderRail({ stats: { ...baseStats, saved: true, savesCount: 1 } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }));
+
+    await waitFor(() => expect(screen.getByText('0')).toBeTruthy());
+    expect(save.unsave).toHaveBeenCalledWith('v1');
+  });
+
+  it('prefers the authoritative saves counter from the save response', async () => {
+    save.save.mockResolvedValue({ ok: true, data: { saved: true, savesCount: 42 } });
+
+    renderRail({ stats: { ...baseStats, savesCount: 4 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save video' }));
+
+    await waitFor(() => expect(screen.getByText('42')).toBeTruthy());
+  });
+
+  it('rolls the saves counter back when the save request fails', async () => {
+    save.save.mockResolvedValue({
+      ok: false,
+      error: { code: '500', message: 'boom', statusCode: 500 },
+    });
+
+    renderRail({ stats: { ...baseStats, savesCount: 30 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save video' }));
+
+    expect(screen.getByText('31')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('30')).toBeTruthy());
+  });
+
+  it('renders a zero saves counter until the backend delivers savesCount', () => {
+    renderRail();
+
+    // baseStats carries no savesCount — the rail must not depend on it.
+    expect(screen.getByText('0')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save video' })).toBeTruthy();
+  });
+
+  it('syncs the saves counter from an updated parent snapshot', () => {
+    const view = renderRail();
+    expect(screen.getByText('0')).toBeTruthy();
+
+    rerenderRail(view, { ...baseStats, savesCount: 5 });
+    expect(screen.getByText('5')).toBeTruthy();
   });
 
   it('shows the creator avatar linked to the profile', () => {
