@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Icon } from '../../../core/ui';
+import { Avatar, Badge, Icon, useToast } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { useDebounce } from '../../../core/utils/hooks/useDebounce';
 import type { VideoAuthor } from '../../../core/types';
 import { socialApi, type UserSearchItem } from '../api/friends';
+import { useFollowRequests, type FollowRequestItem } from '../hooks/useFollowRequests';
 import { useFriends } from '../hooks/useFriends';
 import { useStartConversation } from '../hooks/useStartConversation';
+import { apiErrorMessage } from '../utils/errorMessages';
 import { FollowButton } from './FollowButton';
 
 const MIN_SEARCH_LENGTH = 2;
@@ -21,7 +23,7 @@ const secondaryActionClass =
 /** One accepted friend with the one-click DM entry point. */
 function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: boolean }) {
   const { t } = useTranslation();
-  const { start, starting, error } = useStartConversation();
+  const { start, starting } = useStartConversation();
 
   return (
     <li className={`${rowClass} ${highlight ? 'animate-scale-in border-primary/40' : ''}`}>
@@ -34,11 +36,6 @@ function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: bool
           )}
         </span>
       </Link>
-      {error && (
-        <span className="max-w-40 text-right text-caption-sm text-error" role="alert">
-          {error}
-        </span>
-      )}
       <button
         type="button"
         onClick={() => void start(friend.id)}
@@ -54,9 +51,126 @@ function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: bool
 }
 
 /**
- * Friends page: user search with friend requests, incoming requests and the
- * accepted friends list (each with a one-click message button). Backed by the
- * social API under `/api/friends` and `/api/users/search`.
+ * Inbox of incoming follow requests (private accounts): the requester row
+ * offers Accept (the requester then follows you) and Decline. Both mutation
+ * outcomes surface as toasts; the row disappears optimistically either way.
+ */
+function FollowRequestsSection() {
+  const { t, tp } = useTranslation();
+  const toast = useToast();
+  const { requests, loading, error, refresh, accept, decline } = useFollowRequests();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const handle = useCallback(
+    async (request: FollowRequestItem, action: 'accept' | 'decline') => {
+      const name = request.user.displayName;
+      setBusyId(request.user.id);
+      const outcome = action === 'accept' ? await accept(request.user.id) : await decline(request.user.id);
+      setBusyId(null);
+      if (outcome.ok) {
+        toast.success(
+          action === 'accept'
+            ? t('friends.follow_requests.accepted', { name })
+            : t('friends.follow_requests.declined', { name })
+        );
+        return;
+      }
+      const { message, details } = apiErrorMessage(t, outcome.error, 'friends.follow_requests.error');
+      toast.error(message, { details });
+    },
+    [accept, decline, t, toast]
+  );
+
+  const countLabel = tp('friends.follow_requests.count', requests.length);
+
+  return (
+    <div className="mb-8">
+      <div className="mb-3 flex items-center gap-3">
+        <h2 className="text-body-md font-semibold text-text-primary">
+          {t('friends.follow_requests.title')}
+        </h2>
+        {requests.length > 0 && (
+          <span className="flex items-center gap-2" role="status" aria-label={countLabel}>
+            <Badge variant="primary" size="sm">{requests.length}</Badge>
+            <span className="sr-only">{countLabel}</span>
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={loading}
+          className={`${secondaryActionClass} ml-auto`}
+        >
+          {t('friends.action.refresh')}
+        </button>
+      </div>
+      <p className="mb-3 text-body-sm text-text-secondary">
+        {t('friends.follow_requests.hint')}
+      </p>
+      {error && (
+        <p className="mb-3 text-body-sm text-error" role="alert">
+          {error}
+        </p>
+      )}
+      {requests.length === 0 ? (
+        <p className="text-body-sm text-text-secondary">
+          {loading ? t('common.loading') : t('friends.follow_requests.empty')}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {requests.map((request) => (
+            <li key={request.user.id} className={rowClass}>
+              <Link
+                to={`/profile/${request.user.id}`}
+                className="flex min-w-0 flex-1 items-center gap-3"
+              >
+                <Avatar src={request.user.avatarUrl} name={request.user.displayName} size="md" />
+                <span className="flex min-w-0 flex-col">
+                  <strong className="truncate text-body-sm text-text-primary">
+                    {request.user.displayName}
+                  </strong>
+                  {request.user.username && (
+                    <small className="truncate text-caption-sm text-text-secondary">
+                      @{request.user.username}
+                    </small>
+                  )}
+                  <small className="truncate text-caption-sm text-text-muted">
+                    {t('friends.follow_requests.wants')}
+                  </small>
+                </span>
+              </Link>
+              <button
+                type="button"
+                disabled={busyId === request.user.id}
+                onClick={() => void handle(request, 'accept')}
+                className={primaryActionClass}
+              >
+                {t('friends.action.accept')}
+              </button>
+              <button
+                type="button"
+                disabled={busyId === request.user.id}
+                onClick={() => void handle(request, 'decline')}
+                className={secondaryActionClass}
+              >
+                {t('friends.action.decline')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Friends page: user search with friend requests, incoming follow requests
+ * (private accounts), incoming friend requests and the accepted friends list
+ * (each with a one-click message button). Backed by the social API under
+ * `/api/friends` and `/api/users`.
+ *
+ * The follow-request inbox lives here (next to the friend Requests section)
+ * with a live count badge; errors of both flows surface as themed toasts.
  */
 export function FriendsPage() {
   const { t } = useTranslation();
@@ -218,14 +332,17 @@ export function FriendsPage() {
                 >
                   {requested[user.id] ? t('friends.action.requested') : t('friends.action.add')}
                 </button>
-                <FollowButton userId={user.id} size="sm" />
+                <FollowButton userId={user.id} size="sm" displayName={user.displayName} />
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      {/* Incoming requests */}
+      {/* Incoming follow requests (private accounts) */}
+      <FollowRequestsSection />
+
+      {/* Incoming friend requests */}
       <div className="mb-8">
         <h2 className="mb-3 text-body-md font-semibold text-text-primary">
           {t('friends.requests.title')}

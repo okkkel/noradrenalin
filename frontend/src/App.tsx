@@ -5,6 +5,7 @@ import { GoogleLoginButton } from './core/auth/components/GoogleLoginButton';
 import { AdminLoginForm } from './core/auth/components/AdminLoginForm';
 import { Sidebar } from './core/layout/Sidebar';
 import { TopBar } from './core/layout/TopBar';
+import { ToastHost } from './core/ui';
 import { MockPage } from './components/MockPage';
 import { UploadPage } from './pages/UploadPage';
 import { FeedPage } from './pages/FeedPage';
@@ -122,6 +123,8 @@ export function App() {
           <AppShell />
         </NavigationProvider>
       </BrowserRouter>
+      {/* Toast viewport: one instance for the whole app (login included). */}
+      <ToastHost />
     </AuthProvider>
   );
 }

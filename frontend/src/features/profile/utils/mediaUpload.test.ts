@@ -63,6 +63,8 @@ const freshProfile = {
   followingCount: 0,
   likesCount: 0,
   isFollowing: false,
+  followStatus: 'none' as const,
+  canViewContent: true,
   hasPassword: true,
 };
 

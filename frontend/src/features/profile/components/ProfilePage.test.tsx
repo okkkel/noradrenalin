@@ -2,10 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ToastHost } from '../../../core/ui';
 import { ProfilePage } from './ProfilePage';
 import { profileService, type ProfileData } from '../api/profileService';
 import { uploadAvatarFromFile, uploadBannerFromFile } from '../utils/mediaUpload';
 import { ImageProcessingError } from '../utils/imageProcessing';
+import { createConversation } from '../../chat/api';
 import type { Video } from '../../../core/types';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
@@ -23,6 +25,12 @@ vi.mock('../api/profileService', () => ({
     uploadBanner: vi.fn(),
     clearBanner: vi.fn(),
   },
+}));
+
+// The Message button starts a conversation through the chat API; mocked so the
+// error-toast path can be asserted without a network.
+vi.mock('../../chat/api', () => ({
+  createConversation: vi.fn(),
 }));
 
 // Real `mediaErrorMessage`, mocked upload pipelines (jsdom has no canvas).
@@ -75,6 +83,7 @@ vi.mock('../../../core/hls/VideoPlayer', () => ({
 const api = vi.mocked(profileService);
 const avatarUploadMock = vi.mocked(uploadAvatarFromFile);
 const bannerUploadMock = vi.mocked(uploadBannerFromFile);
+const createConversationMock = vi.mocked(createConversation);
 
 const ownProfile: ProfileData = {
   id: 'me',
@@ -89,7 +98,22 @@ const ownProfile: ProfileData = {
   followingCount: 1,
   likesCount: 7,
   isFollowing: false,
+  followStatus: 'none',
+  canViewContent: true,
   hasPassword: true,
+};
+
+/** Foreign profile fixture (public by default). */
+const otherProfile: ProfileData = {
+  ...ownProfile,
+  id: 'other',
+  username: 'other',
+  displayName: 'Other User',
+  email: null,
+  bio: null,
+  isFollowing: false,
+  followStatus: 'none',
+  hasPassword: false,
 };
 
 const video: Video = {
@@ -115,6 +139,8 @@ function renderProfile(path: string) {
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/profile/:userId" element={<ProfilePage />} />
       </Routes>
+      {/* The app mounts the toast host at the root; errors surface there. */}
+      <ToastHost />
     </MemoryRouter>,
   );
 }
@@ -158,10 +184,7 @@ describe('ProfilePage', () => {
   });
 
   it('hides Liked/Saved on a foreign profile and shows Message + Follow instead', async () => {
-    api.fetchUserProfile.mockResolvedValue({
-      profile: { ...ownProfile, id: 'other', username: 'other', displayName: 'Other User' },
-      videos: [],
-    });
+    api.fetchUserProfile.mockResolvedValue({ profile: otherProfile, videos: [] });
 
     renderProfile('/profile/other');
 
@@ -171,7 +194,7 @@ describe('ProfilePage', () => {
     expect(screen.queryByRole('tab', { name: 'Saved' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit profile' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Message' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Follow' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Follow Other User' })).toBeTruthy();
   });
 
   it('offers Edit profile on the own profile', async () => {
@@ -181,6 +204,91 @@ describe('ProfilePage', () => {
 
     expect(await screen.findByRole('button', { name: 'Edit profile' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Follow/ })).toBeNull();
+  });
+
+  it('treats /profile/{ownId} as the own profile: Edit + share, no Message/Follow', async () => {
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+
+    renderProfile('/profile/me');
+
+    expect(await screen.findByRole('button', { name: 'Edit profile' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Share profile' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Follow/ })).toBeNull();
+    // The own route loads `/api/users/me`, never the public profile endpoint.
+    expect(api.fetchOwnProfile).toHaveBeenCalledTimes(1);
+    expect(api.fetchUserProfile).not.toHaveBeenCalled();
+  });
+
+  it('shows the lock state instead of the grid on a locked private account', async () => {
+    api.fetchUserProfile.mockResolvedValue({
+      profile: { ...otherProfile, canViewContent: false },
+      videos: [],
+    });
+
+    const { container } = renderProfile('/profile/other');
+
+    expect(await screen.findByText('This account is private')).toBeTruthy();
+    expect(screen.getByText('Follow this account to see its videos.')).toBeTruthy();
+    expect(container.querySelector('.lock-state')).toBeTruthy();
+    // No empty "No videos available" text, no grid, but the follow actions stay.
+    expect(screen.queryByText('No videos available.')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Sunset timelapse/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Follow Other User' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Message' })).toBeTruthy();
+    // The bio stays empty (backend answers `null` when hidden).
+    expect(container.querySelector('p.text-body-md')).toBeNull();
+  });
+
+  it('replaces the lock hint with the pending-request note for `requested`', async () => {
+    api.fetchUserProfile.mockResolvedValue({
+      profile: { ...otherProfile, canViewContent: false, followStatus: 'requested' },
+      videos: [],
+    });
+
+    renderProfile('/profile/other');
+
+    expect(await screen.findByText('Your follow request is pending.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Follow request to Other User is pending/ })).toBeTruthy();
+  });
+
+  it('updates the follower count from the server response after following', async () => {
+    api.fetchUserProfile.mockResolvedValue({
+      profile: { ...otherProfile, followersCount: 3 },
+      videos: [],
+    });
+    const { socialApi } = await import('../../friends/api/friends');
+    const followSpy = vi
+      .spyOn(socialApi, 'follow')
+      .mockResolvedValue({ isFollowing: true, followersCount: 4, followStatus: 'following' });
+
+    renderProfile('/profile/other');
+    await screen.findByRole('heading', { name: 'Other User' });
+    expect(screen.getByText('3')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Follow Other User' }));
+
+    await waitFor(() => expect(followSpy).toHaveBeenCalledWith('other'));
+    expect(await screen.findByText('4')).toBeTruthy();
+    followSpy.mockRestore();
+  });
+
+  it('shows the backend message as a themed toast when messaging fails', async () => {
+    api.fetchUserProfile.mockResolvedValue({ profile: otherProfile, videos: [] });
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+    createConversationMock.mockRejectedValue(
+      new Error('{"error":"Cannot start a conversation with yourself"}')
+    );
+
+    renderProfile('/profile/other');
+    fireEvent.click(await screen.findByRole('button', { name: 'Message' }));
+
+    const alert = await screen.findByRole('alert');
+    // Mapped i18n copy instead of the raw JSON body…
+    expect(alert.textContent).toContain("You can't start a conversation with yourself.");
+    // …and no raw JSON anywhere in the page.
+    expect(alert.textContent).not.toContain('{"error"');
   });
 
   it('renders the cover header with an overlapping avatar and the @handle', async () => {
@@ -208,7 +316,7 @@ describe('ProfilePage', () => {
     expect(screen.getAllByText('#timelapse').length).toBe(2);
   });
 
-  it('copies the own profile link via the share button', async () => {
+  it('copies the own profile link via the share button and confirms with a toast', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -221,7 +329,7 @@ describe('ProfilePage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Share profile' }));
 
     await waitFor(() => expect(screen.getByRole('status')).toBeTruthy());
-    expect(screen.getByRole('status').textContent).toBe('Copied');
+    expect(screen.getByRole('status').textContent).toContain('Copied');
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/profile`);
   });
 

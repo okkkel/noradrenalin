@@ -1973,6 +1973,146 @@ a {
   text-align: center;
 }
 
+/* ---------------------------------------------------------------------------
+ * Locked (private) profile state — replaces the video grid when the viewer
+ * may not see the account's content (`canViewContent === false`). One panel
+ * with icon, title and hint; rendered by `features/profile/ProfilePage.tsx`.
+ * ---------------------------------------------------------------------------
+ */
+.lock-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: theme('spacing.2');
+  padding: theme('spacing.10') theme('spacing.6');
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-raised');
+  text-align: center;
+}
+
+.lock-state__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: theme('spacing.14');
+  height: theme('spacing.14');
+  margin-bottom: theme('spacing.2');
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.surface-high');
+  color: theme('colors.text-secondary');
+}
+
+.lock-state__title {
+  font-size: theme('fontSize.heading-sm[0]');
+  line-height: theme('fontSize.heading-sm[1].lineHeight');
+  font-weight: theme('fontWeight.semibold');
+  color: theme('colors.text-primary');
+}
+
+.lock-state__hint {
+  max-width: theme('maxWidth.modal-sm');
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+  color: theme('colors.text-secondary');
+}
+
+/* ---------------------------------------------------------------------------
+ * Toasts — central, theme-aware feedback popups (rendered by
+ * `core/ui/Toast.tsx`). Stackable in one fixed viewport; the accent color and
+ * the icon carry the severity, the close button reuses `.icon-btn`.
+ * ---------------------------------------------------------------------------
+ */
+.toast-viewport {
+  position: fixed;
+  right: theme('spacing.4');
+  bottom: theme('spacing.4');
+  z-index: theme('zIndex.toast');
+  display: flex;
+  flex-direction: column;
+  gap: theme('spacing.2');
+  width: min(theme('maxWidth.modal-sm'), calc(100vw - 2 * theme('spacing.4')));
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .toast-viewport {
+    right: theme('spacing.4');
+    left: theme('spacing.4');
+    width: auto;
+  }
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: theme('spacing.3');
+  padding: theme('spacing.3');
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-raised');
+  box-shadow: theme('boxShadow.glass-lg');
+  pointer-events: auto;
+  animation: toast-in theme('transitionDuration.normal') ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.toast__icon {
+  flex: none;
+  margin-top: theme('spacing[0.5]');
+  color: theme('colors.text-secondary');
+}
+
+.toast--success .toast__icon {
+  color: theme('colors.success');
+}
+
+.toast--error {
+  border-color: theme('colors.error');
+  background-color: theme('colors.error-bg');
+}
+
+.toast--error .toast__icon {
+  color: theme('colors.error');
+}
+
+.toast__body {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: theme('spacing[0.5]');
+}
+
+.toast__message {
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+  font-weight: theme('fontWeight.medium');
+  color: theme('colors.text-primary');
+}
+
+.toast__details {
+  overflow-wrap: anywhere;
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+  color: theme('colors.text-secondary');
+}
+
+.toast__close {
+  flex: none;
+}
+
 /* Thin scrollbar for scrollable panels (webkit) */
 .custom-scroll::-webkit-scrollbar {
   width: theme('spacing[1.5]');

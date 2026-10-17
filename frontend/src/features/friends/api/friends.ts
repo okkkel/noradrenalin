@@ -1,10 +1,23 @@
 import { apiClient, getAccessToken, setAccessToken } from '../../../core/api-client';
 import type { VideoAuthor } from '../../../core/types';
 
+/**
+ * Viewer-relative follow state of a profile
+ * (`GET /api/users/{id}` → `followStatus`):
+ *
+ * * `none` — no edge; the viewer does not follow the account.
+ * * `following` — the viewer is an approved follower.
+ * * `requested` — the viewer has a pending follow request (private account).
+ * * `incoming` — the account has a pending follow request towards the viewer.
+ */
+export type FollowStatus = 'none' | 'following' | 'requested' | 'incoming';
+
 /** Response of `POST/DELETE /api/users/{id}/follow`. */
 export interface FollowResponse {
   isFollowing: boolean;
   followersCount: number;
+  /** State after the mutation; absent on pre-top-5 servers. */
+  followStatus?: FollowStatus;
 }
 
 /** Paginated profile-mini list (followers, following, friends). */
@@ -35,6 +48,25 @@ export interface FriendRequestsResponse {
 /** Result of a friendship mutation (request/accept/decline). */
 export interface FriendshipStatusResponse {
   userId: string;
+  status: string;
+}
+
+/** Incoming pending follow request of the current user. */
+export interface FollowRequestItem {
+  user: VideoAuthor;
+  createdAt: string;
+}
+
+/** Response of `GET /api/users/me/follow-requests`. */
+export interface FollowRequestsResponse {
+  requests: FollowRequestItem[];
+}
+
+/** Result of an accept/decline mutation on a follow request. */
+export interface FollowRequestStatusResponse {
+  /** The requester (the other side of the request). */
+  userId: string;
+  /** `accepted` | `declined` after the mutation. */
   status: string;
 }
 
@@ -117,9 +149,28 @@ export const socialApi = {
     return postJson<FollowResponse>(`/api/users/${encodeURIComponent(userId)}/follow`);
   },
 
-  /** Unfollows `userId`; the backend treats repeat calls as idempotent. */
+  /** Unfollows `userId` and cancels an open follow request; idempotent. */
   async unfollow(userId: string): Promise<FollowResponse> {
     return deleteJson<FollowResponse>(`/api/users/${encodeURIComponent(userId)}/follow`);
+  },
+
+  /** Incoming pending follow requests of the current user (private accounts). */
+  async fetchFollowRequests(): Promise<FollowRequestsResponse> {
+    return getJson<FollowRequestsResponse>('/api/users/me/follow-requests');
+  },
+
+  /** Accepts an incoming follow request; `userId` is the requester. */
+  async acceptFollowRequest(userId: string): Promise<FollowRequestStatusResponse> {
+    return postJson<FollowRequestStatusResponse>(
+      `/api/users/me/follow-requests/${encodeURIComponent(userId)}/accept`
+    );
+  },
+
+  /** Declines an incoming follow request; `userId` is the requester. */
+  async declineFollowRequest(userId: string): Promise<FollowRequestStatusResponse> {
+    return postJson<FollowRequestStatusResponse>(
+      `/api/users/me/follow-requests/${encodeURIComponent(userId)}/decline`
+    );
   },
 
   /** Followers of `userId` (keyset paginated). */

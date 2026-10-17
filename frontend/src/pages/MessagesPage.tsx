@@ -60,13 +60,11 @@ function FriendSuggestions({
   friends,
   onStart,
   startingId,
-  error,
   t,
 }: {
   friends: VideoAuthor[];
   onStart: (userId: string) => void;
   startingId: string | null;
-  error: string | null;
   t: ChatTranslator;
 }) {
   return (
@@ -80,11 +78,6 @@ function FriendSuggestions({
           {friends.length > 0 ? t('chat.suggestions.hint') : t('chat.suggestions.empty')}
         </p>
       </div>
-      {error && (
-        <p className="text-body-sm text-error" role="alert">
-          {error}
-        </p>
-      )}
       {friends.length > 0 && (
         <ul className="flex w-full max-w-modal-md flex-col gap-2">
           {friends.map((friend) => (
@@ -168,7 +161,7 @@ export function MessagesPage() {
     peerEncryptionAvailable,
   } = chat;
 
-  const { start: startChat, error: startChatError } = useStartConversation();
+  const { start: startChat } = useStartConversation();
 
   const activeConversation =
     conversations.find((conversation) => conversation.id === activeConversationId) ?? null;
@@ -375,7 +368,6 @@ export function MessagesPage() {
             friends={suggestedFriends}
             onStart={(userId) => void handleSuggestFriend(userId)}
             startingId={startingFriendId}
-            error={startChatError}
             t={t}
           />
         ) : (
