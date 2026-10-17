@@ -388,3 +388,20 @@ else stays as defined in §1–§13.
 - Losing the browser profile/site data makes old ciphertexts unreadable.
 - Video messages (`kind: 'video'`) stay unencrypted — the video is served
   server-side and only linked in the message.
+
+## 15. Post-merge polish (wave 2–4 fixes)
+
+- `POST /api/videos/{id}/comments`: the text body may be empty when
+  `imageObjectKey` is set (image-only comments); whitespace-only text without
+  an image still fails with `400`.
+- Additive frontend contracts (no breaking changes): `InteractionRailProps`
+  gains optional `author?: RailAuthor` and `shareUrl?: string`;
+  `InteractionStats` gains optional `saved?: boolean`; `ShareMenu` accepts
+  optional `title`/`videoId`/`onShared`.
+- `AuthContext` gains `refreshCurrentUser(): Promise<void>`; profile and
+  settings saves call it so the top-bar chip reflects edits without a reload.
+- The OpenAPI document also lists the wave-2 users paths (profile update,
+  settings, saved/liked, avatar presign, password, delete) and
+  `POST`/`DELETE /api/videos/{id}/save`. Raw-body fallback handlers
+  (`upload_local_avatar`, chat REST/WS) stay undocumented by convention.
+- Dev CORS additionally allows `PATCH`.

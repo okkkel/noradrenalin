@@ -1035,15 +1035,13 @@ Wave 4 adds:
 - admin translation management: `GET/PUT /api/i18n/translations` (validated upsert of `{key, language, value}`) and `PUT /api/i18n/languages/{code}` behind JWT + `admin` role (403 otherwise); runtime edits are live immediately, no redeploy
 - frontend i18n core: `I18nProvider` with `t()`/`tp()`, versioned `localStorage` bundle cache, instant language switching without reload, `<html lang>` update, language selector under Settings → Language
 - full English/German string sweep across shell, auth, feed, discover, player, share, comments, upload, profile, settings, friends and chat (including the E2E hints), plus app-shell titles and the login screen
+- post-merge polish: image-only comments accepted (backend), top-bar profile chip refreshes after profile/avatar edits, OpenAPI documents the wave-2 paths, dev CORS allows `PATCH`
 
 Known limitations after wave 3:
 
-- Image-only comments: the frontend allows an image attachment without text, but the backend still rejects an empty body with `400`. Text comments and image+text comments work; the image-only fix is pending.
 - Comment replies/threads are not implemented; reply counts are rendered as text only.
 - `.m4s` segments are served as `application/octet-stream` (`ServeDir` default). hls.js plays them fine; a custom content-type route is pending.
 - The private-account toggle persists but is not enforced for profile/video visibility yet.
-- The OpenAPI/Swagger document does not yet list the new wave-2 paths (`PATCH/DELETE /api/users/me`, settings, saved/liked, avatar, password, save).
-- After a profile edit, the TopBar/UserMenu chip refreshes only after reload (`AuthContext` updates on token change); profile and settings screens show the server state immediately.
 - There are no background notifications while the app is closed (chat delivers offline messages on reconnect), and live streaming is out of scope for this cycle.
 - End-to-end encryption is an honest MVP: it covers text messages of one browser profile. There is no multi-device support (the identity key lives in one browser profile), no key verification (no safety numbers), no forward secrecy, and metadata (who, when, to whom, length, receipts) stays visible to the server. Losing the browser profile/site data makes old ciphertexts unreadable. Video messages stay unencrypted (video files are server-hosted), and while the peer has no published key text messages are sent as plaintext with a composer hint.
 
