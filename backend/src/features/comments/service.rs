@@ -294,8 +294,15 @@ pub async fn create_comment(
     request: CreateCommentRequest,
 ) -> Result<CreateCommentResponse, CommentError> {
     let body = request.body.trim().to_string();
-    if body.is_empty() {
-        return Err(invalid_payload("comment body must not be empty").into());
+    let image_object_key = request
+        .image_object_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|key| !key.is_empty());
+    if body.is_empty() && image_object_key.is_none() {
+        return Err(
+            invalid_payload("comment body must not be empty without an attached image").into(),
+        );
     }
     if body.chars().count() > MAX_COMMENT_CHARS {
         return Err(
@@ -319,7 +326,7 @@ pub async fn create_comment(
 
     // Mentions and image are resolved before the transaction opens.
     let mentioned_user_ids = resolve_mentions(&state.db, &body).await?;
-    let image_url = match request.image_object_key.as_deref() {
+    let image_url = match image_object_key {
         Some(object_key) => Some(moderate_image(state, user_id, object_key).await?),
         None => None,
     };

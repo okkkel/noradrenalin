@@ -53,7 +53,9 @@ pub struct CommentListResponse {
 /// Request shape of `POST /api/videos/{id}/comments`.
 ///
 /// `imageObjectKey` must come from `POST /api/comments/images/presign`; it is
-/// moderated synchronously before the comment is stored.
+/// moderated synchronously before the comment is stored. The text body may be
+/// empty when an image is attached (image-only comments); without text and
+/// without an image the request is rejected with `400`.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateCommentRequest {

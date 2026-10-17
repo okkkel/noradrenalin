@@ -586,6 +586,62 @@ async fn safe_image_path_stores_comment_with_public_url() {
 }
 
 #[tokio::test]
+async fn image_only_comment_is_accepted_but_textless_without_image_is_rejected() {
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let mut config = test_config();
+    config.storage_dir = tempdir.path().to_path_buf();
+    config.moderation_allow_fallback = true;
+    let pool = test_pool().await;
+    let state = test_state_with(config, pool.clone()).await;
+
+    let (_, video) = seed_video_with_creator(&pool).await;
+    let user = Uuid::parse_str(&seed_user(&pool, None).await).unwrap();
+
+    // Whitespace-only text without an image still fails validation.
+    let textless = service::create_comment(
+        &state,
+        user,
+        &video,
+        CreateCommentRequest {
+            body: "   ".to_string(),
+            parent_id: None,
+            image_object_key: None,
+        },
+    )
+    .await;
+    assert!(matches!(
+        textless,
+        Err(CommentError::Api(AppError::Upload(_)))
+    ));
+
+    // With an attached image an empty text body is allowed.
+    let object_key = format!("videos/comments/{user}/{}.jpg", Uuid::new_v4());
+    service::store_local_image(&state, user, &object_key, b"fake-image-bytes")
+        .await
+        .expect("local store");
+
+    let response = service::create_comment(
+        &state,
+        user,
+        &video,
+        CreateCommentRequest {
+            body: String::new(),
+            parent_id: None,
+            image_object_key: Some(object_key.clone()),
+        },
+    )
+    .await
+    .expect("image-only comment");
+
+    assert_eq!(response.comment_count, 1);
+    assert_eq!(response.comment.body, "");
+    assert_eq!(
+        response.comment.image_url.as_deref(),
+        Some(state.r2_client.public_url(&object_key).as_str())
+    );
+}
+
+#[tokio::test]
 async fn local_upload_rejects_invalid_keys_and_remote_mode() {
     let tempdir = tempfile::tempdir().expect("tempdir");
     let mut config = test_config();

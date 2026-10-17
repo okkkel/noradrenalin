@@ -24,6 +24,16 @@ use utoipa::OpenApi;
         crate::features::users::handler::get_user,
         crate::features::users::handler::my_videos,
         crate::features::users::handler::user_videos,
+        // Users: profile, settings, saved/liked (wave 2 by agent C2).
+        // `upload_local_avatar` stays out by convention (raw-body fallback).
+        crate::features::users::handler::update_profile,
+        crate::features::users::handler::delete_me,
+        crate::features::users::handler::get_settings,
+        crate::features::users::handler::update_settings,
+        crate::features::users::handler::saved_videos,
+        crate::features::users::handler::liked_videos,
+        crate::features::users::handler::presign_avatar,
+        crate::features::users::handler::change_password,
         // Interactions (wave 1 by agent B)
         crate::features::interactions::handler::like,
         crate::features::interactions::handler::unlike,
@@ -33,6 +43,9 @@ use utoipa::OpenApi;
         crate::features::interactions::handler::view,
         crate::features::interactions::handler::stats,
         crate::features::interactions::handler::get_video,
+        // Save/bookmarks (wave 2 by agent B)
+        crate::features::interactions::handler::save,
+        crate::features::interactions::handler::unsave,
         // Comments (wave 1 by agent B)
         crate::features::comments::handler::list,
         crate::features::comments::handler::create,
@@ -86,12 +99,22 @@ use utoipa::OpenApi;
             // Users (wave 1)
             crate::features::users::types::UserProfile,
             crate::features::users::types::UserVideosResponse,
+            // Users: profile, settings, saved/liked (wave 2)
+            crate::features::users::types::UpdateProfileRequest,
+            crate::features::users::types::DeleteAccountRequest,
+            crate::features::users::types::UserSettingsDto,
+            crate::features::users::types::UpdateSettingsRequest,
+            crate::features::users::types::AvatarPresignRequest,
+            crate::features::users::types::AvatarPresignResponse,
+            crate::features::users::types::ChangePasswordRequest,
+            crate::features::users::types::VideoListResponse,
             // Interactions (wave 1)
             crate::features::interactions::types::ReactionResponse,
             crate::features::interactions::types::ShareResponse,
             crate::features::interactions::types::ViewCountResponse,
             crate::features::interactions::types::VideoStatsResponse,
             crate::features::interactions::types::MyReaction,
+            crate::features::interactions::types::SaveResponse,
             // Comments (wave 1)
             crate::features::comments::types::CommentDto,
             crate::features::comments::types::CommentListResponse,

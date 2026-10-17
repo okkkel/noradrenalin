@@ -48,7 +48,7 @@ pub async fn list(
     request_body = CreateCommentRequest,
     responses(
         (status = 200, description = "Comment created", body = CreateCommentResponse),
-        (status = 400, description = "Invalid payload (empty body, bad parent, missing upload)"),
+        (status = 400, description = "Invalid payload (empty body without image, bad parent, missing upload)"),
         (status = 401, description = "Missing or invalid authentication"),
         (status = 404, description = "Video not found"),
         (status = 422, description = "Comment image rejected by moderation (deleted, nothing stored; body {\"error\":\"image_rejected\"})")
