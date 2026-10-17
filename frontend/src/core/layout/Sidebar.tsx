@@ -1,17 +1,18 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { NavBadge } from '../../features/chat/components/NavBadge';
+import { useTranslation } from '../i18n';
 import { Icon } from '../ui';
 import { UserMenu } from './UserMenu';
 
 const navigation = [
-  { to: '/for-you', label: 'For You', icon: 'play_circle' },
-  { to: '/following', label: 'Following', icon: 'group' },
-  { to: '/live', label: 'Live', icon: 'sensors', live: true },
-  { to: '/discover', label: 'Discover', icon: 'explore' },
-  { to: '/friends', label: 'Friends', icon: 'person_pin_circle' },
-  { to: '/messages', label: 'Messages', icon: 'chat_bubble' },
-  { to: '/notifications', label: 'Notifications', icon: 'notifications' },
+  { to: '/for-you', labelKey: 'nav.for_you', icon: 'play_circle' },
+  { to: '/following', labelKey: 'nav.following', icon: 'group' },
+  { to: '/live', labelKey: 'nav.live', icon: 'sensors', live: true },
+  { to: '/discover', labelKey: 'nav.discover', icon: 'explore' },
+  { to: '/friends', labelKey: 'nav.friends', icon: 'person_pin_circle' },
+  { to: '/messages', labelKey: 'nav.messages', icon: 'chat_bubble' },
+  { to: '/notifications', labelKey: 'nav.notifications', icon: 'notifications' },
 ];
 
 function navItemClass(isActive: boolean): string {
@@ -31,6 +32,7 @@ function navItemClass(isActive: boolean): string {
  */
 export function Sidebar() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const [search, setSearch] = useState('');
 
   const handleSearchChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -57,22 +59,22 @@ export function Sidebar() {
             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
           />
           <input
-            aria-label="Search"
-            placeholder="Search"
+            aria-label={t('nav.search')}
+            placeholder={t('nav.search')}
             type="search"
             value={search}
             onChange={handleSearchChange}
             className="w-full h-9 pl-10 pr-3 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-lg focus:border-primary focus:outline-none placeholder:text-text-secondary"
           />
         </form>
-        <nav className="flex flex-col gap-1" aria-label="Primary navigation">
+        <nav className="flex flex-col gap-1" aria-label={t('sidebar.a11y.primary_nav')}>
           {navigation.map((item) => (
             <NavLink className={({ isActive }) => navItemClass(isActive)} key={item.to} to={item.to}>
               {({ isActive }) => (
                 <>
                   <span className="flex items-center gap-3">
                     <Icon name={item.icon} />
-                    {item.label}
+                    {t(item.labelKey)}
                   </span>
                   {item.live && (
                     <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
@@ -92,7 +94,7 @@ export function Sidebar() {
           to="/upload"
         >
           <Icon name="add" />
-          Upload
+          {t('nav.upload')}
         </NavLink>
       </div>
       <UserMenu className="p-3 border-t border-border-subtle" />

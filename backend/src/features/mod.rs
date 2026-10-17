@@ -2,6 +2,7 @@ pub mod auth;
 pub mod chat;
 pub mod comments;
 pub mod content;
+pub mod i18n;
 pub mod interactions;
 pub mod processing;
 pub mod social;

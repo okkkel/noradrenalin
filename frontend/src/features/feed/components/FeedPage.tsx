@@ -8,6 +8,7 @@ import { ShareMenu } from './ShareMenu';
 import { MuteToggle, SeekBar } from './PlaybackControls';
 import { absoluteShareUrl, countShare, shareExternally } from '../share';
 import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
+import { useTranslation } from '../../../core/i18n';
 import { Icon } from '../../../core/ui';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
 import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
@@ -49,6 +50,7 @@ function FeedSkeleton() {
 
 /** Vertical feed screen: player, interaction rail and comments drawer. */
 function FeedScreen({ mode }: { mode: FeedMode }) {
+  const { t } = useTranslation();
   const {
     videos,
     currentIndex,
@@ -221,7 +223,7 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
           type="button"
           className="px-4 py-2 border border-primary text-primary rounded-lg hover:bg-primary-muted transition-colors"
         >
-          Retry
+          {t('feed.retry')}
         </button>
       </div>
     );
@@ -232,7 +234,7 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
       return <FeedSkeleton />;
     }
     const message =
-      mode === 'following' ? 'No videos from people you follow yet.' : 'No ready videos yet.';
+      mode === 'following' ? t('feed.empty.following') : t('feed.empty.ready');
     return (
       <div className="flex min-h-page items-center justify-center gap-4 p-6 text-text-secondary">
         <p>{message}</p>
@@ -299,7 +301,7 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
 
               {/* Play/Pause Toggle */}
               <button
-                aria-label={paused ? 'Play video' : 'Pause video'}
+                aria-label={paused ? t('player.a11y.play') : t('player.a11y.pause')}
                 className="absolute inset-0 flex items-center justify-center text-text-primary/80 opacity-0 hover:opacity-80 transition-opacity pointer-events-auto"
                 onClick={() => setPaused((value) => !value)}
                 type="button"
@@ -332,7 +334,7 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
       {/* Feed Counter */}
       <div className="absolute bottom-20 left-4 text-caption-xs text-text-secondary pointer-events-none">
         {currentIndex + 1} / {videos.length} · {formatDuration(video.durationSeconds)}
-        {isFetchingMore && ' · loading more…'}
+        {isFetchingMore && ` · ${t('feed.loading_more')}`}
       </div>
 
       {/* Fallback share sheet (native share is attempted first) */}

@@ -937,7 +937,10 @@ Finalized media is then served by the backend under `/media/videos` and stored
 with URLs based on `LOCAL_MEDIA_BASE_URL` (default
 `http://localhost:{PORT}/media`); `R2_PUBLIC_URL_PREFIX` is ignored in this
 mode. On startup ready videos with legacy media URLs are repaired
-automatically (see "Local media in fallback mode").
+automatically (see "Local media in fallback mode"). Pin the base in local
+development (`LOCAL_MEDIA_BASE_URL=http://localhost:8000/media`): the repair
+rewrites stored URLs to the configured base, so starting the backend on a
+different port would otherwise relocate all media URLs of ready videos.
 
 For Cloudflare R2, configure:
 
@@ -955,6 +958,40 @@ The backend uses the AWS S3 API against the R2 endpoint. Raw uploads are stored 
 Video processing fails closed when the configured ONNX moderation models are
 missing or invalid. For local development without model files only, set
 `MODERATION_ALLOW_FALLBACK=true`; do not enable this setting in production.
+
+## Internationalization (i18n)
+
+The UI ships in English (default, fallback) and German. The **database is the
+runtime master**: the frontend renders whatever `GET /api/i18n/bundle/{code}`
+returns. The JSON catalog (`frontend/src/i18n/catalog.json`) is a build-time
+seed and the last-resort fallback per key.
+
+Public endpoints (no JWT):
+
+- `GET /api/i18n/languages` — active languages with the `isDefault` flag
+- `GET /api/i18n/bundle/{code}` — flat `key → value` translations plus a
+  version; answers with ETag/`Cache-Control` and `304` on revalidation. The
+  frontend caches bundles in `localStorage` (`swipe.lang.bundle.<code>`) and
+  re-fetches on version change.
+
+Admin endpoints (JWT + `users.role = 'admin'`, otherwise `403`):
+
+- `GET /api/i18n/translations` — list/search with `language`, `q`, `limit`
+- `PUT /api/i18n/translations` — validated upsert of `{key, language, value}`
+- `PUT /api/i18n/languages/{code}` — activate/deactivate a language (the
+  default language cannot be deactivated)
+
+Seed/import semantics: at startup the catalog file (`I18N_CATALOG_PATH`,
+default `frontend/src/i18n/catalog.json`) is imported **additively** —
+`INSERT OR IGNORE` only adds missing `(key, language)` pairs and never
+overwrites existing rows. Runtime edits therefore survive restarts; to change
+a value, use the admin API (or SQL). Deleting rows does not remove keys from
+the catalog, so re-imports backfill them on the next start.
+
+On the frontend, `t('area.component.element')` resolves bundle → catalog → key
+(with a dev warning for missing keys), `<html lang>` follows the selection, and
+the language switch under Settings → Language applies instantly without a
+reload. The active language is persisted in `localStorage 'swipe.lang'`.
 
 ## Current scope and known limitations
 
@@ -992,6 +1029,13 @@ Wave 3 adds:
 - chat UI: lock badge on encrypted bubbles, "cannot be decrypted on this device" placeholder for locked messages, composer hint while the peer has no published key (plaintext in that case)
 - message body limit raised from 4000 to 8192 characters (character count, multibyte-safe)
 
+Wave 4 adds:
+
+- database-master i18n: `languages`/`translations` tables, additive catalog import at startup (`INSERT OR IGNORE` — existing rows are never overwritten), public `GET /api/i18n/languages` and `GET /api/i18n/bundle/{code}` (flat `key → value` map with version, ETag and `Cache-Control`)
+- admin translation management: `GET/PUT /api/i18n/translations` (validated upsert of `{key, language, value}`) and `PUT /api/i18n/languages/{code}` behind JWT + `admin` role (403 otherwise); runtime edits are live immediately, no redeploy
+- frontend i18n core: `I18nProvider` with `t()`/`tp()`, versioned `localStorage` bundle cache, instant language switching without reload, `<html lang>` update, language selector under Settings → Language
+- full English/German string sweep across shell, auth, feed, discover, player, share, comments, upload, profile, settings, friends and chat (including the E2E hints), plus app-shell titles and the login screen
+
 Known limitations after wave 3:
 
 - Image-only comments: the frontend allows an image attachment without text, but the backend still rejects an empty body with `400`. Text comments and image+text comments work; the image-only fix is pending.
@@ -1002,6 +1046,13 @@ Known limitations after wave 3:
 - After a profile edit, the TopBar/UserMenu chip refreshes only after reload (`AuthContext` updates on token change); profile and settings screens show the server state immediately.
 - There are no background notifications while the app is closed (chat delivers offline messages on reconnect), and live streaming is out of scope for this cycle.
 - End-to-end encryption is an honest MVP: it covers text messages of one browser profile. There is no multi-device support (the identity key lives in one browser profile), no key verification (no safety numbers), no forward secrecy, and metadata (who, when, to whom, length, receipts) stays visible to the server. Losing the browser profile/site data makes old ciphertexts unreadable. Video messages stay unencrypted (video files are server-hosted), and while the peer has no published key text messages are sent as plaintext with a composer hint.
+
+Known limitations after wave 4 (i18n):
+
+- Active languages are English (default/fallback) and German. Adding a language needs the DB rows plus catalog values; the admin API can upsert them, but there is no admin UI for translations yet.
+- Server/wire-layer error texts pass through in English; only frontend-owned copy is translated.
+- Date/time formatting follows the browser locale via `Intl`; only literal labels (e.g. "Yesterday") come from the catalog.
+- The JSON catalog is a seed only: it ships with the frontend build, the DB always wins at runtime, and new keys require a frontend rebuild (the additive import then backfills them).
 
 The upload page follows processing live, but there is no persistent
 processing-status history. A successful upload is queued immediately; the

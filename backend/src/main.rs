@@ -65,6 +65,24 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("Failed to bootstrap admin user")?;
 
+    // Wave-4 (E1): seed missing i18n catalog keys into the DB. The DB is the
+    // runtime master; a missing/invalid catalog only warns and the app starts
+    // (see `features/i18n/service.rs`).
+    match features::i18n::service::import_catalog_from_file(&state).await {
+        Ok(report) => tracing::info!(
+            inserted = report.inserted,
+            existing = report.skipped_existing,
+            unknown_languages = report.skipped_unknown_languages,
+            invalid = report.skipped_invalid,
+            path = %state.config.i18n_catalog_path.display(),
+            "i18n catalog import finished"
+        ),
+        Err(error) => tracing::warn!(
+            path = %state.config.i18n_catalog_path.display(),
+            "i18n catalog import skipped: {error}"
+        ),
+    }
+
     // 6. Start background video processing worker and recovery task
     features::processing::worker::start_processing_worker(state.clone(), rx, tx.clone());
 

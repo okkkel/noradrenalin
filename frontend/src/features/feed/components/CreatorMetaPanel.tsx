@@ -1,3 +1,4 @@
+import { useTranslation } from '../../../core/i18n';
 import type { Video } from '../../../core/types';
 
 /** Props for the CreatorMetaPanel component. */
@@ -21,6 +22,7 @@ export function CreatorMetaPanel({
   onToggleFollow,
   hashtags,
 }: CreatorMetaPanelProps) {
+  const { t } = useTranslation();
   return (
     <section
       className="w-creator-panel bg-overlay-meta rounded-xl p-3 flex flex-col gap-2.5 text-text-primary"
@@ -33,7 +35,7 @@ export function CreatorMetaPanel({
           </span>
           <span
             className="inline-flex items-center justify-center w-4 h-4 bg-warning rounded-full flex-shrink-0"
-            title="Verified"
+            title={t('feed.creator.verified')}
           >
             <svg className="w-2.5 h-2.5 stroke-brand-dark stroke-3 fill-none" viewBox="0 0 24 24">
               <polyline points="20 6 9 17 4 12" />
@@ -47,12 +49,12 @@ export function CreatorMetaPanel({
           }`}
           type="button"
         >
-          {isFollowing ? 'Following' : 'Follow'}
+          {isFollowing ? t('feed.creator.following') : t('feed.creator.follow')}
         </button>
       </div>
 
       <p className="text-caption-md leading-relaxed text-text-primary/95 font-normal">
-        {video?.description || video?.title || 'Loading video...'}
+        {video?.description || video?.title || t('feed.creator.loading')}
       </p>
 
       <div className="flex flex-wrap gap-1.5" data-purpose="hashtag-chips">
@@ -71,7 +73,7 @@ export function CreatorMetaPanel({
           <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
         </svg>
         <span className="truncate text-caption-sm">
-          Original sound - {video?.author.displayName ?? 'Jonas'} • Swipe Sounds
+          {t('feed.creator.sound', { author: video?.author.displayName ?? 'Jonas' })}
         </span>
       </div>
     </section>

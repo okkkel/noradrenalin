@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            code,\n            name,\n            is_active AS \"is_active: bool\",\n            is_default AS \"is_default: bool\"\n        FROM languages\n        WHERE is_active = 1\n        ORDER BY is_default DESC, code ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "code",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "languages",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "languages",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "is_active: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "languages",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "name": "is_default: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "languages",
+            "name": "is_default"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c20cec4c954d424334b28fe904b4719d55bd4db1b1b11a9a768c60686b2a5e50"
+}

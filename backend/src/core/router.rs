@@ -22,6 +22,7 @@ use crate::core::openapi::ApiDoc;
 /// | `/api/feed`     | content                               |
 /// | `/api/uploads`  | upload jobs (status/SSE)              |
 /// | `/api/chat`     | chat                                  |
+/// | `/api/i18n`     | i18n (public bundle + admin edits)    |
 /// | `/api/telemetry`| telemetry                             |
 /// | `/api/users`    | users                                 |
 pub fn build_app_router() -> Router<AppState> {
@@ -41,7 +42,8 @@ pub fn build_app_router() -> Router<AppState> {
             crate::features::interactions::public_router(),
         )
         .nest("/api/uploads", crate::features::upload::jobs_router())
-        .nest("/api/chat", crate::features::chat::router());
+        .nest("/api/chat", crate::features::chat::router())
+        .nest("/api/i18n", crate::features::i18n::public_router());
 
     // Everything below requires a valid access token.
     let protected_routes = Router::new()
@@ -54,6 +56,7 @@ pub fn build_app_router() -> Router<AppState> {
             crate::features::upload::router().merge(crate::features::interactions::router()),
         )
         .nest("/api/feed", crate::features::content::router())
+        .nest("/api/i18n", crate::features::i18n::admin_router())
         .nest("/api/telemetry", crate::features::telemetry::router())
         .nest("/api/users", crate::features::users::router())
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
@@ -112,6 +115,7 @@ mod tests {
             allow_landscape: false,
             sse_keepalive_secs: 15,
             ticket_secret: None,
+            i18n_catalog_path: PathBuf::new(),
         }
     }
 

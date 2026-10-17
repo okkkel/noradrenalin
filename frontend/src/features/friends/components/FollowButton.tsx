@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { useTranslation } from '../../../core/i18n';
 import { useFollow } from '../hooks/useFollow';
 
 /** Props for {@link FollowButton}. */
@@ -26,6 +27,7 @@ export function FollowButton({
   className = '',
   onSettled,
 }: FollowButtonProps) {
+  const { t } = useTranslation();
   const { isFollowing, isPending, toggle } = useFollow({ userId, initialIsFollowing, onSettled });
 
   const handleClick = useCallback(() => {
@@ -53,7 +55,7 @@ export function FollowButton({
           : 'bg-primary text-text-inverse hover:bg-primary-hover'
       } ${sizeClass} ${className}`}
     >
-      {isFollowing ? 'Following' : 'Follow'}
+      {isFollowing ? t('friends.action.following') : t('friends.action.follow')}
     </button>
   );
 }

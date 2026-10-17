@@ -88,6 +88,12 @@ pub struct Config {
 
     /// Secret for short-lived SSE/WS tickets; falls back to `jwt_secret` when unset.
     pub ticket_secret: Option<String>,
+
+    /// Path of the authors' i18n catalog (wave 4). Missing keys are seeded
+    /// into the DB at startup; existing DB values always win. Defaults to
+    /// `{BASE_DIR}/frontend/src/i18n/catalog.json` when unset.
+    #[serde(default)]
+    pub i18n_catalog_path: PathBuf,
 }
 
 fn default_r2_bucket() -> String {
@@ -180,6 +186,17 @@ impl Config {
         // keep working on custom ports.
         if config.local_media_base_url.trim().is_empty() {
             config.local_media_base_url = format!("http://localhost:{}/media", config.port);
+        }
+
+        // i18n catalog (wave 4): default to the frontend catalog at the repo
+        // root derived from BASE_DIR; an explicit `I18N_CATALOG_PATH` wins.
+        if config.i18n_catalog_path.as_os_str().is_empty() {
+            config.i18n_catalog_path = config
+                .base_dir
+                .join("frontend")
+                .join("src")
+                .join("i18n")
+                .join("catalog.json");
         }
 
         // Dynamically compute subdirectories relative to base_dir

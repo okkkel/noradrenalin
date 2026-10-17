@@ -16,34 +16,36 @@ import { MessagesPage } from './pages/MessagesPage';
 import { VideoDetailPage } from './pages/VideoDetailPage';
 import { NavigationProvider } from './core/navigation/NavigationContext';
 import { config } from './config';
+import { useTranslation } from './core/i18n';
 
-const titles: Record<string, string> = {
-  '/for-you': 'For You',
-  '/following': 'Following',
-  '/live': 'Live',
-  '/discover': 'Discover',
-  '/friends': 'Friends',
-  '/messages': 'Messages',
-  '/notifications': 'Notifications',
-  '/settings': 'Settings',
-  '/upload': 'Upload',
-  '/profile': 'Profile',
+const titleKeys: Record<string, string> = {
+  '/for-you': 'nav.for_you',
+  '/following': 'nav.following',
+  '/live': 'nav.live',
+  '/discover': 'nav.discover',
+  '/friends': 'nav.friends',
+  '/messages': 'nav.messages',
+  '/notifications': 'nav.notifications',
+  '/settings': 'settings.title',
+  '/upload': 'nav.upload',
+  '/profile': 'profile.title',
 };
 
 /**
- * Resolves the top-bar title for a pathname, including dynamic routes
- * (`/video/:id`, `/profile/:userId`, `/messages/:conversationId`).
+ * Resolves the top-bar title translation key for a pathname, including
+ * dynamic routes (`/video/:id`, `/profile/:userId`, `/messages/:conversationId`).
  */
-function resolveTitle(pathname: string): string {
-  const exact = titles[pathname];
+function resolveTitleKey(pathname: string): string {
+  const exact = titleKeys[pathname];
   if (exact) return exact;
-  if (pathname.startsWith('/video/')) return 'Video';
-  if (pathname.startsWith('/profile/')) return 'Profile';
-  if (pathname.startsWith('/messages/')) return 'Messages';
-  return 'For You';
+  if (pathname.startsWith('/video/')) return 'video.title';
+  if (pathname.startsWith('/profile/')) return 'profile.title';
+  if (pathname.startsWith('/messages/')) return 'nav.messages';
+  return 'nav.for_you';
 }
 
 function LoginScreen() {
+  const { t } = useTranslation();
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const adminLoginEnabled = config.features.enableAdminLogin;
   const useAdminForm = adminLoginEnabled && showAdminLogin;
@@ -51,11 +53,9 @@ function LoginScreen() {
     <main className="flex min-h-screen items-center justify-center bg-surface p-6">
       <section className="flex w-full max-w-modal-sm flex-col items-center gap-3 rounded-2xl border border-border-subtle bg-surface-low p-8 text-center shadow-glass">
         <span className="font-serif text-display-md font-medium text-primary">swipe</span>
-        <h1 className="text-heading-md text-text-primary">Sign in to continue</h1>
+        <h1 className="text-heading-md text-text-primary">{t('auth.login.title')}</h1>
         <p className="text-body-sm text-text-secondary">
-          {adminLoginEnabled
-            ? 'Sign in with Google or use the configured development admin account.'
-            : 'Sign in with Google to continue.'}
+          {adminLoginEnabled ? t('auth.login.hint_admin') : t('auth.login.hint_google')}
         </p>
         <div className="mt-2 flex w-full justify-center">
           {useAdminForm ? <AdminLoginForm /> : <GoogleLoginButton />}
@@ -66,7 +66,7 @@ function LoginScreen() {
             onClick={() => setShowAdminLogin((value) => !value)}
             type="button"
           >
-            {showAdminLogin ? 'Use Google login' : 'Use development admin login'}
+            {showAdminLogin ? t('auth.login.use_google') : t('auth.login.use_admin')}
           </button>
         )}
       </section>
@@ -76,13 +76,14 @@ function LoginScreen() {
 
 function AppShell() {
   const { isAuthenticated, currentUser } = useAuth();
+  const { t } = useTranslation();
   const location = useLocation();
 
   if (!isAuthenticated) return <LoginScreen />;
   if (!currentUser) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface text-body-md text-text-secondary">
-        Loading profile…
+        {t('app.loading_profile')}
       </div>
     );
   }
@@ -90,7 +91,7 @@ function AppShell() {
   return (
     <div className="min-h-screen bg-surface">
       <Sidebar />
-      <TopBar title={resolveTitle(location.pathname)} user={currentUser} />
+      <TopBar title={t(resolveTitleKey(location.pathname))} user={currentUser} />
       <main className="ml-sidebar pt-topbar min-h-page">
         <Routes>
           <Route element={<FeedPage />} path="/for-you" />
@@ -103,8 +104,8 @@ function AppShell() {
           <Route element={<MessagesPage />} path="/messages" />
           <Route element={<MessagesPage />} path="/messages/:conversationId" />
           <Route element={<VideoDetailPage />} path="/video/:id" />
-          <Route element={<MockPage title={titles['/live']} />} path="/live" />
-          <Route element={<MockPage title={titles['/notifications']} />} path="/notifications" />
+          <Route element={<MockPage title={t('nav.live')} />} path="/live" />
+          <Route element={<MockPage title={t('nav.notifications')} />} path="/notifications" />
           <Route element={<SettingsPage />} path="/settings" />
           <Route element={<Navigate replace to="/for-you" />} path="*" />
         </Routes>

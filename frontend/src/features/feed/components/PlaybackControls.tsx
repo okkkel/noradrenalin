@@ -1,4 +1,5 @@
 import { useCallback, type KeyboardEvent, type MouseEvent } from 'react';
+import { useTranslation } from '../../../core/i18n';
 import { Icon } from '../../../core/ui';
 
 /** Props for {@link SeekBar}. */
@@ -21,6 +22,7 @@ const SEEK_STEP_SECONDS = 5;
  * shadow). Exposed as a slider for keyboard users (arrows, Home/End).
  */
 export function SeekBar({ currentTime, duration, onSeek, className = '' }: SeekBarProps) {
+  const { t } = useTranslation();
   const hasDuration = Number.isFinite(duration) && duration > 0;
   const percent = hasDuration
     ? Math.min(Math.max((currentTime / duration) * 100, 0), 100)
@@ -67,7 +69,7 @@ export function SeekBar({ currentTime, duration, onSeek, className = '' }: SeekB
 
   return (
     <div
-      aria-label="Seek"
+      aria-label={t('player.a11y.seek')}
       aria-valuemax={Math.round(duration)}
       aria-valuemin={0}
       aria-valuenow={Math.round(currentTime)}
@@ -99,9 +101,10 @@ export interface MuteToggleProps {
 
 /** Speaker toggle rendered as a design-compliant icon action. */
 export function MuteToggle({ muted, onToggle, className = '' }: MuteToggleProps) {
+  const { t } = useTranslation();
   return (
     <button
-      aria-label={muted ? 'Unmute' : 'Mute'}
+      aria-label={muted ? t('player.a11y.unmute') : t('player.a11y.mute')}
       aria-pressed={!muted}
       className={`flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text-primary ${className}`}
       onClick={onToggle}

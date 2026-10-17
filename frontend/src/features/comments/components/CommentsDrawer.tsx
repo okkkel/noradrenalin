@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { useAuth } from '../../../core/auth/context/AuthContext';
 import { Avatar, Icon } from '../../../core/ui';
+import { useTranslation } from '../../../core/i18n';
 import type { VideoAuthor } from '../../../core/types';
 import { formatCount, formatTimeAgo } from '../../../core/utils/format';
 import { useDebounce } from '../../../core/utils/hooks/useDebounce';
@@ -73,6 +74,7 @@ function CommentRow({
   onLike(): void;
   onDelete(): void;
 }) {
+  const { t, tp } = useTranslation();
   return (
     <li className="flex gap-3" data-comment-id={comment.id}>
       <Avatar src={comment.author.avatarUrl} name={comment.author.displayName} size="sm" />
@@ -87,7 +89,7 @@ function CommentRow({
         {comment.imageUrl && (
           <img
             src={comment.imageUrl}
-            alt="Comment attachment"
+            alt={t('comments.image_alt')}
             className="mt-2 max-h-60 rounded-lg object-cover"
           />
         )}
@@ -95,7 +97,7 @@ function CommentRow({
           <button
             type="button"
             onClick={onLike}
-            aria-label={comment.liked ? 'Unlike comment' : 'Like comment'}
+            aria-label={comment.liked ? t('comments.a11y.unlike') : t('comments.a11y.like')}
             aria-pressed={comment.liked}
             className={`flex items-center gap-1 transition-colors ${
               comment.liked ? 'text-primary' : 'hover:text-text-primary'
@@ -110,18 +112,16 @@ function CommentRow({
             {formatCount(comment.likeCount)}
           </button>
           {comment.repliesCount > 0 && (
-            <span>
-              {comment.repliesCount} {comment.repliesCount === 1 ? 'reply' : 'replies'}
-            </span>
+            <span>{tp('comments.replies', comment.repliesCount)}</span>
           )}
           {canDelete && (
             <button
               type="button"
               onClick={onDelete}
-              aria-label="Delete comment"
+              aria-label={t('comments.a11y.delete')}
               className="hover:text-error"
             >
-              Delete
+              {t('comments.delete')}
             </button>
           )}
         </div>
@@ -140,15 +140,16 @@ function CommentRow({
  */
 export function CommentsDrawer({ videoId, open, onClose, commentCount }: CommentsDrawerProps) {
   const { currentUser } = useAuth();
+  const { t } = useTranslation();
 
   const currentAuthor = useMemo<VideoAuthor>(
     () => ({
       id: currentUser?.id ?? 'current-user',
       username: currentUser?.username ?? null,
-      displayName: currentUser?.displayName ?? 'You',
+      displayName: currentUser?.displayName ?? t('comments.you'),
       avatarUrl: currentUser?.avatarUrl ?? null,
     }),
-    [currentUser],
+    [currentUser, t],
   );
 
   const {
@@ -267,11 +268,11 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
     if (!file) return;
 
     if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type)) {
-      setLocalError('Only JPEG, PNG or WebP images are allowed.');
+      setLocalError(t('comments.error.image_type'));
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setLocalError('Images must be 5 MB or smaller.');
+      setLocalError(t('comments.error.image_size'));
       return;
     }
 
@@ -285,17 +286,19 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
 
   return (
     <aside
-      aria-label="Comments"
+      aria-label={t('comments.a11y.drawer')}
       data-video-id={videoId}
       className="fixed right-0 top-0 bottom-14 z-50 flex w-comments-drawer max-w-screen-90 animate-fade-in flex-col border-l border-hairline bg-surface-low"
     >
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-hairline px-4">
-        <strong className="text-body-md">Comments · {formatCount(totalCount)}</strong>
+        <strong className="text-body-md">
+          {t('comments.title', { count: formatCount(totalCount) })}
+        </strong>
         <button
           type="button"
           onClick={onClose}
           className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
-          aria-label="Close comments"
+          aria-label={t('comments.a11y.close')}
         >
           <Icon name="close" />
         </button>
@@ -304,14 +307,14 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
       <div className="flex items-center gap-2 border-b border-hairline px-3 py-2">
         <SortButton
           active={sort === 'new'}
-          label="Newest"
-          ariaLabel="Sort by newest"
+          label={t('comments.sort.newest')}
+          ariaLabel={t('comments.a11y.sort_newest')}
           onClick={() => setSort('new')}
         />
         <SortButton
           active={sort === 'top'}
-          label="Top"
-          ariaLabel="Sort by top"
+          label={t('comments.sort.top')}
+          ariaLabel={t('comments.a11y.sort_top')}
           onClick={() => setSort('top')}
         />
       </div>
@@ -327,9 +330,9 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
 
       <div className="flex-1 overflow-y-auto px-4 py-3">
         {loading ? (
-          <p className="text-body-sm text-text-secondary">Loading comments…</p>
+          <p className="text-body-sm text-text-secondary">{t('comments.loading')}</p>
         ) : comments.length === 0 ? (
-          <p className="text-body-sm text-text-secondary">No comments yet — be the first!</p>
+          <p className="text-body-sm text-text-secondary">{t('comments.empty')}</p>
         ) : (
           <ul className="flex flex-col gap-4">
             {comments.map((comment) => (
@@ -351,7 +354,7 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
             disabled={loadingMore}
             className="mt-4 w-full rounded-lg border border-hairline py-2 text-caption-sm text-text-secondary transition-colors hover:text-text-primary disabled:opacity-60"
           >
-            {loadingMore ? 'Loading…' : 'Load more'}
+            {loadingMore ? t('comments.loading_more') : t('comments.load_more')}
           </button>
         )}
       </div>
@@ -359,7 +362,7 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
       <footer className="shrink-0 border-t border-hairline p-3">
         {suggestions.length > 0 && (
           <ul
-            aria-label="Mention suggestions"
+            aria-label={t('comments.a11y.mentions')}
             className="mb-2 max-h-40 overflow-y-auto rounded-lg border border-hairline bg-surface-elevated"
           >
             {suggestions.map((user) => (
@@ -387,7 +390,7 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
               )}
               <button
                 type="button"
-                aria-label="Remove image"
+                aria-label={t('comments.a11y.remove_image')}
                 onClick={() => setImageFile(null)}
                 className="text-text-secondary hover:text-text-primary"
               >
@@ -403,8 +406,8 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
             value={text}
             onChange={handleTextChange}
             onKeyDown={handleTextKeyDown}
-            placeholder="Add a comment… use @ to mention"
-            aria-label="Comment text"
+            placeholder={t('comments.placeholder')}
+            aria-label={t('comments.a11y.text')}
             rows={2}
             maxLength={2000}
             className="min-h-10 flex-1 resize-none rounded-lg border border-hairline bg-surface-elevated px-3 py-2 text-body-sm text-text-primary placeholder:text-text-secondary focus:border-primary focus:outline-none"
@@ -413,13 +416,13 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
             ref={fileInputRef}
             type="file"
             accept={ALLOWED_IMAGE_TYPES.join(',')}
-            aria-label="Attach image"
+            aria-label={t('comments.a11y.attach_image')}
             className="hidden"
             onChange={handlePickFile}
           />
           <button
             type="button"
-            aria-label="Attach image"
+            aria-label={t('comments.a11y.attach_image')}
             onClick={() => fileInputRef.current?.click()}
             className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition-colors hover:text-text-primary"
           >
@@ -427,12 +430,12 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
           </button>
           <button
             type="button"
-            aria-label="Post comment"
+            aria-label={t('comments.a11y.post')}
             onClick={() => void handlePost()}
             disabled={posting || (!text.trim() && !imageFile)}
             className="h-10 rounded-lg bg-primary px-4 text-caption-md font-semibold text-text-inverse transition-opacity disabled:opacity-60"
           >
-            {posting ? 'Posting…' : 'Post'}
+            {posting ? t('comments.posting') : t('comments.post')}
           </button>
         </div>
       </footer>

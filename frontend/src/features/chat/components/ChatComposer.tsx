@@ -8,6 +8,7 @@
 
 import { useState, type FormEvent, type KeyboardEvent } from 'react';
 
+import { useTranslation } from '../../../core/i18n';
 import { Icon } from '../../../core/ui';
 
 export interface ChatComposerProps {
@@ -30,6 +31,7 @@ export function ChatComposer({
   onSendText,
   onOpenVideoPicker,
 }: ChatComposerProps) {
+  const { t } = useTranslation();
   const [value, setValue] = useState('');
 
   function submit() {
@@ -73,8 +75,8 @@ export function ChatComposer({
           onClick={onOpenVideoPicker}
           disabled={disabled}
           className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary disabled:opacity-50"
-          aria-label="Send a video"
-          title="Send a video"
+          aria-label={t('chat.composer.send_video')}
+          title={t('chat.composer.send_video')}
         >
           <Icon name="movie" />
         </button>
@@ -84,16 +86,16 @@ export function ChatComposer({
           onKeyDown={handleKeyDown}
           disabled={disabled}
           rows={1}
-          placeholder="Write a message…"
+          placeholder={t('chat.composer.placeholder')}
           className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-hairline bg-surface-raised px-3 py-2.5 text-body-sm text-text-primary placeholder:text-text-muted focus:border-transparent focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
-          aria-label="Message"
+          aria-label={t('chat.composer.aria')}
         />
         <button
           type="submit"
           disabled={disabled || value.trim().length === 0}
           className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-text-inverse transition-colors hover:bg-primary-hover disabled:opacity-50"
-          aria-label="Send message"
-          title="Send message"
+          aria-label={t('chat.composer.send')}
+          title={t('chat.composer.send')}
         >
           <Icon name="send" />
         </button>

@@ -572,6 +572,7 @@ mod tests {
             allow_landscape: false,
             sse_keepalive_secs: 15,
             ticket_secret: None,
+            i18n_catalog_path: PathBuf::new(),
         }
     }
 

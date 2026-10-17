@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../../core/auth/context/AuthContext';
+import { useTranslation } from '../../../core/i18n';
 import { Avatar, Button } from '../../../core/ui';
 import { FollowButton } from '../../friends/components/FollowButton';
 import { MessageButton } from '../../friends/components/MessageButton';
@@ -30,6 +31,8 @@ function PaginatedVideoSection({
   list: UseVideoListReturn;
   emptyText: string;
 }) {
+  const { t } = useTranslation();
+
   if (list.status === 'loading' && list.videos.length === 0) {
     return <VideoGridSkeleton />;
   }
@@ -39,7 +42,7 @@ function PaginatedVideoSection({
       <div className="flex min-h-75 flex-col items-center justify-center gap-4 text-text-secondary">
         <p>{list.error}</p>
         <Button variant="secondary" onClick={() => void list.retry()}>
-          Try again
+          {t('common.try_again')}
         </Button>
       </div>
     );
@@ -64,7 +67,7 @@ function PaginatedVideoSection({
             disabled={list.status === 'loading'}
             className="px-6 py-2.5 text-body-sm font-semibold rounded-xl border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60"
           >
-            {list.status === 'loading' ? 'Loading…' : 'Load more'}
+            {list.status === 'loading' ? t('profile.action.loading_more') : t('profile.action.load_more')}
           </button>
         </div>
       )}
@@ -85,6 +88,7 @@ function PaginatedVideoSection({
 export function ProfilePage() {
   const { userId } = useParams<{ userId: string }>();
   const { currentUser } = useAuth();
+  const { t } = useTranslation();
 
   const [tab, setTab] = useState<ProfileTab>('videos');
   const [editOpen, setEditOpen] = useState(false);
@@ -117,11 +121,11 @@ export function ProfilePage() {
 
   const tabs: Array<{ id: ProfileTab; label: string }> = isOwnProfile
     ? [
-        { id: 'videos', label: 'Videos' },
-        { id: 'liked', label: 'Liked' },
-        { id: 'saved', label: 'Saved' },
+        { id: 'videos', label: t('profile.tab.videos') },
+        { id: 'liked', label: t('profile.tab.liked') },
+        { id: 'saved', label: t('profile.tab.saved') },
       ]
-    : [{ id: 'videos', label: 'Videos' }];
+    : [{ id: 'videos', label: t('profile.tab.videos') }];
   const activeTab = tabs.some((entry) => entry.id === tab) ? tab : 'videos';
 
   const handleFollowSettled = (confirmed: boolean) => {
@@ -142,7 +146,7 @@ export function ProfilePage() {
       const updated = await profileService.uploadAvatar(file);
       applyProfile(() => updated);
     } catch (err) {
-      setAvatarError(err instanceof Error ? err.message : 'Avatar upload failed');
+      setAvatarError(err instanceof Error ? err.message : t('profile.avatar.upload_failed'));
     } finally {
       setAvatarUploading(false);
     }
@@ -170,7 +174,7 @@ export function ProfilePage() {
         <div className="flex min-h-75 flex-col items-center justify-center gap-4 text-text-secondary">
           <p>{error}</p>
           <Button variant="secondary" onClick={() => void refresh()}>
-            Try again
+            {t('common.try_again')}
           </Button>
         </div>
       </div>
@@ -181,7 +185,7 @@ export function ProfilePage() {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
         <div className="flex min-h-75 items-center justify-center text-text-secondary">
-          <p>Profile not found</p>
+          <p>{t('profile.error.not_found')}</p>
         </div>
       </div>
     );
@@ -203,7 +207,7 @@ export function ProfilePage() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={!isOwnProfile || avatarUploading}
-              aria-label="Change avatar"
+              aria-label={t('profile.avatar.change')}
               className={`relative block rounded-full ${
                 isOwnProfile ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary' : ''
               }`}
@@ -228,7 +232,7 @@ export function ProfilePage() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 className="hidden"
-                aria-label="Upload avatar"
+                aria-label={t('profile.avatar.upload')}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = '';
@@ -248,10 +252,10 @@ export function ProfilePage() {
               <p className="text-body-md text-text-primary mt-2 max-w-2xl">{profile.bio}</p>
             )}
             <div className="flex gap-6 mt-4">
-              <Stat label="Videos" value={profile.videosCount} />
-              <Stat label="Followers" value={profile.followersCount} />
-              <Stat label="Following" value={profile.followingCount} />
-              <Stat label="Likes" value={profile.likesCount} />
+              <Stat label={t('profile.stat.videos')} value={profile.videosCount} />
+              <Stat label={t('profile.stat.followers')} value={profile.followersCount} />
+              <Stat label={t('profile.stat.following')} value={profile.followingCount} />
+              <Stat label={t('profile.stat.likes')} value={profile.likesCount} />
             </div>
           </div>
         </div>
@@ -259,7 +263,7 @@ export function ProfilePage() {
         <div className="flex items-center gap-3">
           {isOwnProfile ? (
             <Button variant="secondary" onClick={() => setEditOpen(true)}>
-              Edit profile
+              {t('profile.action.edit')}
             </Button>
           ) : (
             <>
@@ -278,7 +282,7 @@ export function ProfilePage() {
         <p className="mb-4 text-caption-md text-error" role="alert">{avatarError}</p>
       )}
 
-      <div className="flex gap-2 mb-6" role="tablist" aria-label="Profile sections">
+      <div className="flex gap-2 mb-6" role="tablist" aria-label={t('profile.tabs.aria')}>
         {tabs.map((entry) => (
           <button
             key={entry.id}
@@ -299,8 +303,8 @@ export function ProfilePage() {
             <div className="flex min-h-75 items-center justify-center text-text-secondary">
               <p>
                 {isOwnProfile
-                  ? 'No videos yet. Upload your first video!'
-                  : 'No videos available.'}
+                  ? t('profile.empty.videos.own')
+                  : t('profile.empty.videos.other')}
               </p>
             </div>
           ) : (
@@ -311,13 +315,13 @@ export function ProfilePage() {
 
       {activeTab === 'liked' && (
         <section>
-          <PaginatedVideoSection list={liked} emptyText="No liked videos yet" />
+          <PaginatedVideoSection list={liked} emptyText={t('profile.empty.liked')} />
         </section>
       )}
 
       {activeTab === 'saved' && (
         <section>
-          <PaginatedVideoSection list={saved} emptyText="No saved videos yet" />
+          <PaginatedVideoSection list={saved} emptyText={t('profile.empty.saved')} />
         </section>
       )}
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE languages SET is_active = ? WHERE code = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "52a87ad2dd544bbdcf4750566760afccb512d389c18ed15ab10008c8fe0e3681"
+}

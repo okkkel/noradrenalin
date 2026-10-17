@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { isEnvelope } from '../../core/crypto/e2e';
+import { useTranslation } from '../../core/i18n';
 import { logger } from '../../core/logger';
 import {
   createReconnectingSocket,
@@ -32,11 +33,14 @@ import {
 } from './api';
 import {
   decryptChatBody,
+  ENCRYPTION_FAILED_MESSAGE,
   encryptChatBody,
   ensureIdentityPublished,
   fitsMessageLimit,
   getPeerPublicKey,
-  TOO_LONG_MESSAGE,
+  MAX_MESSAGE_CHARS,
+  PEER_KEY_UNKNOWN_MESSAGE,
+  TOO_LONG_ENCRYPTED_MESSAGE,
 } from './e2e';
 import {
   applyFrameToConversations,
@@ -88,9 +92,16 @@ function nowSec(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-function errorMessageOf(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : 'Something went wrong.';
-}
+/**
+ * Catalog keys of the frontend E2E errors thrown by `encryptChatBody` (their
+ * messages are stable module constants, so mapping them is reliable and keeps
+ * `e2e.ts` free of i18n concerns).
+ */
+const E2E_ERROR_KEYS: Record<string, string> = {
+  [TOO_LONG_ENCRYPTED_MESSAGE]: 'chat.error.too_long_encrypted',
+  [ENCRYPTION_FAILED_MESSAGE]: 'chat.error.encryption_failed',
+  [PEER_KEY_UNKNOWN_MESSAGE]: 'chat.error.peer_key_unknown',
+};
 
 export function useChat(selfUserId: string): UseChatResult {
   const [conversations, setConversations] = useState<ConversationDto[]>([]);
@@ -134,6 +145,28 @@ export function useChat(selfUserId: string): UseChatResult {
     decryptedBodiesRef.current = decryptedBodies;
   }, [decryptedBodies]);
 
+  // Latest translator for UI copy (errors, hints); the ref keeps the socket
+  // frame handler and the send callbacks stable across language switches.
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
+  /**
+   * Localizes errors created by this app (the E2E helpers); messages coming
+   * from the backend pass through unchanged (wave-4 limitation: backend copy
+   * stays English until it carries stable codes).
+   */
+  const errorMessageOf = useCallback((error: unknown): string => {
+    if (error instanceof Error && error.message) {
+      const key = E2E_ERROR_KEYS[error.message];
+      if (key) return tRef.current(key, { max: MAX_MESSAGE_CHARS });
+      return error.message;
+    }
+    return tRef.current('chat.error.generic');
+  }, []);
+
   // Wave 3: create the local E2E identity if needed and publish its public
   // key once per session (idempotent; failures degrade to plaintext chat).
   useEffect(() => {
@@ -157,7 +190,7 @@ export function useChat(selfUserId: string): UseChatResult {
     } finally {
       setConversationsLoading(false);
     }
-  }, []);
+  }, [errorMessageOf]);
 
   /**
    * Adds a conversation that was fetched directly (deep link to an id that is
@@ -332,7 +365,7 @@ export function useChat(selfUserId: string): UseChatResult {
         if (openRequestRef.current === requestId) setMessagesLoading(false);
       }
     },
-    [socketSend],
+    [socketSend, errorMessageOf],
   );
 
   const closeConversation = useCallback(() => {
@@ -360,7 +393,7 @@ export function useChat(selfUserId: string): UseChatResult {
     } finally {
       setLoadingOlder(false);
     }
-  }, [nextCursor, loadingOlder]);
+  }, [nextCursor, loadingOlder, errorMessageOf]);
 
   /**
    * Decrypts `enc:v1:` bodies (thread messages and conversation previews)
@@ -432,7 +465,7 @@ export function useChat(selfUserId: string): UseChatResult {
       } catch (error) {
         logger.warn('chat: REST fallback failed, queueing frame', error);
         socketSend(frame);
-        setLastError('Message queued — it will be sent once the connection is restored.');
+        setLastError(tRef.current('chat.error.queued'));
       }
     },
     [socketSend],
@@ -448,9 +481,7 @@ export function useChat(selfUserId: string): UseChatResult {
       const peerId = activePeerIdRef.current;
       if (!peerId) {
         // Without a known peer the recipient's key cannot be verified.
-        setLastError(
-          "Could not determine the recipient's encryption key — the message was not sent.",
-        );
+        setLastError(tRef.current('chat.error.recipient_key_missing'));
         return;
       }
 
@@ -460,7 +491,7 @@ export function useChat(selfUserId: string): UseChatResult {
         if (envelope === null) {
           // Peer has not enabled encryption: plaintext plus a composer hint.
           if (!fitsMessageLimit(text)) {
-            setLastError(TOO_LONG_MESSAGE);
+            setLastError(tRef.current('chat.error.too_long', { max: MAX_MESSAGE_CHARS }));
             return;
           }
           setPeerEncryptionAvailable(false);
@@ -476,7 +507,7 @@ export function useChat(selfUserId: string): UseChatResult {
 
       await dispatchSend({ type: 'send', conversationId, kind: 'text', body: outgoingBody });
     },
-    [dispatchSend],
+    [dispatchSend, errorMessageOf],
   );
 
   const sendVideo = useCallback(

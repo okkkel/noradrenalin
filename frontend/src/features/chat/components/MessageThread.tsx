@@ -12,6 +12,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 
 import { isEnvelope } from '../../../core/crypto/e2e';
+import { useTranslation } from '../../../core/i18n';
 import { Icon } from '../../../core/ui';
 import { dayKey, formatClock, formatDayLabel } from '../chatFormat';
 import { receiptTicks, type ReceiptTicks } from '../chatState';
@@ -40,17 +41,19 @@ const LOAD_OLDER_PX = 48;
 
 /** Check-mark icons for own messages (sage when read). */
 function Ticks({ ticks }: { ticks: ReceiptTicks }) {
+  const { t } = useTranslation();
   if (ticks === 'sent') {
-    return <Icon name="check" size={14} className="opacity-60" ariaLabel="Sent" />;
+    return <Icon name="check" size={14} className="opacity-60" ariaLabel={t('chat.thread.receipt.sent')} />;
   }
   if (ticks === 'delivered') {
-    return <Icon name="done_all" size={14} className="opacity-70" ariaLabel="Delivered" />;
+    return <Icon name="done_all" size={14} className="opacity-70" ariaLabel={t('chat.thread.receipt.delivered')} />;
   }
-  return <Icon name="done_all" size={14} className="text-sage" ariaLabel="Read" />;
+  return <Icon name="done_all" size={14} className="text-sage" ariaLabel={t('chat.thread.receipt.read')} />;
 }
 
 /** Raised card for a video message; the whole card opens the video. */
 function VideoCard({ message }: { message: MessageDto }) {
+  const { t } = useTranslation();
   if (message.kind !== 'video' || !message.video) return null;
   const { video } = message;
 
@@ -58,7 +61,7 @@ function VideoCard({ message }: { message: MessageDto }) {
     <Link
       to={`/video/${video.id}`}
       className="group relative mb-1 block w-56 overflow-hidden rounded-lg border border-hairline bg-surface-low transition-colors hover:border-hairline-strong"
-      aria-label={`Open video: ${video.title}`}
+      aria-label={t('chat.thread.video_aria', { title: video.title })}
     >
       <span className="relative block">
         {video.thumbnailUrl ? (
@@ -93,6 +96,7 @@ export function MessageThread({
   onLoadOlder,
   decryptedBodies,
 }: MessageThreadProps) {
+  const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
   // Distance from the bottom measured right before an older page is loaded, so
@@ -152,7 +156,7 @@ export function MessageThread({
         className="flex flex-1 items-center justify-center text-body-sm text-text-secondary"
         role="status"
       >
-        Loading messages…
+        {t('chat.thread.loading')}
       </div>
     );
   }
@@ -166,7 +170,7 @@ export function MessageThread({
     >
       {loadingOlder && (
         <p className="mb-3 text-center text-caption-md text-text-muted" role="status">
-          Loading older messages…
+          {t('chat.thread.loading_older')}
         </p>
       )}
 
@@ -177,7 +181,7 @@ export function MessageThread({
             onClick={requestOlder}
             className="rounded-lg px-3 py-1.5 text-caption-md text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
           >
-            Load older messages
+            {t('chat.thread.load_older')}
           </button>
         </div>
       )}
@@ -185,9 +189,11 @@ export function MessageThread({
       {messages.length === 0 && (
         <div className="flex flex-col items-center gap-2 py-10 text-center">
           <Icon name="forum" size={36} className="text-text-muted" />
-          <p className="text-body-sm text-text-primary">Say hi to {peerName}</p>
+          <p className="text-body-sm text-text-primary">
+            {t('chat.thread.empty.title', { peer: peerName })}
+          </p>
           <p className="max-w-modal-sm text-caption-md text-text-secondary">
-            Messages are delivered in real time.
+            {t('chat.thread.empty.hint')}
           </p>
         </div>
       )}
@@ -208,7 +214,7 @@ export function MessageThread({
                 <div className="my-4 flex items-center gap-3" role="separator">
                   <span className="h-px flex-1 bg-hairline" aria-hidden="true" />
                   <span className="text-caption-xs font-medium tracking-widest text-text-muted">
-                    {formatDayLabel(message.createdAt)}
+                    {formatDayLabel(message.createdAt, t)}
                   </span>
                   <span className="h-px flex-1 bg-hairline" aria-hidden="true" />
                 </div>
@@ -229,8 +235,8 @@ export function MessageThread({
                       <p className="flex items-center gap-1.5 text-body-sm italic text-text-secondary">
                         <Icon name="lock" size={14} className="flex-shrink-0" />
                         {decrypted === null
-                          ? 'Encrypted message (cannot be decrypted on this device)'
-                          : 'Encrypted message…'}
+                          ? t('chat.thread.locked')
+                          : t('chat.thread.decrypting')}
                       </p>
                     )
                   ) : (
@@ -244,7 +250,7 @@ export function MessageThread({
                         name="lock"
                         size={12}
                         className="text-sage"
-                        ariaLabel="End-to-end encrypted"
+                        ariaLabel={t('chat.thread.encrypted_aria')}
                       />
                     )}
                     <span className="text-caption-xs">{formatClock(message.createdAt)}</span>

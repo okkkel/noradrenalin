@@ -50,13 +50,10 @@ export function fitsMessageLimit(text: string): boolean {
   return countMessageChars(text) <= MAX_MESSAGE_CHARS;
 }
 
-/** Composer hint while the peer has not enabled encryption. */
-export function notEncryptedHint(peerName: string): string {
-  return `Not encrypted yet — ${peerName} hasn't enabled encryption.`;
-}
+/** Composer hint key while the peer has not enabled encryption (wave 4). */
+export const NOT_ENCRYPTED_HINT_KEY = 'chat.e2e.not_encrypted';
 
-/** Error copy (surfaced through the chat error banner). */
-export const TOO_LONG_MESSAGE = `Messages are limited to ${MAX_MESSAGE_CHARS} characters.`;
+/** Error copy of the E2E helpers. */
 export const TOO_LONG_ENCRYPTED_MESSAGE =
   `This message is too long to send encrypted (limit ${MAX_MESSAGE_CHARS} characters). ` +
   'Try a shorter message.';
