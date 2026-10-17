@@ -168,26 +168,12 @@ pub async fn update_profile(
         .ok_or_else(|| UsersError::NotFound("User not found".to_string()))
 }
 
-/// Validates a user-supplied avatar/banner URL.
-///
-/// Accepted: absolute `http(s)://` URLs or relative `/…` paths, at most 512
-/// characters; an empty string clears the value (`None`). `label` is used in
-/// the error message ("Avatar"/"Banner").
+/// Validates a user-supplied avatar/banner URL through the shared media-URL
+/// rules (`core::validation`): absolute `http(s)://` or relative `/…`, at most
+/// 512 characters; an empty string clears the value (`None`). `label` is used
+/// in the error message ("Avatar"/"Banner").
 fn normalize_profile_media_url(raw: &str, label: &str) -> Result<Option<String>, UsersError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if trimmed.len() > 512
-        || !(trimmed.starts_with("https://")
-            || trimmed.starts_with("http://")
-            || trimmed.starts_with('/'))
-    {
-        return Err(UsersError::Validation(format!(
-            "{label} URL must be an absolute http(s) URL or a relative path"
-        )));
-    }
-    Ok(Some(trimmed.to_string()))
+    crate::core::validation::normalize_media_url(raw, label).map_err(UsersError::Validation)
 }
 
 /// `[a-z0-9._]{3,30}` — callers pass the already lowercased/trimmed value.

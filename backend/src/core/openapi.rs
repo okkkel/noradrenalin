@@ -55,6 +55,7 @@ use utoipa::OpenApi;
         crate::features::comments::handler::like,
         crate::features::comments::handler::unlike,
         crate::features::comments::handler::presign_image,
+        // Comment image local PUT stays out by convention (raw-body fallback).
         // Social graph / friends (wave 1 by agent A)
         crate::features::social::handler::follow_user,
         crate::features::social::handler::unfollow_user,
@@ -130,8 +131,8 @@ use utoipa::OpenApi;
             crate::features::comments::types::CreateCommentResponse,
             crate::features::comments::types::CommentLikeResponse,
             crate::features::comments::types::CommentSort,
-            crate::features::comments::types::ImagePresignRequest,
-            crate::features::comments::types::ImagePresignResponse,
+            crate::features::comments::types::CommentImagePresignRequest,
+            crate::features::comments::types::CommentImagePresignResponse,
             // Social graph / friends (wave 1)
             crate::features::social::types::FollowResponse,
             crate::features::social::types::FollowRequestItem,

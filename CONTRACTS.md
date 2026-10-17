@@ -20,7 +20,7 @@ feature routers are empty stubs until wave 1. Path parameter under
 | `/health` | — | `GET /health` — public, no JWT |
 | `/api/auth` | auth (existing) | public login/refresh routes |
 | `/api` | social | `POST/DELETE /users/{id}/follow`, `GET /users/{id}/followers`, `GET /users/{id}/following`, `GET /users/search`, `GET /friends`, `GET/POST /friends/requests`, `POST /friends/requests/{id}/accept`, `POST /friends/requests/{id}/decline` |
-| `/api` | comments | `GET/POST /videos/{id}/comments`, `DELETE /comments/{id}`, `POST/DELETE /comments/{id}/like`, `POST /comments/images/presign` |
+| `/api` | comments | `GET/POST /videos/{id}/comments`, `DELETE /comments/{id}`, `POST/DELETE /comments/{id}/like`, `POST /comment-images/presign`, `PUT /comment-images/local/{key}` |
 | `/api/videos` | upload + interactions (merged) | upload: `POST /upload/initiate`, `POST /upload/complete`, `POST /upload/abort`, `PUT /upload/local/{session_id}/{part_number}`; interactions: `GET /{id}`, `POST/DELETE /{id}/like`, `POST/DELETE /{id}/dislike`, `POST /{id}/share`, `POST /{id}/view`, `GET /{id}/stats` |
 | `/api/feed` | content | existing `GET /api/feed`, `GET /api/feed/discover`; agent A adds `GET /discover/search`, `GET /discover/trends` |
 | `/api/uploads` | upload (`jobs_router()`) | `GET /{id}/status`, `POST /{id}/event-ticket`, `GET /{id}/events` (SSE) |
@@ -392,8 +392,10 @@ else stays as defined in §1–§13.
 ## 15. Post-merge polish (wave 2–4 fixes)
 
 - `POST /api/videos/{id}/comments`: the text body may be empty when
-  `imageObjectKey` is set (image-only comments); whitespace-only text without
-  an image still fails with `400`.
+  `imageUrl` is set (image-only comments); whitespace-only text without an
+  image still fails with `400`. The field is accepted as `body` and as
+  `content` (frontend alias); `imageUrl` follows the avatar/banner URL rules
+  (absolute `http(s)://` or relative `/…`, at most 512 characters).
 - Additive frontend contracts (no breaking changes): `InteractionRailProps`
   gains optional `author?: RailAuthor` and `shareUrl?: string`;
   `InteractionStats` gains optional `saved?: boolean`; `ShareMenu` accepts

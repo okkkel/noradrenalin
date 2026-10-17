@@ -1,18 +1,19 @@
 use std::collections::HashSet;
-use std::path::Path;
 
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::core::config::AppState;
 use crate::core::error::{AppError, AuthError, UploadError};
+use crate::core::types::MediaUploadMode;
+use crate::core::validation::normalize_media_url;
 use crate::features::comments::error::CommentError;
 use crate::features::comments::repository::{self, CommentCursor};
 use crate::features::comments::types::{
-    ALLOWED_IMAGE_CONTENT_TYPES, COMMENT_PAGE_DEFAULT, COMMENT_PAGE_MAX, CommentLikeResponse,
+    ALLOWED_COMMENT_IMAGE_CONTENT_TYPES, COMMENT_PAGE_DEFAULT, COMMENT_PAGE_MAX,
+    CommentImagePresignRequest, CommentImagePresignResponse, CommentLikeResponse,
     CommentListResponse, CommentSort, CreateCommentRequest, CreateCommentResponse,
-    IMAGE_PRESIGN_EXPIRES_SECS, ImagePresignRequest, ImagePresignResponse, ListCommentsQuery,
-    MAX_COMMENT_CHARS, MAX_IMAGE_BYTES,
+    ListCommentsQuery, MAX_COMMENT_CHARS, MAX_COMMENT_IMAGE_BYTES,
 };
 
 /// Builds a `400 Bad Request` application error with a client-facing message.
@@ -112,7 +113,9 @@ async fn resolve_mentions(pool: &SqlitePool, body: &str) -> Result<Vec<String>, 
     for username in mentions {
         match repository::find_user_id_by_username(pool, &username).await? {
             Some(id) => user_ids.push(id),
-            None => tracing::debug!(username = %username, "comment mention ignored: unknown username"),
+            None => {
+                tracing::debug!(username = %username, "comment mention ignored: unknown username")
+            }
         }
     }
 
@@ -121,13 +124,13 @@ async fn resolve_mentions(pool: &SqlitePool, body: &str) -> Result<Vec<String>, 
 
 /// Validates ownership and format of a comment image object key.
 ///
-/// Keys are minted by [`presign_image`] as
-/// `videos/comments/{user_id}/{uuid}.{ext}`. The prefix check matters for
-/// security: rejected images are *deleted*, so a forged key must never point
-/// at another user's object. (The `/videos/` prefix keeps local-mode files
-/// servable through the existing `/media/videos` static route.)
-pub fn valid_image_key(object_key: &str, user_id: Uuid) -> bool {
-    let expected_prefix = format!("videos/comments/{user_id}/");
+/// Keys are minted by [`presign_image`] as `comments/{user_id}/{uuid}.{ext}`.
+/// The prefix check matters for security: the local PUT must never let a user
+/// overwrite another user's (or another feature's) object. Local mode stores
+/// the file under `storage/comments/…`, served through the `/media/comments`
+/// static mount.
+pub fn valid_comment_image_key(object_key: &str, user_id: Uuid) -> bool {
+    let expected_prefix = format!("comments/{user_id}/");
     if object_key.len() > 256 || !object_key.starts_with(&expected_prefix) {
         return false;
     }
@@ -135,105 +138,9 @@ pub fn valid_image_key(object_key: &str, user_id: Uuid) -> bool {
     let suffix = &object_key[expected_prefix.len()..];
     !suffix.is_empty()
         && !object_key.contains("..")
-        && suffix
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'))
-}
-
-/// Runs the synchronous moderation decision for one downloaded image file.
-///
-/// Fail-closed semantics (frozen contract decision): the image is only
-/// accepted when the moderator explicitly reports it as safe. Without a
-/// loaded moderator the config flag `moderation_allow_fallback` decides
-/// (mirrors the video pipeline); when disabled or when inspection errors the
-/// image is rejected and the object is deleted.
-fn inspect_image_file(state: &AppState, path: &Path) -> Result<(), String> {
-    let Some(moderator) = state.moderator.as_ref() else {
-        if state.config.moderation_allow_fallback {
-            tracing::warn!(
-                "comment image moderation skipped: no moderator loaded and moderation_allow_fallback=true"
-            );
-            return Ok(());
-        }
-        return Err("moderator unavailable and moderation_allow_fallback is disabled".to_string());
-    };
-
-    match moderator.evaluate_image(path) {
-        Ok(result) if result.is_safe => Ok(()),
-        Ok(result) => Err(result.reason.clone().unwrap_or_else(|| {
-            format!(
-                "nsfw_score={:.3} violence_score={:.3}",
-                result.nsfw_score, result.violence_score
-            )
-        })),
-        Err(err) => Err(format!("image inspection failed: {err}")),
-    }
-}
-
-/// Moderates an uploaded comment image and returns its public URL.
-///
-/// Downloads the object to a temp file, decides via [`inspect_image_file`],
-/// deletes the object on rejection and always removes the temp file.
-async fn moderate_image(
-    state: &AppState,
-    user_id: Uuid,
-    object_key: &str,
-) -> Result<String, CommentError> {
-    if !valid_image_key(object_key, user_id) {
-        return Err(invalid_payload("invalid image object key").into());
-    }
-
-    let temp_dir = state.config.storage_dir.join("tmp");
-    tokio::fs::create_dir_all(&temp_dir).await?;
-    // Keep a recognizable suffix: the image decoder sniffs the format from
-    // the file extension, so a generic `.bin` name would reject every image
-    // by construction (found in integration smoke on 2026-10-16).
-    let extension = std::path::Path::new(object_key)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("img");
-    let temp_path = temp_dir.join(format!("comment-image-{}.{extension}", Uuid::new_v4()));
-
-    state
-        .r2_client
-        .download_file(object_key, &temp_path)
-        .await
-        .map_err(|err| {
-            tracing::warn!(
-                object_key = %object_key,
-                error = %err,
-                "comment image could not be downloaded for moderation"
-            );
-            invalid_payload("uploaded image object not found")
-        })?;
-
-    let moderation = inspect_image_file(state, &temp_path);
-
-    if let Err(err) = tokio::fs::remove_file(&temp_path).await {
-        tracing::warn!(
-            path = %temp_path.display(),
-            error = %err,
-            "failed to remove temporary comment image"
-        );
-    }
-
-    match moderation {
-        // `public_url` is storage-mode aware (local canon, wave 2): local mode
-        // yields `{LOCAL_MEDIA_BASE_URL}/videos/comments/…`, which the
-        // `/media/videos` mount serves directly.
-        Ok(()) => Ok(state.r2_client.public_url(object_key)),
-        Err(reason) => {
-            if let Err(err) = state.r2_client.delete_file(object_key).await {
-                tracing::warn!(
-                    object_key = %object_key,
-                    error = %err,
-                    "failed to delete rejected comment image"
-                );
-            }
-            tracing::info!(object_key = %object_key, reason = %reason, "comment image rejected");
-            Err(CommentError::ImageRejected)
-        }
-    }
+        && suffix.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        })
 }
 
 /// Lists a page of visible comments for one video.
@@ -282,14 +189,22 @@ pub async fn list_comments(
     };
 
     Ok(CommentListResponse {
-        comments: rows.into_iter().map(repository::CommentRow::into_dto).collect(),
+        comments: rows
+            .into_iter()
+            .map(repository::CommentRow::into_dto)
+            .collect(),
         next_cursor,
     })
 }
 
-/// Creates a comment: validates payload, resolves mentions, moderates an
-/// optional image, then stores everything plus the counter bump in one
-/// transaction. Locked private-account videos 404 like unknown ones.
+/// Creates a comment: validates payload, resolves mentions, stores the
+/// optional image URL and bumps the counter in one transaction. Locked
+/// private-account videos 404 like unknown ones.
+///
+/// Moderation happens where the bytes reach the backend: the local comment
+/// image PUT is checked before it is stored (`core::moderation`). Remote
+/// presigned uploads never pass through the backend, so their bytes cannot be
+/// inspected (documented skip); the `imageUrl` here is only URL-validated.
 pub async fn create_comment(
     state: &AppState,
     user_id: Uuid,
@@ -297,20 +212,20 @@ pub async fn create_comment(
     request: CreateCommentRequest,
 ) -> Result<CreateCommentResponse, CommentError> {
     let body = request.body.trim().to_string();
-    let image_object_key = request
-        .image_object_key
-        .as_deref()
-        .map(str::trim)
-        .filter(|key| !key.is_empty());
-    if body.is_empty() && image_object_key.is_none() {
+    let image_url = match request.image_url.as_deref() {
+        Some(raw) => normalize_media_url(raw, "Image").map_err(invalid_payload)?,
+        None => None,
+    };
+    if body.is_empty() && image_url.is_none() {
         return Err(
             invalid_payload("comment body must not be empty without an attached image").into(),
         );
     }
     if body.chars().count() > MAX_COMMENT_CHARS {
-        return Err(
-            invalid_payload(format!("comment body exceeds {MAX_COMMENT_CHARS} characters")).into(),
-        );
+        return Err(invalid_payload(format!(
+            "comment body exceeds {MAX_COMMENT_CHARS} characters"
+        ))
+        .into());
     }
 
     if !repository::video_visible_to(&state.db, video_id, &user_id.to_string()).await? {
@@ -327,12 +242,8 @@ pub async fn create_comment(
         }
     }
 
-    // Mentions and image are resolved before the transaction opens.
+    // Mentions are resolved before the transaction opens.
     let mentioned_user_ids = resolve_mentions(&state.db, &body).await?;
-    let image_url = match image_object_key {
-        Some(object_key) => Some(moderate_image(state, user_id, object_key).await?),
-        None => None,
-    };
 
     let now = chrono::Utc::now().timestamp();
     let comment_id = Uuid::new_v4().to_string();
@@ -426,13 +337,17 @@ pub async fn toggle_comment_like(
         .ok_or_else(|| AppError::NotFound("Comment not found".to_string()))
 }
 
-/// Mints an object key and returns a presigned PUT URL (or the local-mode
-/// backend upload path) after validating MIME type and declared size.
+/// Mints an object key and returns the upload target plus public URL (same
+/// contract as the avatar/banner presign) after validating MIME type and
+/// declared size.
+///
+/// Remote mode returns a presigned S3 PUT URL; local fallback mode returns the
+/// relative backend path `PUT /api/comment-images/local/{key}`.
 pub async fn presign_image(
     state: &AppState,
     user_id: Uuid,
-    request: ImagePresignRequest,
-) -> Result<ImagePresignResponse, AppError> {
+    request: CommentImagePresignRequest,
+) -> Result<CommentImagePresignResponse, AppError> {
     let content_type = request
         .content_type
         .split(';')
@@ -441,14 +356,14 @@ pub async fn presign_image(
         .trim()
         .to_ascii_lowercase();
 
-    if !ALLOWED_IMAGE_CONTENT_TYPES.contains(&content_type.as_str()) {
+    if !ALLOWED_COMMENT_IMAGE_CONTENT_TYPES.contains(&content_type.as_str()) {
         return Err(AppError::from(UploadError::InvalidContentType(
             request.content_type,
         )));
     }
-    if request.size <= 0 || request.size > MAX_IMAGE_BYTES {
+    if request.file_size <= 0 || request.file_size > MAX_COMMENT_IMAGE_BYTES {
         return Err(AppError::from(UploadError::FileTooLarge(
-            (MAX_IMAGE_BYTES / (1024 * 1024)) as u32,
+            (MAX_COMMENT_IMAGE_BYTES / (1024 * 1024)) as u32,
         )));
     }
 
@@ -457,29 +372,35 @@ pub async fn presign_image(
         "image/webp" => "webp",
         _ => "jpg",
     };
-    let object_key = format!("videos/comments/{user_id}/{}.{extension}", Uuid::new_v4());
+    let key = format!("comments/{user_id}/{}.{extension}", Uuid::new_v4());
 
+    let is_remote = state.r2_client.is_remote();
     let upload_url = match state
         .r2_client
-        .presign_put_object(&object_key, &content_type)
+        .presign_put_object(&key, &content_type)
         .await?
     {
         Some(url) => url,
-        None => format!("/api/comments/images/local/{object_key}"),
+        None => format!("/api/comment-images/local/{key}"),
     };
 
-    Ok(ImagePresignResponse {
-        object_key,
-        upload_url,
-        expires_in: IMAGE_PRESIGN_EXPIRES_SECS,
+    Ok(CommentImagePresignResponse {
+        mode: if is_remote {
+            MediaUploadMode::Remote
+        } else {
+            MediaUploadMode::Local
+        },
+        upload_url: Some(upload_url),
+        key: key.clone(),
+        public_url: state.r2_client.public_url(&key),
     })
 }
 
 /// Stores an image uploaded through the local-mode endpoint.
 ///
 /// Only reachable when R2 is not configured; writes into the same storage
-/// root the R2 client would use so `public_url`/`download_file` work
-/// unchanged.
+/// root the R2 client would use so `public_url`/`delete_file` work unchanged
+/// (`storage/comments/…`, served through the `/media/comments` mount).
 pub async fn store_local_image(
     state: &AppState,
     user_id: Uuid,
@@ -491,15 +412,15 @@ pub async fn store_local_image(
             "local image upload is only available when R2 is not configured",
         ));
     }
-    if !valid_image_key(object_key, user_id) {
+    if !valid_comment_image_key(object_key, user_id) {
         return Err(invalid_payload("invalid image object key"));
     }
     if body.is_empty() {
         return Err(invalid_payload("empty image payload"));
     }
-    if body.len() as i64 > MAX_IMAGE_BYTES {
+    if body.len() as i64 > MAX_COMMENT_IMAGE_BYTES {
         return Err(AppError::from(UploadError::FileTooLarge(
-            (MAX_IMAGE_BYTES / (1024 * 1024)) as u32,
+            (MAX_COMMENT_IMAGE_BYTES / (1024 * 1024)) as u32,
         )));
     }
 

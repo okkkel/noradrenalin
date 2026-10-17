@@ -644,8 +644,8 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Comments | `GET/POST /api/videos/{id}/comments` | List and create comments (`@username` mentions resolved server-side) |
 | Comments | `DELETE /api/comments/{id}` | Soft-delete an own comment |
 | Comments | `POST/DELETE /api/comments/{id}/like` | Toggle a comment like |
-| Comments | `POST /api/comments/images/presign` | Presigned image upload URL (moderation rejects unsafe images with `422` before storage) |
-| Comments | `PUT /api/comments/images/local/{key}` | Local-fallback image upload |
+| Comments | `POST /api/comment-images/presign` | Comment image upload URL (presigned S3 or local PUT route, `comments/{userId}/{uuid}.{ext}`, 8 MB, jpeg/png/webp) |
+| Comments | `PUT /api/comment-images/local/{key}` | Local-fallback comment image upload |
 | Social | `POST/DELETE /api/users/{id}/follow` | Follow / unfollow a user |
 | Social | `GET /api/users/{id}/followers` | Follower list |
 | Social | `GET /api/users/{id}/following` | Following list |
@@ -743,8 +743,10 @@ soft-delete their own comment via `DELETE /api/comments/{id}` (`status ∈
 {'visible','deleted'}`); `POST/DELETE /api/comments/{id}/like` toggles comment
 likes. `@username` mentions are resolved server-side (case-insensitive,
 unknown usernames are ignored). Image attachments use
-`POST /api/comments/images/presign` and are moderated synchronously: an
-unsafe image is rejected with `422` before anything is stored.
+`POST /api/comment-images/presign` (same contract as the avatar/banner
+presign: `{mode, uploadUrl, key, publicUrl}`); the returned `publicUrl` is
+sent as `imageUrl` when creating the comment, and the text may be empty when
+an image is attached.
 
 ### Follows, friends and profiles
 

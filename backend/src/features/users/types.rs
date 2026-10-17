@@ -213,15 +213,9 @@ pub struct UpdateSettingsRequest {
     pub r#loop: Option<bool>,
 }
 
-/// Upload mode of an avatar/banner presign answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum MediaUploadMode {
-    /// No R2 configured: `uploadUrl` is the local backend PUT route.
-    Local,
-    /// R2 configured: `uploadUrl` is a presigned S3 PUT URL.
-    Remote,
-}
+/// Upload mode of an avatar/banner presign answer (canonical definition in
+/// `core::types`, re-exported for the users feature and its callers).
+pub use crate::core::types::MediaUploadMode;
 
 /// Request shape of `POST /api/users/me/avatar/presign`.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
