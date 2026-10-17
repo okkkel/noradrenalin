@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::core::config::{AppState, Config};
 use crate::core::storage::R2Client;
-use crate::features::interactions::types::Reaction;
+use crate::features::interactions::types::{Reaction, SaveResponse, VideoStatsResponse};
 use crate::features::interactions::{repository, service};
 
 /// Creates a migrated in-memory database (foreign keys enabled like prod).
@@ -416,6 +416,9 @@ async fn video_detail_returns_the_feed_shape_with_tags_and_counters() {
     )
     .await
     .expect("like");
+    service::save_video(&state, Uuid::parse_str(&fan).unwrap(), &video, true)
+        .await
+        .expect("save");
 
     let detail = service::video_detail(&state, &video, None)
         .await
@@ -424,12 +427,17 @@ async fn video_detail_returns_the_feed_shape_with_tags_and_counters() {
     assert_eq!(detail.title, "Test video");
     assert_eq!(detail.tags, vec!["cats".to_string(), "kittens".to_string()]);
     assert_eq!(detail.likes_count, 1);
+    assert_eq!(detail.saves_count, 1, "detail exposes the save counter");
     assert_eq!(detail.author.id, creator);
     assert_eq!(detail.author.username.as_deref(), Some("creator.one"));
     assert_eq!(
         detail.share_url,
         format!("https://app.example/video/{video}")
     );
+
+    // Wire shape: the new counter is serialized as camelCase `savesCount`.
+    let json = serde_json::to_value(&detail).expect("serialize detail");
+    assert_eq!(json["savesCount"], serde_json::json!(1));
 }
 
 /// Consistency guard for the wave-1 contract: telemetry ingestion must never
@@ -535,25 +543,30 @@ async fn public_router_serves_video_detail_without_jwt() {
 
 // --- Wave 2 (agent C2): saved/bookmarked videos -----------------------------
 
-/// Save is idempotent: repeating a save keeps exactly one membership row, and
-/// un-save (also idempotent) removes it without touching any counter.
+/// Save is idempotent and `video_stats.save_count` moves exactly once per real
+/// change: a repeated save or un-save must be a no-op for both the membership
+/// row and the counter, distinct savers each count once, and un-save brings
+/// the count back down.
 #[tokio::test]
-async fn save_is_idempotent_and_un_save_removes_the_row() {
+async fn save_is_idempotent_and_moves_the_counter_exactly_once() {
     let pool = test_pool().await;
     let user = seed_user(&pool, None).await;
+    let second_user = seed_user(&pool, None).await;
     let (_, video) = seed_video_with_creator(&pool).await;
 
     let first = repository::set_saved(&pool, &video, &user, true)
         .await
         .expect("save ok")
         .expect("video exists");
-    assert!(first, "save answers saved=true");
+    assert!(first.saved, "save answers saved=true");
+    assert_eq!(first.save_count, 1, "first save increments the counter");
 
     let repeated = repository::set_saved(&pool, &video, &user, true)
         .await
         .expect("repeat save ok")
         .expect("video exists");
-    assert!(repeated, "repeat save stays saved=true");
+    assert!(repeated.saved, "repeat save stays saved=true");
+    assert_eq!(repeated.save_count, 1, "repeat save must not count twice");
 
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM saved_videos WHERE user_id = ? AND video_id = ?")
@@ -567,11 +580,28 @@ async fn save_is_idempotent_and_un_save_removes_the_row() {
         "repeat save must not duplicate the membership row"
     );
 
+    let other_saver = repository::set_saved(&pool, &video, &second_user, true)
+        .await
+        .expect("second user save ok")
+        .expect("video exists");
+    assert_eq!(
+        other_saver.save_count, 2,
+        "every distinct saver counts exactly once"
+    );
+
+    let stored: i64 = sqlx::query_scalar("SELECT save_count FROM video_stats WHERE video_id = ?")
+        .bind(&video)
+        .fetch_one(&pool)
+        .await
+        .expect("stored counter");
+    assert_eq!(stored, 2, "video_stats mirrors the bookmark count");
+
     let removed = repository::set_saved(&pool, &video, &user, false)
         .await
         .expect("un-save ok")
         .expect("video exists");
-    assert!(!removed);
+    assert!(!removed.saved);
+    assert_eq!(removed.save_count, 1, "un-save decrements exactly once");
 
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM saved_videos WHERE user_id = ? AND video_id = ?")
@@ -586,13 +616,18 @@ async fn save_is_idempotent_and_un_save_removes_the_row() {
         .await
         .expect("repeat un-save ok")
         .expect("video exists");
-    assert!(!repeat, "repeat un-save stays saved=false");
+    assert!(!repeat.saved, "repeat un-save stays saved=false");
+    assert_eq!(
+        repeat.save_count, 1,
+        "repeat un-save must not decrement again"
+    );
 
     let stats = repository::get_stats(&pool, &video, &user)
         .await
         .expect("stats read")
         .expect("video exists");
-    assert_eq!(stats.like_count, 0, "saving must not move counters");
+    assert_eq!(stats.save_count, 1, "stats snapshot mirrors the counter");
+    assert_eq!(stats.like_count, 0, "saving must not move other counters");
     assert_eq!(stats.view_count, 0);
 }
 
@@ -608,8 +643,9 @@ async fn save_for_a_missing_video_reports_not_found() {
     assert!(result.is_none());
 }
 
-/// The stats snapshot exposes the viewer's bookmark as `saved` (per viewer),
-/// and the service wrapper answers the frozen `{ saved }` shape.
+/// The stats snapshot exposes the viewer's bookmark as `saved` (per viewer)
+/// and the global save counter as `savesCount`; the service wrapper answers
+/// the extended `{ saved, savesCount }` shape.
 #[tokio::test]
 async fn stats_and_service_expose_the_saved_flag() {
     let (state, pool) = test_env().await;
@@ -621,26 +657,58 @@ async fn stats_and_service_expose_the_saved_flag() {
         .await
         .expect("stats before");
     assert!(!before.saved, "unsaved video must report saved=false");
+    assert_eq!(before.saves_count, 0, "counter starts at zero");
 
     let saved = service::save_video(&state, user_uuid, &video, true)
         .await
         .expect("save");
     assert!(saved.saved);
+    assert_eq!(saved.saves_count, 1, "save response carries the counter");
 
     let after = service::video_stats(&state, user_uuid, &video)
         .await
         .expect("stats after");
     assert!(after.saved, "bookmark must show up in the stats snapshot");
+    assert_eq!(after.saves_count, 1, "stats snapshot carries the counter");
 
     let other_viewer = service::video_stats(&state, Uuid::new_v4(), &video)
         .await
         .expect("other viewer");
     assert!(!other_viewer.saved, "bookmarks are per viewer");
+    assert_eq!(other_viewer.saves_count, 1, "the save counter is global");
 
     let unsaved = service::save_video(&state, user_uuid, &video, false)
         .await
         .expect("un-save");
     assert!(!unsaved.saved);
+    assert_eq!(unsaved.saves_count, 0, "un-save decrements the counter");
+}
+
+/// The save counter must leave the API as camelCase `savesCount` on both
+/// affected DTOs (`POST`/`DELETE .../save` and `GET .../stats`).
+#[test]
+fn save_counter_serializes_as_camel_case_saves_count() {
+    let save = SaveResponse {
+        saved: true,
+        saves_count: 3,
+    };
+    assert_eq!(
+        serde_json::to_value(save).expect("serialize save response"),
+        serde_json::json!({ "saved": true, "savesCount": 3 })
+    );
+
+    let stats = VideoStatsResponse {
+        view_count: 1,
+        like_count: 2,
+        dislike_count: 0,
+        share_count: 4,
+        comment_count: 5,
+        saves_count: 3,
+        my_reaction: None,
+        saved: true,
+    };
+    let value = serde_json::to_value(stats).expect("serialize stats response");
+    assert_eq!(value["savesCount"], serde_json::json!(3));
 }
 
 /// Unknown videos map to 404 through the service (same contract as likes).

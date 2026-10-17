@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            v.id AS id,\n            v.title AS title,\n            v.description AS description,\n            v.duration_seconds AS duration_seconds,\n            v.hls_playlist_url AS hls_playlist_url,\n            v.thumbnail_url AS thumbnail_url,\n            v.status AS status,\n            v.created_at AS created_at,\n            u.id AS author_id,\n            u.name AS author_name,\n            u.username AS author_username,\n            u.picture_url AS author_picture_url,\n            COALESCE(vs.view_count, 0) AS view_count,\n            COALESCE(vs.like_count, 0) AS like_count,\n            COALESCE(vs.comment_count, 0) AS comment_count,\n            COALESCE(vs.share_count, 0) AS share_count,\n            COALESCE((\n                SELECT GROUP_CONCAT(vt.tag, char(31))\n                FROM video_tags vt\n                WHERE vt.video_id = v.id\n            ), '') AS tags,\n            sv.created_at AS list_created_at\n        FROM saved_videos sv\n        JOIN videos v ON v.id = sv.video_id\n        JOIN users u ON u.id = v.creator_id\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE sv.user_id = ?\n          AND v.status = 'ready'\n          AND v.visibility = 'public'\n          AND u.is_banned = 0\n          AND u.deleted_at IS NULL\n          AND (\n            COALESCE((\n                SELECT us.private_account FROM user_settings us\n                WHERE us.user_id = u.id\n            ), 0) = 0\n            OR u.id = ?\n            OR EXISTS (\n                SELECT 1 FROM follows pf\n                WHERE pf.follower_id = ? AND pf.following_id = u.id\n            )\n          )\n          AND (? IS NULL OR sv.created_at < ? OR (sv.created_at = ? AND v.id < ?))\n        ORDER BY sv.created_at DESC, v.id DESC\n        LIMIT ?\n        ",
+  "query": "\n        SELECT\n            v.id AS id,\n            v.title AS title,\n            v.description AS description,\n            v.duration_seconds AS duration_seconds,\n            v.hls_playlist_url AS hls_playlist_url,\n            v.thumbnail_url AS thumbnail_url,\n            v.status AS status,\n            v.created_at AS created_at,\n            u.id AS author_id,\n            u.name AS author_name,\n            u.username AS author_username,\n            u.picture_url AS author_picture_url,\n            COALESCE(vs.view_count, 0) AS view_count,\n            COALESCE(vs.like_count, 0) AS like_count,\n            COALESCE(vs.comment_count, 0) AS comment_count,\n            COALESCE(vs.share_count, 0) AS share_count,\n            COALESCE(vs.save_count, 0) AS save_count,\n            COALESCE((\n                SELECT GROUP_CONCAT(vt.tag, char(31))\n                FROM video_tags vt\n                WHERE vt.video_id = v.id\n            ), '') AS tags,\n            l.created_at AS list_created_at\n        FROM likes l\n        JOIN videos v ON v.id = l.video_id\n        JOIN users u ON u.id = v.creator_id\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE l.user_id = ?\n          AND v.status = 'ready'\n          AND v.visibility = 'public'\n          AND u.is_banned = 0\n          AND u.deleted_at IS NULL\n          AND (\n            COALESCE((\n                SELECT us.private_account FROM user_settings us\n                WHERE us.user_id = u.id\n            ), 0) = 0\n            OR u.id = ?\n            OR EXISTS (\n                SELECT 1 FROM follows pf\n                WHERE pf.follower_id = ? AND pf.following_id = u.id\n            )\n          )\n          AND (? IS NULL OR l.created_at < ? OR (l.created_at = ? AND v.id < ?))\n        ORDER BY l.created_at DESC, v.id DESC\n        LIMIT ?\n        ",
   "describe": {
     "columns": [
       {
@@ -160,18 +160,24 @@
         "origin": "Expression"
       },
       {
-        "name": "tags",
+        "name": "save_count",
         "ordinal": 16,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "tags",
+        "ordinal": 17,
         "type_info": "Text",
         "origin": "Expression"
       },
       {
         "name": "list_created_at",
-        "ordinal": 17,
+        "ordinal": 18,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "saved_videos",
+            "table": "likes",
             "name": "created_at"
           }
         }
@@ -198,8 +204,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "d5f1e61d035e4e8eb050c18564ca2c72e6e731811a205e6eb72c410867d4b08c"
+  "hash": "de020c743c65f2ae07b5af21fe3a0f70bacfce0d571192f0c9a4cd286fdb960f"
 }

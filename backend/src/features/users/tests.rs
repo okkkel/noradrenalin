@@ -990,6 +990,29 @@ async fn liked_list_mirrors_the_saved_list_shape() {
     assert_eq!(list.videos[0].id, v1);
 }
 
+/// Profile video responses carry the save counter (`savesCount`) like the
+/// feed and detail responses.
+#[tokio::test]
+async fn profile_videos_expose_the_save_counter() {
+    let (state, pool) = test_env().await;
+    let creator = seed_user(&pool, Some("counter.creator")).await;
+    let video = seed_ready_video(&pool, &creator, 1_000).await;
+    sqlx::query(
+        "INSERT INTO video_stats (video_id, save_count, updated_at) VALUES (?, 4, 0)
+         ON CONFLICT(video_id) DO UPDATE SET save_count = 4",
+    )
+    .bind(&video)
+    .execute(&pool)
+    .await
+    .expect("seed save counter");
+
+    let response = service::get_user_videos(&state.db, &creator, None, None)
+        .await
+        .expect("profile videos");
+    assert_eq!(response.videos.len(), 1);
+    assert_eq!(response.videos[0].saves_count, 4);
+}
+
 fn public_key_request(public_key: &str, alg: &str) -> PutPublicKeyRequest {
     PutPublicKeyRequest {
         public_key: public_key.to_string(),

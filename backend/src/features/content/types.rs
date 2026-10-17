@@ -31,6 +31,8 @@ pub struct FeedVideo {
     pub likes_count: i64,
     pub comment_count: i64,
     pub share_count: i64,
+    /// Number of users who bookmarked this video (`video_stats.save_count`).
+    pub saves_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

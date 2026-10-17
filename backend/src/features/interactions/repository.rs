@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::features::content::repository::split_tags;
 use crate::features::content::types::{FeedVideo, VideoAuthor};
-use crate::features::interactions::types::{Reaction, StatsRow};
+use crate::features::interactions::types::{Reaction, SaveState, StatsRow};
 
 /// Counter columns on `video_stats` addressed by [`bump_counter`].
 #[derive(Debug, Clone, Copy)]
@@ -12,6 +12,7 @@ enum Counter {
     Like,
     Dislike,
     Share,
+    Save,
 }
 
 /// Returns whether the given video row exists.
@@ -109,6 +110,23 @@ async fn bump_counter(
             .execute(&mut *conn)
             .await?;
         }
+        Counter::Save => {
+            sqlx::query!(
+                r#"
+                INSERT INTO video_stats (video_id, save_count, updated_at) VALUES (?, MAX(?, 0), ?)
+                ON CONFLICT(video_id) DO UPDATE SET
+                    save_count = MAX(save_count + ?, 0),
+                    updated_at = ?
+                "#,
+                video_id,
+                delta,
+                now,
+                delta,
+                now
+            )
+            .execute(&mut *conn)
+            .await?;
+        }
     }
 
     Ok(())
@@ -134,6 +152,7 @@ async fn read_stats(
             COALESCE(vs.dislike_count, 0) as dislike_count,
             COALESCE(vs.share_count, 0) as share_count,
             COALESCE(vs.comment_count, 0) as comment_count,
+            COALESCE(vs.save_count, 0) as save_count,
             EXISTS(SELECT 1 FROM likes l WHERE l.video_id = v.id AND l.user_id = ?) as "liked!: bool",
             EXISTS(SELECT 1 FROM dislikes d WHERE d.video_id = v.id AND d.user_id = ?) as "disliked!: bool",
             EXISTS(SELECT 1 FROM saved_videos s WHERE s.video_id = v.id AND s.user_id = ?) as "saved!: bool"
@@ -155,6 +174,7 @@ async fn read_stats(
         dislike_count: row.dislike_count,
         share_count: row.share_count,
         comment_count: row.comment_count,
+        save_count: row.save_count,
         liked: row.liked,
         disliked: row.disliked,
         saved: row.saved,
@@ -288,15 +308,18 @@ pub async fn set_reaction(
 
 /// Applies an idempotent save/un-save for one user and video.
 ///
-/// Saves are a pure bookmark table (`saved_videos`, wave-2 migration) with no
-/// counter movement: repeating a save or an un-save is a no-op. Returns the
-/// resulting state, or `None` when the video does not exist (→ 404).
+/// Saves are a bookmark table (`saved_videos`, wave-2 migration) whose
+/// `video_stats.save_count` counter is maintained like like/share: the counter
+/// moves **only** when the membership actually changed, so repeating a save or
+/// an un-save is a no-op for both the table and the counter. Returns the
+/// resulting state (viewer flag + authoritative counter, read in the same
+/// transaction), or `None` when the video does not exist (→ 404).
 pub async fn set_saved(
     pool: &SqlitePool,
     video_id: &str,
     user_id: &str,
     saved: bool,
-) -> Result<Option<bool>, sqlx::Error> {
+) -> Result<Option<SaveState>, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     let mut tx = pool.begin().await?;
 
@@ -304,7 +327,7 @@ pub async fn set_saved(
         return Ok(None);
     }
 
-    if saved {
+    let changed = if saved {
         sqlx::query!(
             "INSERT OR IGNORE INTO saved_videos (user_id, video_id, created_at) VALUES (?, ?, ?)",
             user_id,
@@ -312,7 +335,8 @@ pub async fn set_saved(
             now
         )
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected()
     } else {
         sqlx::query!(
             "DELETE FROM saved_videos WHERE user_id = ? AND video_id = ?",
@@ -320,12 +344,32 @@ pub async fn set_saved(
             video_id
         )
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected()
+    };
+
+    if changed > 0 {
+        let delta = if saved { 1 } else { -1 };
+        bump_counter(&mut tx, video_id, Counter::Save, delta, now).await?;
     }
+
+    // Left join so a no-op on a video without a stats row still answers `0`
+    // instead of failing the read.
+    let save_count = sqlx::query_scalar!(
+        r#"
+        SELECT COALESCE(vs.save_count, 0)
+        FROM videos v
+        LEFT JOIN video_stats vs ON vs.video_id = v.id
+        WHERE v.id = ?
+        "#,
+        video_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
 
     tx.commit().await?;
 
-    Ok(Some(saved))
+    Ok(Some(SaveState { saved, save_count }))
 }
 
 /// Records one share event and increments `share_count` in the same transaction.
@@ -469,6 +513,7 @@ pub async fn get_video_detail(
             COALESCE(vs.like_count, 0) as likes_count,
             COALESCE(vs.comment_count, 0) as comment_count,
             COALESCE(vs.share_count, 0) as share_count,
+            COALESCE(vs.save_count, 0) as save_count,
             COALESCE((
                 SELECT GROUP_CONCAT(vt.tag, char(31))
                 FROM video_tags vt
@@ -525,5 +570,6 @@ pub async fn get_video_detail(
         likes_count: row.likes_count,
         comment_count: row.comment_count,
         share_count: row.share_count,
+        saves_count: row.save_count,
     }))
 }

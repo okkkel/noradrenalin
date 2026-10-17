@@ -145,6 +145,7 @@ pub async fn get_ranked_feed(
                 COALESCE(vs.like_count, 0) AS like_count,
                 COALESCE(vs.comment_count, 0) AS comment_count,
                 COALESCE(vs.share_count, 0) AS share_count,
+                COALESCE(vs.save_count, 0) AS save_count,
                 COALESCE((
                     SELECT GROUP_CONCAT(vt.tag, char(31))
                     FROM video_tags vt
@@ -218,6 +219,7 @@ pub async fn get_ranked_feed(
             like_count AS "like_count!: i64",
             comment_count AS "comment_count!: i64",
             share_count AS "share_count!: i64",
+            save_count AS "save_count!: i64",
             tags AS "tags!: String",
             follow_boost AS "follow_boost!: bool",
             score AS "score!: f64"
@@ -308,6 +310,7 @@ pub async fn search_videos(
             COALESCE(vs.like_count, 0) AS like_count,
             COALESCE(vs.comment_count, 0) AS comment_count,
             COALESCE(vs.share_count, 0) AS share_count,
+            COALESCE(vs.save_count, 0) AS save_count,
             COALESCE((
                 SELECT GROUP_CONCAT(vt.tag, char(31))
                 FROM video_tags vt
@@ -397,6 +400,7 @@ struct ListedRow {
     like_count: i64,
     comment_count: i64,
     share_count: i64,
+    save_count: i64,
     tags: String,
     list_created_at: i64,
 }
@@ -428,6 +432,7 @@ impl ListedRow {
                 likes_count: self.like_count,
                 comment_count: self.comment_count,
                 share_count: self.share_count,
+                saves_count: self.save_count,
             },
         }
     }
@@ -474,6 +479,7 @@ pub async fn list_saved_videos(
             COALESCE(vs.like_count, 0) AS like_count,
             COALESCE(vs.comment_count, 0) AS comment_count,
             COALESCE(vs.share_count, 0) AS share_count,
+            COALESCE(vs.save_count, 0) AS save_count,
             COALESCE((
                 SELECT GROUP_CONCAT(vt.tag, char(31))
                 FROM video_tags vt
@@ -558,6 +564,7 @@ pub async fn list_liked_videos(
             COALESCE(vs.like_count, 0) AS like_count,
             COALESCE(vs.comment_count, 0) AS comment_count,
             COALESCE(vs.share_count, 0) AS share_count,
+            COALESCE(vs.save_count, 0) AS save_count,
             COALESCE((
                 SELECT GROUP_CONCAT(vt.tag, char(31))
                 FROM video_tags vt
@@ -674,6 +681,7 @@ struct RankedRow {
     like_count: i64,
     comment_count: i64,
     share_count: i64,
+    save_count: i64,
     tags: String,
     follow_boost: bool,
     score: f64,
@@ -705,6 +713,7 @@ impl RankedRow {
             likes_count: self.like_count,
             comment_count: self.comment_count,
             share_count: self.share_count,
+            saves_count: self.save_count,
         }
     }
 }
@@ -728,6 +737,7 @@ struct SearchRow {
     like_count: i64,
     comment_count: i64,
     share_count: i64,
+    save_count: i64,
     tags: String,
     follow_boost: bool,
 }
@@ -758,6 +768,7 @@ impl SearchRow {
             likes_count: self.like_count,
             comment_count: self.comment_count,
             share_count: self.share_count,
+            saves_count: self.save_count,
         }
     }
 }
@@ -828,16 +839,24 @@ mod tests {
         .expect("seed tag");
     }
 
-    async fn seed_stats(pool: &SqlitePool, video_id: &str, views: i64, likes: i64, shares: i64) {
+    async fn seed_stats(
+        pool: &SqlitePool,
+        video_id: &str,
+        views: i64,
+        likes: i64,
+        shares: i64,
+        saves: i64,
+    ) {
         sqlx::query!(
             r#"
-            INSERT INTO video_stats (video_id, view_count, like_count, share_count, updated_at)
-            VALUES (?, ?, ?, ?, 0)
+            INSERT INTO video_stats (video_id, view_count, like_count, share_count, save_count, updated_at)
+            VALUES (?, ?, ?, ?, ?, 0)
             "#,
             video_id,
             views,
             likes,
-            shares
+            shares,
+            saves
         )
         .execute(pool)
         .await
@@ -1231,9 +1250,9 @@ mod tests {
         seed_tag(&pool, "v1", "berlin").await;
         seed_tag(&pool, "v-old", "ancient").await;
 
-        seed_stats(&pool, "v1", 100, 0, 0).await;
-        seed_stats(&pool, "v2", 30, 0, 0).await;
-        seed_stats(&pool, "v-old", 5000, 0, 0).await;
+        seed_stats(&pool, "v1", 100, 0, 0, 0).await;
+        seed_stats(&pool, "v2", 30, 0, 0, 0).await;
+        seed_stats(&pool, "v-old", 5000, 0, 0, 0).await;
 
         let trends = get_trending_tags(&pool, REF_TS - 24 * 3600, 10)
             .await
@@ -1429,6 +1448,54 @@ mod tests {
             .expect("liked as follower");
         assert_eq!(liked.len(), 1);
         assert_eq!(liked[0].video.id, "v-private");
+    }
+
+    /// The save counter from `video_stats` is exposed on every video DTO:
+    /// ranked feed, discover search, saved list and liked list.
+    #[sqlx::test]
+    async fn test_save_count_is_exposed_in_feed_search_and_lists(pool: SqlitePool) {
+        seed_user(&pool, "viewer").await;
+        seed_user(&pool, "creator").await;
+        seed_video(&pool, "v-counter", "creator", REF_TS - 100, 10).await;
+        seed_tag(&pool, "v-counter", "counted").await;
+        seed_stats(&pool, "v-counter", 0, 0, 0, 3).await;
+        seed_saved(&pool, "viewer", "v-counter", 100).await;
+        seed_like(&pool, "viewer", "v-counter", 100).await;
+
+        let feed = get_ranked_feed(
+            &pool,
+            "viewer",
+            false,
+            FeedWeights::default(),
+            REF_TS,
+            None,
+            "http://test",
+            10,
+        )
+        .await
+        .expect("feed");
+        assert_eq!(feed[0].video.saves_count, 3, "feed exposes savesCount");
+
+        let hits = search_videos(&pool, "viewer", "%counted%", None, "http://test", 10)
+            .await
+            .expect("search");
+        assert_eq!(hits[0].saves_count, 3, "search exposes savesCount");
+
+        let saved = list_saved_videos(&pool, "viewer", None, "http://test", 10)
+            .await
+            .expect("saved list");
+        assert_eq!(
+            saved[0].video.saves_count, 3,
+            "saved list exposes savesCount"
+        );
+
+        let liked = list_liked_videos(&pool, "viewer", None, "http://test", 10)
+            .await
+            .expect("liked list");
+        assert_eq!(
+            liked[0].video.saves_count, 3,
+            "liked list exposes savesCount"
+        );
     }
 
     /// Trends have no viewer context: private-account videos are excluded

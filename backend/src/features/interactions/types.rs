@@ -49,11 +49,15 @@ pub enum Reaction {
 /// Response shape for `POST`/`DELETE /api/videos/{id}/save` (idempotent).
 ///
 /// Wave-2 contract, see `CONTRACTS.md` §13: `{ saved: boolean }` — `true`
-/// after a save (including a repeated save), `false` after an un-save.
+/// after a save (including a repeated save), `false` after an un-save. The
+/// later-added `savesCount` is an additive field, so clients that only read
+/// `saved` keep working.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveResponse {
     pub saved: bool,
+    /// Authoritative `video_stats.save_count` after the toggle.
+    pub saves_count: i64,
 }
 
 /// Response shape for `GET /api/videos/{id}/stats`.
@@ -65,6 +69,8 @@ pub struct VideoStatsResponse {
     pub dislike_count: i64,
     pub share_count: i64,
     pub comment_count: i64,
+    /// Number of users who bookmarked this video (`video_stats.save_count`).
+    pub saves_count: i64,
     pub my_reaction: Option<MyReaction>,
     /// Whether the current viewer has saved this video (wave-2 addition).
     pub saved: bool,
@@ -78,9 +84,19 @@ pub struct StatsRow {
     pub dislike_count: i64,
     pub share_count: i64,
     pub comment_count: i64,
+    pub save_count: i64,
     pub liked: bool,
     pub disliked: bool,
     pub saved: bool,
+}
+
+/// Result of an idempotent save/un-save, read inside the repository
+/// transaction: the viewer's resulting bookmark state plus the authoritative
+/// save counter (`saved_videos` / `video_stats` cannot disagree).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveState {
+    pub saved: bool,
+    pub save_count: i64,
 }
 
 impl StatsRow {
