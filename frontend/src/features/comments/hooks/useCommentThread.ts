@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
+import { putFile } from '../../../core/net/putFile';
+import { toast } from '../../../core/ui';
 import type { I18nContextValue } from '../../../core/i18n';
 import type { VideoAuthor } from '../../../core/types';
 import { commentsApi } from '../api';
 import type { Comment, CommentSort } from '../types';
+import { commentImageErrorMessage, prepareCommentImage } from '../utils/commentImage';
 
 /** Page size for the comment list (backend caps at 50, defaults to 20). */
 const PAGE_SIZE = 20;
 
-/** Input for posting a comment (text plus an optional image upload). */
+/** Input for posting a comment (text plus an optional image attachment). */
 export interface PostCommentInput {
-  body: string;
+  /** Comment text; may be empty when an image is attached. */
+  content: string;
   imageFile?: File | null;
   onUploadProgress?: (percent: number) => void;
 }
@@ -37,13 +41,26 @@ export interface UseCommentThreadResult {
   hasMore: boolean;
   setSort(sort: CommentSort): void;
   loadMore(): void;
-  /** Posts with an optimistic placeholder; resolves `true` on success. */
+  /** Posts optimistically (local blob preview) and resolves `true` on success. */
   postComment(input: PostCommentInput): Promise<boolean>;
   /** Optimistically removes a comment; restores it on server failure. */
   deleteComment(commentId: string): Promise<void>;
   /** Optimistically toggles a like; rolls back on server failure. */
   toggleLike(commentId: string): Promise<void>;
   clearError(): void;
+}
+
+/** Creates a local object URL for the optimistic preview (null when unsupported). */
+function createPreviewUrl(file: File): string | null {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+  return URL.createObjectURL(file);
+}
+
+/** Revokes a preview URL created by {@link createPreviewUrl} (idempotent). */
+function revokePreviewUrl(url: string | null): void {
+  if (url && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** Turns an API error into a short, user-facing message. */
@@ -77,6 +94,11 @@ export function describeError(
  * updates with rollback for posting, deleting and liking. Server responses
  * always win: successful calls overwrite the optimistic state with the
  * authoritative values.
+ *
+ * Image posts are optimistic too: the placeholder enters the list immediately
+ * with a local object-URL blob (quiet loading state), is swapped to the server
+ * `imageUrl` once the upload finished, and is removed again with an error
+ * toast when preparation/upload/creation fails.
  */
 export function useCommentThread({
   videoId,
@@ -162,75 +184,99 @@ export function useCommentThread({
   }, [applyComments, loading, loadingMore, nextCursor, sort, videoId]);
 
   const postComment = useCallback(
-    async ({ body, imageFile, onUploadProgress }: PostCommentInput): Promise<boolean> => {
-      const trimmed = body.trim();
-      // Image-only comments are allowed (wave 2): text is optional when an
-      // image is attached.
+    async ({ content, imageFile, onUploadProgress }: PostCommentInput): Promise<boolean> => {
+      const trimmed = content.trim();
+      // Image-only comments are allowed: text is optional when an image is
+      // attached (backend validation of empty bodies is tracked separately).
       if (!trimmed && !imageFile) return false;
 
       setError(null);
       setPosting(true);
+
+      // Optimistic placeholder with the local blob so the comment (and its
+      // attachment) is visible instantly — before any compression/upload.
+      const optimisticId = `optimistic-${Date.now()}`;
+      const localImageUrl = imageFile ? createPreviewUrl(imageFile) : null;
+      const optimistic: Comment = {
+        id: optimisticId,
+        videoId,
+        author: currentAuthor,
+        body: trimmed,
+        imageUrl: null,
+        localImageUrl,
+        imageUploading: Boolean(imageFile),
+        likeCount: 0,
+        liked: false,
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        repliesCount: 0,
+      };
+      applyComments((prev) => [optimistic, ...prev]);
+      setCountDelta((delta) => delta + 1);
+
+      /** Rolls the placeholder back and reports the failure via toast. */
+      const fail = (message: string): false => {
+        applyComments((prev) => prev.filter((comment) => comment.id !== optimisticId));
+        setCountDelta((delta) => delta - 1);
+        revokePreviewUrl(localImageUrl);
+        toast.error(message);
+        return false;
+      };
+
       try {
-        // Image first (presign → PUT); nothing is persisted until create.
-        let imageObjectKey: string | undefined;
+        let imageUrl: string | undefined;
         if (imageFile) {
+          // Compress through the shared pipeline, then presign + raw PUT.
+          const prepared = await prepareCommentImage(imageFile);
           const presign = await commentsApi.presignImage({
-            contentType: imageFile.type || 'image/jpeg',
-            size: imageFile.size,
+            contentType: prepared.type || 'image/jpeg',
+            fileSize: prepared.size,
           });
           if (!presign.ok) {
-            setError(describeError(presign.error, translateRef.current));
-            return false;
+            return fail(describeError(presign.error, translateRef.current));
+          }
+          if (!presign.data.uploadUrl) {
+            return fail(translateRef.current('comments.error.image_upload'));
           }
 
-          const upload = await commentsApi.uploadImage(
-            presign.data.uploadUrl,
-            imageFile,
-            onUploadProgress,
+          await putFile(presign.data.uploadUrl, prepared, onUploadProgress);
+          imageUrl = presign.data.publicUrl;
+
+          // Upload finished: swap the local blob for the server URL while the
+          // create request is still in flight.
+          applyComments((prev) =>
+            prev.map((comment) =>
+              comment.id === optimisticId
+                ? { ...comment, imageUrl, localImageUrl: null, imageUploading: false }
+                : comment,
+            ),
           );
-          if (!upload.ok) {
-            setError(describeError(upload.error, translateRef.current));
-            return false;
-          }
-          imageObjectKey = presign.data.objectKey;
         }
 
-        const optimistic: Comment = {
-          id: `optimistic-${Date.now()}`,
-          videoId,
-          author: currentAuthor,
-          body: trimmed,
-          imageUrl: null,
-          likeCount: 0,
-          liked: false,
-          createdAt: new Date().toISOString(),
-          parentId: null,
-          repliesCount: 0,
-        };
-        applyComments((prev) => [optimistic, ...prev]);
-        setCountDelta((delta) => delta + 1);
-
-        const result = await commentsApi.create(videoId, { body: trimmed, imageObjectKey });
+        const result = await commentsApi.create(videoId, { content: trimmed, imageUrl });
         if (result.ok) {
           applyComments((prev) =>
             prev.map((comment) =>
-              comment.id === optimistic.id ? result.data.comment : comment,
+              comment.id === optimisticId ? result.data.comment : comment,
             ),
           );
           setServerCount(result.data.commentCount);
           setCountDelta((delta) => delta - 1);
+          revokePreviewUrl(localImageUrl);
           return true;
         }
 
         // Rollback: drop the placeholder and restore the count.
-        applyComments((prev) => prev.filter((comment) => comment.id !== optimistic.id));
-        setCountDelta((delta) => delta - 1);
-        setError(describeError(result.error, translateRef.current));
         logger.warn('useCommentThread', 'Comment post failed, rolled back', {
           videoId,
           statusCode: result.error.statusCode,
         });
-        return false;
+        return fail(describeError(result.error, translateRef.current));
+      } catch (caught) {
+        logger.warn('useCommentThread', 'Comment image pipeline failed, rolled back', {
+          videoId,
+        });
+        return fail(commentImageErrorMessage(caught, translateRef.current));
       } finally {
         setPosting(false);
       }
@@ -263,6 +309,7 @@ export function useCommentThread({
           statusCode: result.error.statusCode,
         });
       } else {
+        revokePreviewUrl(removed.localImageUrl ?? null);
         // Confirm the deletion in the base count (the endpoint returns 204).
         setServerCount((prev) => Math.max((prev ?? initialCount) - 1, 0));
         setCountDelta((delta) => delta + 1);

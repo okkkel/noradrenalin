@@ -10,20 +10,19 @@
 
 import type { CropRect } from '../../../core/ui/imageCrop';
 import {
-  MAX_AVATAR_BYTES,
-  MAX_BANNER_BYTES,
-  profileService,
-  type ProfileData,
-} from '../api/profileService';
-import {
-  AVATAR_PRESET,
-  BANNER_PRESET,
   decodeImageFile,
   encodeCroppedImage,
   ImageProcessingError,
   validateSourceImage,
   type ImageProcessingErrorCode,
-} from './imageProcessing';
+} from '../../../core/media/imageProcessing';
+import {
+  MAX_AVATAR_BYTES,
+  MAX_BANNER_BYTES,
+  profileService,
+  type ProfileData,
+} from '../api/profileService';
+import { AVATAR_PRESET, BANNER_PRESET } from './mediaPresets';
 
 /** Validates, crops, compresses and uploads a new avatar. */
 export async function uploadAvatarFromFile(

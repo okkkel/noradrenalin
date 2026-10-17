@@ -10,13 +10,12 @@ import type { CropRect } from '../../../core/ui/imageCrop';
 import { profileService } from '../api/profileService';
 import { mediaErrorMessage, uploadAvatarFromFile, uploadBannerFromFile } from './mediaUpload';
 import {
-  AVATAR_PRESET,
-  BANNER_PRESET,
   decodeImageFile,
   encodeCroppedImage,
   ImageProcessingError,
   MAX_SOURCE_BYTES,
-} from './imageProcessing';
+} from '../../../core/media/imageProcessing';
+import { AVATAR_PRESET, BANNER_PRESET } from './mediaPresets';
 
 vi.mock('../api/profileService', () => ({
   profileService: {
@@ -28,8 +27,8 @@ vi.mock('../api/profileService', () => ({
 }));
 
 // Keep the real validation/presets/error class, mock the canvas-touching parts.
-vi.mock('./imageProcessing', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./imageProcessing')>();
+vi.mock('../../../core/media/imageProcessing', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../core/media/imageProcessing')>();
   return {
     ...actual,
     decodeImageFile: vi.fn(),

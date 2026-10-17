@@ -6,7 +6,7 @@ import { ToastHost } from '../../../core/ui';
 import { ProfilePage } from './ProfilePage';
 import { profileService, type ProfileData } from '../api/profileService';
 import { uploadAvatarFromFile, uploadBannerFromFile } from '../utils/mediaUpload';
-import { ImageProcessingError } from '../utils/imageProcessing';
+import { ImageProcessingError } from '../../../core/media/imageProcessing';
 import { createConversation } from '../../chat/api';
 import type { Video } from '../../../core/types';
 

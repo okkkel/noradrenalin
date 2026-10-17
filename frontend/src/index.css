@@ -2189,6 +2189,426 @@ a {
 }
 
 /* ---------------------------------------------------------------------------
+ * Comments drawer — `features/comments/components/CommentsDrawer.tsx`.
+ *
+ * The panel is a fixed overlay anchored to the app content area: it starts
+ * below the top bar and hugs the right edge, so it never participates in the
+ * feed's flex layout (opening/closing cannot shift the video). Backdrop
+ * decision: no dimming on desktop (the feed stays visible behind the panel);
+ * on small viewports the panel covers most of the screen, so the click-away
+ * layer gets the quiet scrim. `data-state` drives the slide/fade phases.
+ * ---------------------------------------------------------------------------
+ */
+@keyframes comments-drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes comments-drawer-out {
+  from {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+.comments-backdrop {
+  position: fixed;
+  top: theme('spacing.topbar');
+  right: 0;
+  bottom: 0;
+  left: theme('spacing.sidebar');
+  z-index: theme('zIndex.dropdown');
+  background-color: transparent;
+}
+
+.comments-backdrop[data-state='open'] {
+  animation: comments-backdrop-in theme('transitionDuration.fast') ease-out;
+}
+
+.comments-backdrop[data-state='closing'] {
+  animation: comments-backdrop-out theme('transitionDuration.fast') ease-in forwards;
+}
+
+@keyframes comments-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes comments-backdrop-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (max-width: theme('screens.md')) {
+  .comments-backdrop {
+    background-color: theme('colors.overlay-meta');
+  }
+}
+
+.comments-drawer {
+  position: fixed;
+  top: theme('spacing.topbar');
+  right: 0;
+  bottom: 0;
+  z-index: theme('zIndex.dropdown');
+  display: flex;
+  flex-direction: column;
+  width: theme('width.comments-drawer');
+  max-width: theme('maxWidth.screen-90');
+  border-left: 1px solid theme('colors.hairline');
+  background-color: theme('colors.surface-low');
+  box-shadow: theme('boxShadow.glass-lg');
+}
+
+.comments-drawer[data-state='open'] {
+  animation: comments-drawer-in theme('transitionDuration.normal') ease-out;
+}
+
+.comments-drawer[data-state='closing'] {
+  animation: comments-drawer-out theme('transitionDuration.fast') ease-in forwards;
+}
+
+.comments-drawer:focus {
+  outline: none;
+}
+
+.comments-drawer__header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: theme('spacing.2');
+  height: theme('spacing.14');
+  padding: 0 theme('spacing.4');
+  border-bottom: 1px solid theme('colors.hairline');
+}
+
+.comments-drawer__title {
+  overflow: hidden;
+  font-size: theme('fontSize.body-md[0]');
+  line-height: theme('fontSize.body-md[1].lineHeight');
+  font-weight: theme('fontWeight.semibold');
+  color: theme('colors.text-primary');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comments-drawer__tabs {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: theme('spacing.2');
+  padding: theme('spacing[2.5]') theme('spacing.4');
+  border-bottom: 1px solid theme('colors.hairline');
+}
+
+.comments-drawer__error {
+  margin: 0;
+  padding: theme('spacing.2') theme('spacing.4');
+  border-bottom: 1px solid theme('colors.hairline');
+  background-color: theme('colors.error-bg');
+  color: theme('colors.error');
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+}
+
+.comments-drawer__body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: theme('spacing.4');
+}
+
+.comments-drawer__empty {
+  min-height: 0;
+  margin: auto 0;
+  padding: theme('spacing.6') 0;
+}
+
+.comments-drawer__empty-icon {
+  color: theme('colors.text-muted');
+}
+
+.comments-drawer__empty-text {
+  margin: 0;
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+}
+
+.comments-drawer__more {
+  margin-top: theme('spacing.4');
+}
+
+.comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: theme('spacing.5');
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comments-row {
+  display: flex;
+  align-items: flex-start;
+  gap: theme('spacing.3');
+}
+
+/* Skeleton avatar mirrors the `avatar--sm` box exactly (no layout jump). */
+.comments-row__avatar {
+  width: theme('spacing.8');
+  height: theme('spacing.8');
+}
+
+.comments-row__content {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: theme('spacing.1');
+}
+
+.comments-row__meta {
+  display: flex;
+  align-items: center;
+  gap: theme('spacing.2');
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+}
+
+.comments-row__author {
+  overflow: hidden;
+  font-weight: theme('fontWeight.semibold');
+  color: theme('colors.text-primary');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comments-row__time {
+  flex-shrink: 0;
+  color: theme('colors.text-secondary');
+}
+
+.comments-row__body {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+  color: theme('colors.text-primary');
+}
+
+.comments-row__image-btn {
+  position: relative;
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: theme('spacing.1');
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-high');
+  cursor: zoom-in;
+  transition: border-color theme('transitionDuration.fast') ease;
+}
+
+.comments-row__image-btn:hover {
+  border-color: theme('colors.hairline-strong');
+}
+
+.comments-row__image {
+  display: block;
+  max-width: 100%;
+  max-height: theme('spacing.60');
+  object-fit: cover;
+}
+
+.comments-row__image-pending {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: theme('colors.overlay-meta');
+  color: theme('colors.text-primary');
+  pointer-events: none;
+}
+
+.comments-row__image-spinner {
+  animation: ds-spin 1s linear infinite;
+}
+
+.comments-row__actions {
+  display: flex;
+  align-items: center;
+  gap: theme('spacing.3');
+  margin-top: theme('spacing.1');
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+  color: theme('colors.text-secondary');
+}
+
+.comments-row__action {
+  display: inline-flex;
+  align-items: center;
+  gap: theme('spacing.1');
+  padding: 0;
+  border: none;
+  background-color: transparent;
+  color: inherit;
+  font-size: inherit;
+  transition: color theme('transitionDuration.fast') ease;
+}
+
+.comments-row__action:hover {
+  color: theme('colors.text-primary');
+}
+
+.comments-row__action[data-active='true'] {
+  color: theme('colors.primary');
+}
+
+.comments-row__action--danger:hover {
+  color: theme('colors.error');
+}
+
+.comments-row__replies {
+  color: theme('colors.text-secondary');
+}
+
+.comments-row__skeleton-line {
+  width: 85%;
+}
+
+.comments-row__skeleton-line--meta {
+  width: 40%;
+}
+
+.comments-drawer__composer {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: theme('spacing.2');
+  padding: theme('spacing.3');
+  border-top: 1px solid theme('colors.hairline');
+  background-color: theme('colors.surface-low');
+}
+
+.comments-mentions {
+  max-height: theme('spacing.40');
+  margin: 0;
+  padding: theme('spacing.1');
+  overflow-y: auto;
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-elevated');
+  list-style: none;
+}
+
+.comments-mentions__item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: theme('spacing.2');
+  padding: theme('spacing.2') theme('spacing.3');
+  border: none;
+  border-radius: theme('borderRadius.lg');
+  background-color: transparent;
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+  text-align: left;
+  transition: background-color theme('transitionDuration.fast') ease;
+}
+
+.comments-mentions__item:hover {
+  background-color: theme('colors.surface-hover');
+}
+
+.comments-mentions__name {
+  overflow: hidden;
+  font-weight: theme('fontWeight.medium');
+  color: theme('colors.text-primary');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comments-mentions__handle {
+  flex-shrink: 0;
+  color: theme('colors.text-secondary');
+}
+
+.comments-composer__attachment {
+  display: flex;
+  align-items: center;
+  gap: theme('spacing.2');
+  padding: theme('spacing.1') theme('spacing.2');
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-high');
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+}
+
+.comments-composer__thumb {
+  flex-shrink: 0;
+  width: theme('spacing.8');
+  height: theme('spacing.8');
+  border-radius: theme('borderRadius.lg');
+  object-fit: cover;
+}
+
+.comments-composer__file {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: theme('colors.text-primary');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comments-composer__percent {
+  flex-shrink: 0;
+  color: theme('colors.text-secondary');
+  font-variant-numeric: tabular-nums;
+}
+
+.comments-composer__row {
+  display: flex;
+  align-items: flex-end;
+  gap: theme('spacing.2');
+}
+
+.comments-composer__input {
+  flex: 1 1 auto;
+  min-height: theme('spacing.10');
+}
+
+.comments-composer__attach {
+  flex-shrink: 0;
+}
+
+.comments-preview__img {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  border-radius: theme('borderRadius.xl');
+  object-fit: contain;
+}
+
+/* ---------------------------------------------------------------------------
  * Feed scroller (TikTok-style): one item per visible area, snap-paged.
  *
  * `.feed-root` reserves exactly the visible height (dynamic viewport minus the
@@ -2253,6 +2673,8 @@ a {
  * visible area instead of a 9:16 column, so `object-fit: contain` renders the
  * frame as large as it fits, centered. The media plane itself becomes
  * transparent so the `.feed-backdrop` shows through the letterbox bars.
+ * `.feed-stage--wide` leaves a small side margin so the frame never touches
+ * the content edges; a mini info chip marks the wide playback mode.
  */
 .feed-player--wide {
   width: 100%;
@@ -2261,6 +2683,37 @@ a {
 
 .feed-player--wide video {
   background-color: transparent;
+}
+
+/* Small side margin (12px) of the wide stage: full content width, dezent. */
+.feed-stage--wide {
+  padding-right: theme('spacing.3');
+  padding-left: theme('spacing.3');
+}
+
+/*
+ * Mini info chip on wide playback: sits on the rendered frame's top-left
+ * corner (same measured letterbox custom properties as the rail), purely
+ * informational (`pointer-events: none`, hidden from the a11y tree). Removing
+ * the JSX block + this rule removes the hint completely.
+ */
+.feed-landscape-hint {
+  position: absolute;
+  top: calc(theme('spacing.3') + var(--feed-rail-inset-y, 0px));
+  left: calc(theme('spacing.3') + var(--feed-rail-inset-x, 0px));
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: theme('spacing.1');
+  padding: theme('spacing[0.5]') theme('spacing[2.5]');
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.overlay-medium');
+  color: theme('colors.text-primary');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  font-weight: theme('fontWeight.medium');
+  backdrop-filter: blur(theme('backdropBlur.sm'));
+  pointer-events: none;
 }
 
 /* Blurred, dimmed poster filling the stage behind the video (CSS-only). */

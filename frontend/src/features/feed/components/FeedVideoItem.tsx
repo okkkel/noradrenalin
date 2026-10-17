@@ -245,7 +245,7 @@ export function FeedVideoItem({
       className="feed-item"
       data-video-id={video.id}
     >
-      <div className="feed-stage">
+      <div className={wide ? 'feed-stage feed-stage--wide' : 'feed-stage'}>
         {/* Landscape only: blurred poster plane behind the letterbox bars. */}
         {wide && video.thumbnailUrl && (
           <img
@@ -280,6 +280,14 @@ export function FeedVideoItem({
 
           {/* Letterbox tint + bottom scrim */}
           <div className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-gradient-video-end via-transparent to-transparent" />
+
+          {/* Quiet hint that this item plays in the wide/landscape layout. */}
+          {wide && (
+            <span aria-hidden="true" className="feed-landscape-hint">
+              <Icon name="crop_landscape" size={14} />
+              {t('feed.landscape_hint')}
+            </span>
+          )}
 
           {/* Bottom overlay — creator, caption and playback controls. The
               overlay's own padding keeps the rail strip on the right free. */}

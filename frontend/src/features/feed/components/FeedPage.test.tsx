@@ -251,6 +251,31 @@ describe('FeedPage', () => {
     expect((rail as HTMLElement).style.right).toBe('');
   });
 
+  it('gives a landscape video the full-width stage plus a quiet layout hint', async () => {
+    stubImageSize(1920, 1080);
+    const { container } = renderFeed();
+
+    await waitFor(() => expect(container.querySelector('.feed-stage--wide')).toBeTruthy());
+
+    const hint = container.querySelector('.feed-landscape-hint');
+    expect(hint).toBeTruthy();
+    expect(hint?.getAttribute('aria-hidden')).toBe('true');
+    expect(hint?.textContent).toContain('Landscape view');
+  });
+
+  it('keeps a portrait video on the plain stage without the landscape hint', async () => {
+    stubImageSize(1080, 1920);
+    const { container } = renderFeed();
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('.feed-stage')).toBeTruthy();
+    expect(container.querySelector('.feed-stage--wide')).toBeNull();
+    expect(container.querySelector('.feed-landscape-hint')).toBeNull();
+  });
+
   it('shows the saves counter from the stats response', async () => {
     api.getStats.mockResolvedValue({
       viewCount: 10,

@@ -4,7 +4,14 @@ import type { VideoAuthor } from '../../core/types';
  * API DTOs for the comments feature.
  *
  * Wire shapes are frozen in `CONTRACTS.md` (camelCase, produced by the Rust
- * handlers in `backend/src/features/comments/types.rs`).
+ * handlers in `backend/src/features/comments/types.rs`); the comment-image
+ * endpoints follow the frozen backend-agent contract:
+ *
+ * - `POST /api/comment-images/presign` `{ contentType, fileSize }` →
+ *   `{ mode, uploadUrl, key, publicUrl }`
+ * - `POST /api/videos/{id}/comments` `{ content, imageUrl? }` (text may be
+ *   empty when an image is attached)
+ * - comment DTOs carry `imageUrl: string | null`.
  */
 
 /** A single comment as returned by the list/create endpoints. */
@@ -19,6 +26,16 @@ export interface Comment {
   createdAt: string;
   parentId?: string | null;
   repliesCount: number;
+  /**
+   * Client-only: object URL of the locally picked image, shown immediately
+   * after posting until the server `imageUrl` is known. Never sent/parsed.
+   */
+  localImageUrl?: string | null;
+  /**
+   * Client-only: true while the attachment upload of this optimistic comment
+   * runs; the row renders a quiet loading state until the swap.
+   */
+  imageUploading?: boolean;
 }
 
 /** Response of `GET /api/videos/{id}/comments`. */
@@ -30,12 +47,16 @@ export interface CommentListResponse {
 /** Sort order of the comment list. */
 export type CommentSort = 'new' | 'top';
 
-/** Request body of `POST /api/videos/{id}/comments`. */
+/**
+ * Request body of `POST /api/videos/{id}/comments`.
+ *
+ * `content` may be empty when `imageUrl` is set (image-only comment).
+ */
 export interface CreateCommentRequest {
-  body: string;
+  content: string;
   parentId?: string | null;
-  /** Object key from `POST /api/comments/images/presign`. */
-  imageObjectKey?: string | null;
+  /** Public URL returned by the presign call. */
+  imageUrl?: string | null;
 }
 
 /** Response of `POST /api/videos/{id}/comments`. */
@@ -50,17 +71,21 @@ export interface CommentLikeResponse {
   liked: boolean;
 }
 
-/** Request body of `POST /api/comments/images/presign`. */
+/** Request body of `POST /api/comment-images/presign`. */
 export interface ImagePresignRequest {
   contentType: string;
-  size: number;
+  fileSize: number;
 }
 
-/** Response of `POST /api/comments/images/presign`. */
+/** Response of `POST /api/comment-images/presign`. */
 export interface ImagePresignResponse {
-  objectKey: string;
-  uploadUrl: string;
-  expiresIn: number;
+  mode: 'local' | 'remote';
+  /** Presigned URL (remote) or local backend PUT path (local); may be null. */
+  uploadUrl: string | null;
+  /** Object key minted by the backend. */
+  key: string;
+  /** Public URL to persist on the comment. */
+  publicUrl: string;
 }
 
 /** One entry of agent A's `GET /api/users/search` (bare array). */
@@ -70,12 +95,6 @@ export interface UserSearchResult {
   displayName: string;
   avatarUrl?: string | null;
 }
-
-/** Accepted image MIME types (mirrors the backend whitelist). */
-export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-
-/** Maximum image size in bytes (mirrors the backend limit). */
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** Minimum query length for the mention autocomplete (agent A's contract). */
 export const MENTION_MIN_QUERY_LENGTH = 2;

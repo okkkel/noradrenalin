@@ -1,5 +1,6 @@
 import { apiClient, getAccessToken, setAccessToken } from '../../../core/api-client';
 import { logger } from '../../../core/logger';
+import { putFile } from '../../../core/net/putFile';
 import type { ApiResult, Video } from '../../../core/types';
 import type { UserProfile } from '../../../core/auth/types/auth.types';
 import type { FollowStatus } from '../../friends/api/friends';
@@ -211,54 +212,6 @@ async function getJson<T>(path: string): Promise<T> {
 /** POST helper that unwraps `ApiResult` and throws on failure. */
 async function postJson<T>(path: string, body?: unknown): Promise<T> {
   return unwrap(await apiClient.post<T>(path, body));
-}
-
-/**
- * Uploads a file to a presigned (or local fallback) URL.
- *
- * Mirrors the comment-image flow: presigned S3 URLs must NOT receive an
- * Authorization header (the signature covers a plain PUT) and must not use
- * credentials; local fallback URLs are backend routes and require the token.
- */
-function putFile(
-  uploadUrl: string,
-  file: File,
-  onProgress?: (percent: number) => void,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const isLocal = uploadUrl.startsWith('/');
-
-    xhr.open('PUT', uploadUrl);
-    xhr.withCredentials = isLocal;
-    if (isLocal) {
-      const token = getAccessToken();
-      if (token) {
-        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-      }
-    }
-    if (file.type) {
-      xhr.setRequestHeader('Content-Type', file.type);
-    }
-
-    xhr.upload.onprogress = (event) => {
-      if (onProgress && event.lengthComputable) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    };
-
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
-        return;
-      }
-      reject(new Error(errorMessage(xhr.responseText, 'Upload failed')));
-    };
-
-    xhr.onerror = () => reject(new Error('Upload failed'));
-
-    xhr.send(file);
-  });
 }
 
 /**

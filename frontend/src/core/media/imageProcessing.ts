@@ -1,20 +1,24 @@
 /**
- * Client-side image preparation for profile media uploads (avatar/banner).
+ * Client-side image preparation shared by every upload pipeline (profile
+ * avatar/banner, comment attachments).
  *
- * Pipeline: `validateSourceImage` (type/size, i18n-mapped error codes) →
+ * Pipeline: `validateSourceImage` (type/size, typed error codes) →
  * `decodeImageFile` (object URL → `HTMLImageElement`) → `encodeCroppedImage`
- * (canvas re-encode of the crop rect, WebP with JPEG fallback). All canvas /
- * object-URL access is inside functions so importing this module never
- * touches browser APIs (jsdom-safe); the components mock this module wholesale.
+ * (canvas re-encode of the wanted source rect, WebP with JPEG fallback). The
+ * per-use-case output constraints live in its own `EncodePreset` (see
+ * `features/profile/utils/mediaPresets.ts` and
+ * `features/comments/utils/commentImage.ts`). All canvas / object-URL access
+ * is inside functions so importing this module never touches browser APIs
+ * (jsdom-safe); components mock this module wholesale.
  */
 
 /** Accepted source MIME types (mirrors the backend allow-list). */
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
 /**
- * Maximum source file size accepted by the picker (8 MB, mirrors the banner
- * limit of the backend). The re-encode shrinks the image far below the
- * per-media upload limits, so the source cap is purely an early UX guard.
+ * Maximum source file size accepted by the picker (8 MB, mirrors the largest
+ * backend limit). The re-encode shrinks the image far below the per-media
+ * upload limits, so the source cap is purely an early UX guard.
  */
 export const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
 
@@ -41,17 +45,11 @@ export class ImageProcessingError extends Error {
 export interface EncodePreset {
   /** Maximum output width in pixels (never upscales beyond the crop). */
   maxWidth: number;
-  /** Maximum output height in pixels. */
+  /** Maximum output height in pixels (never upscales beyond the crop). */
   maxHeight: number;
   /** Encoder quality for the lossy WebP/JPEG encode (0–1). */
   quality: number;
 }
-
-/** Avatar output: 512×512 max, WebP quality 0.85 (≈30–150 KB). */
-export const AVATAR_PRESET: EncodePreset = { maxWidth: 512, maxHeight: 512, quality: 0.85 };
-
-/** Banner output: 1920×640 max (the 3:1 crop frame), WebP quality 0.85. */
-export const BANNER_PRESET: EncodePreset = { maxWidth: 1920, maxHeight: 640, quality: 0.85 };
 
 /** Lowercases the MIME type and drops parameters (`image/jpeg; charset=…`). */
 export function normalizeContentType(type: string | undefined): string {

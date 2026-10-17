@@ -15,9 +15,9 @@ import type {
 /**
  * Feature-local DELETE helper.
  *
- * The shared `apiClient` (core) exposes get/post/put only and core files are
- * frozen for this wave, so this mirrors its behavior instead: Bearer token,
- * and a single retry after a successful refresh when the server answers 401.
+ * The shared `apiClient` (core) exposes get/post/put only, so this mirrors
+ * its behavior instead: Bearer token, and a single retry after a successful
+ * refresh when the server answers 401.
  */
 async function deleteRequest<T>(path: string): Promise<ApiResult<T>> {
   const send = () =>
@@ -84,68 +84,12 @@ async function parseResponse<T>(response: Response): Promise<ApiResult<T>> {
 }
 
 /**
- * Uploads an image to a presigned (or local fallback) URL with progress.
+ * API client for the comments endpoints (all JWT-protected).
  *
- * Uses `XMLHttpRequest` because `fetch` cannot report upload progress.
- * Presigned R2/S3 URLs must NOT receive an Authorization header (the
- * signature covers a plain PUT) and must not use credentials; local fallback
- * URLs are backend routes and require the Bearer token. The presign call
- * itself already went through `apiClient`, so token refresh happened there.
+ * The raw-body upload of a prepared image goes through the shared
+ * `core/net/putFile` helper (presigned URLs without auth, local fallback URLs
+ * with the Bearer token); this module only speaks JSON.
  */
-export function uploadImage(
-  uploadUrl: string,
-  file: File,
-  onProgress?: (percent: number) => void,
-): Promise<ApiResult<void>> {
-  return new Promise((resolve) => {
-    const xhr = new XMLHttpRequest();
-    const isLocal = uploadUrl.startsWith('/');
-
-    xhr.open('PUT', uploadUrl);
-    xhr.withCredentials = isLocal;
-    if (isLocal) {
-      const token = getAccessToken();
-      if (token) {
-        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-      }
-    }
-    if (file.type) {
-      xhr.setRequestHeader('Content-Type', file.type);
-    }
-
-    xhr.upload.onprogress = (event) => {
-      if (onProgress && event.lengthComputable) {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    };
-
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve({ ok: true, data: undefined });
-        return;
-      }
-      resolve({
-        ok: false,
-        error: {
-          code: xhr.status.toString(),
-          message: xhr.responseText,
-          statusCode: xhr.status,
-        },
-      });
-    };
-
-    xhr.onerror = () => {
-      resolve({
-        ok: false,
-        error: { code: 'network', message: 'Image upload failed', statusCode: 0 },
-      });
-    };
-
-    xhr.send(file);
-  });
-}
-
-/** API client for the comments endpoints (all JWT-protected). */
 export const commentsApi = {
   /** Loads one page of visible comments (cursor/sort aware). */
   async list(
@@ -161,7 +105,7 @@ export const commentsApi = {
     );
   },
 
-  /** Creates a comment (optional image object key from the presign call). */
+  /** Creates a comment (optional public image URL from the presign call). */
   async create(
     videoId: string,
     request: CreateCommentRequest,
@@ -186,11 +130,8 @@ export const commentsApi = {
 
   /** Mints an object key + upload URL for a comment image. */
   async presignImage(request: ImagePresignRequest): Promise<ApiResult<ImagePresignResponse>> {
-    return apiClient.post<ImagePresignResponse>('/api/comments/images/presign', request);
+    return apiClient.post<ImagePresignResponse>('/api/comment-images/presign', request);
   },
-
-  /** Uploads an image to the presigned URL (progress-aware XHR). */
-  uploadImage,
 
   /** Mention autocomplete backed by agent A's user search (bare array). */
   async searchUsers(query: string): Promise<ApiResult<UserSearchResult[]>> {
