@@ -19,6 +19,7 @@ import { FEED_BATCH_SIZE, FEED_PREFETCH_THRESHOLD } from '../../../constants/fee
  * - `loadMore()`: Manually trigger loading the next page.
  * - `goToNext()`: Advance to next video, auto-prefetching when near end.
  * - `goToPrevious()`: Go back to previous video.
+ * - `setCurrentIndex(index)`: Set the visible video (scroll-snap settling).
  * - `refresh()`: Reset and reload from the beginning.
  *
  * Implements cursor-based pagination with automatic prefetching when the user
@@ -38,6 +39,8 @@ export function useFeed(mode: FeedMode = 'foryou'): {
   loadMore: () => Promise<void>;
   goToNext: () => void;
   goToPrevious: () => void;
+  /** Sets the visible index directly (e.g. from scroll-snap settling). */
+  setCurrentIndex: (index: number) => void;
   refresh: () => Promise<void>;
 } {
   const {
@@ -164,6 +167,7 @@ export function useFeed(mode: FeedMode = 'foryou'): {
     loadMore,
     goToNext,
     goToPrevious,
+    setCurrentIndex,
     refresh,
   };
 }

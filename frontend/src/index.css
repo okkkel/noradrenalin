@@ -1838,6 +1838,67 @@ a {
   display: none;
 }
 
+/* ---------------------------------------------------------------------------
+ * Feed scroller (TikTok-style): one item per visible area, snap-paged.
+ *
+ * `.feed-root` reserves exactly the visible height (dynamic viewport minus the
+ * fixed top bar, `dvh` so mobile browser chrome never hides an item's bottom
+ * or leaves a gap). `.feed-scroll` fills that root and owns the vertical
+ * scroll; every `.feed-item` is one full page tall (`scroll-snap-stop: always`
+ * → one wheel/swipe impulse per video) and never scrolls internally.
+ * `.feed-player` keeps a 9:16 box that is height-bound (`object-fit: contain`
+ * inside letterboxes instead of cropping/overflowing).
+ * ---------------------------------------------------------------------------
+ */
+.feed-root {
+  position: relative;
+  height: calc(100vh - theme('spacing.topbar'));
+  height: calc(100dvh - theme('spacing.topbar'));
+  overflow: hidden;
+  background-color: theme('colors.surface');
+}
+
+.feed-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-snap-type: y mandatory;
+}
+
+.feed-item {
+  position: relative;
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  background-color: theme('colors.surface');
+}
+
+.feed-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  background-color: theme('colors.video-bg');
+}
+
+.feed-player {
+  position: relative;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: theme('aspectRatio.video');
+}
+
+.feed-rail {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding-right: theme('spacing.2');
+}
+
 /* Global focus style driven by design tokens */
 :focus-visible {
   outline: theme('spacing[0.5]') solid theme('colors.primary');

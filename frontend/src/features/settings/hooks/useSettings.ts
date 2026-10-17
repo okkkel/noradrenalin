@@ -12,6 +12,7 @@ import {
   type UpdateSettingsPatch,
   type UserSettingsDto,
 } from '../api/settingsService';
+import { emitPlaybackSettingsChanged } from '../../../core/playback/playbackSettings';
 
 /** Settings sections; every section owns its inline save status. */
 export type SettingsSectionId =
@@ -146,6 +147,20 @@ export function useSettings(): UseSettingsReturn {
         const fresh = await settingsService.updateSettings(patch);
         setSettings(fresh);
         setSectionStatus(section, 'saved');
+        // Push playback changes to already-mounted players (feed) without a
+        // reload. Additive side channel — the settings screen itself is
+        // unchanged and keeps working when nobody listens.
+        if (
+          patch.autoplay !== undefined ||
+          patch.autoplayMuted !== undefined ||
+          patch.loop !== undefined
+        ) {
+          emitPlaybackSettingsChanged({
+            autoplay: fresh.autoplay,
+            autoplayMuted: fresh.autoplayMuted,
+            loop: fresh.loop,
+          });
+        }
         return true;
       } catch (err) {
         setSettings(previous);

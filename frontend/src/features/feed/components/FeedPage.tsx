@@ -1,22 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { FeedProvider } from '../state/FeedContext';
 import { useFeed } from '../hooks/useFeed';
 import type { FeedMode } from '../api/feed';
-import { videoApi } from '../api/videos';
-import { ShareMenu } from './ShareMenu';
-import { MuteToggle, SeekBar } from './PlaybackControls';
-import { absoluteShareUrl, countShare, shareExternally } from '../share';
-import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
+import { FEED_PREFETCH_THRESHOLD } from '../../../constants/feed';
 import { useTranslation } from '../../../core/i18n';
-import { Icon } from '../../../core/ui';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
-import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
-import { InteractionRail, type InteractionStats } from '../../interactions/components/InteractionRail';
-import { CommentsDrawer } from '../../comments/components/CommentsDrawer';
-import { FollowButton } from '../../friends/components/FollowButton';
-import { logger } from '../../../core/logger';
 import { formatDuration } from '../../../core/utils/format';
+import { CommentsDrawer } from '../../comments/components/CommentsDrawer';
+import { usePlaybackSettings } from '../hooks/usePlaybackSettings';
+import { FeedVideoItem } from './FeedVideoItem';
 
 /**
  * Route entry for `/for-you` and `/following`.
@@ -38,7 +31,7 @@ export function FeedPage() {
 /** Skeleton shown while the first feed page loads (no full-screen spinner). */
 function FeedSkeleton() {
   return (
-    <div className="flex min-h-page items-center justify-center p-6">
+    <div className="flex h-page items-center justify-center p-6">
       <div className="w-full max-w-video animate-pulse space-y-3">
         <div className="aspect-video rounded-lg border border-hairline bg-surface-raised" />
         <div className="h-3 w-2/3 rounded-full bg-surface-raised" />
@@ -48,7 +41,61 @@ function FeedSkeleton() {
   );
 }
 
-/** Vertical feed screen: player, interaction rail and comments drawer. */
+/**
+ * True when the primary pointer is a fine pointer (mouse/trackpad). Matches
+ * the `(hover: hover) and (pointer: fine)` media query; jsdom and touch-only
+ * browsers resolve to `false` (the snapped item streams).
+ */
+function useFinePointer(): boolean {
+  const [fine, setFine] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const update = () => setFine(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+
+  return fine;
+}
+
+/** True when the user asked the OS for reduced motion. */
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+/** True for elements that handle their own keyboard activation (space). */
+function isSelfActivatingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === 'BUTTON' ||
+    target.tagName === 'A' ||
+    target.getAttribute('role') === 'slider'
+  );
+}
+
+/** Smallest wheel delta (px) that counts as one "next/previous" impulse. */
+const WHEEL_STEP_THRESHOLD = 50;
+/** Ignore wheel impulses while the previous snap is still animating. */
+const WHEEL_STEP_COOLDOWN_MS = 450;
+
+/**
+ * Vertical snap feed: one video per visible viewport, no inner scrolling.
+ *
+ * Scrolling is the source of truth for `currentIndex` (scroll listener settles
+ * on the snapped item, programmatic scroll follows keyboard/wheel steps).
+ * Only the engaged item may stream: on fine pointers that is the hovered /
+ * keyboard-engaged item, on touch devices the snapped one; every other item
+ * shows its poster (see `FeedVideoItem`).
+ */
 function FeedScreen({ mode }: { mode: FeedMode }) {
   const { t } = useTranslation();
   const {
@@ -57,162 +104,251 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
     isLoading,
     isFetchingMore,
     error,
+    hasMore,
+    loadMore,
     goToNext,
     goToPrevious,
     refresh,
+    setCurrentIndex,
   } = useFeed(mode);
-
-  const {
-    paused,
-    currentTime,
-    duration,
-    setPaused,
-    setCurrentTime,
-    setDuration,
-    setLoading: setVideoLoading,
-    setError: setVideoError,
-    reset: resetVideoPlayer,
-  } = useVideoPlayer();
-
+  const { settings: playback, loaded: playbackLoaded } = usePlaybackSettings();
   const { trackView } = useTelemetry();
+  const finePointer = useFinePointer();
 
-  const [stats, setStats] = useState<InteractionStats | null>(null);
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  const [muted, setMuted] = useState(true);
-  const [shareDialogUrl, setShareDialogUrl] = useState<string | null>(null);
-  const playerRef = useRef<VideoPlayerHandle>(null);
-  const currentVideoIdRef = useRef<string | null>(null);
+  const [comments, setComments] = useState<{ videoId: string; count: number } | null>(null);
+  const [muted, setMuted] = useState(playback.autoplayMuted);
+  const [feedHovered, setFeedHovered] = useState(false);
+  const [keyboardEngaged, setKeyboardEngaged] = useState(false);
+  const [pinnedIndex, setPinnedIndex] = useState<number | null>(null);
 
-  const video = videos[currentIndex];
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const togglesRef = useRef(new Map<number, () => void>());
+  const muteTouchedRef = useRef(false);
+  const scrollFrameRef = useRef<number | null>(null);
+  const wheelAccRef = useRef(0);
+  const wheelLastStepRef = useRef(0);
+  const nextRef = useRef(goToNext);
+  const previousRef = useRef(goToPrevious);
+
+  const video = videos[currentIndex] ?? null;
   const videoId = video?.id ?? null;
 
-  // Reset player and per-video state when the current video changes.
-  // Deferred to a microtask so the synchronous resets do not run directly
-  // inside the effect body.
+  // Keep the once-registered wheel listener pointed at the current callbacks.
   useEffect(() => {
-    currentVideoIdRef.current = videoId;
-    if (!videoId) {
-      return;
+    nextRef.current = goToNext;
+  }, [goToNext]);
+  useEffect(() => {
+    previousRef.current = goToPrevious;
+  }, [goToPrevious]);
+
+  // "Start muted" from the settings, until the user touches the mute toggle.
+  useEffect(() => {
+    if (!muteTouchedRef.current) {
+      setMuted(playback.autoplayMuted);
     }
+  }, [playback.autoplayMuted]);
+
+  // Telemetry + stale UI reset when the snapped video changes. Deferred to a
+  // microtask so the synchronous resets do not run inside the effect body.
+  useEffect(() => {
+    if (!videoId) return;
     void Promise.resolve().then(() => {
-      resetVideoPlayer();
-      setVideoLoading(true);
-      setVideoError(false);
-      setCommentsOpen(false);
-      setShareDialogUrl(null);
-      setStats(null);
-      trackView(videoId);
+      setComments(null);
+      setPinnedIndex(null);
     });
-  }, [videoId, resetVideoPlayer, setVideoLoading, setVideoError, trackView]);
+    trackView(videoId);
+  }, [videoId, trackView]);
 
-  // Interaction stats come from the interactions endpoint; until it answers
-  // the rail falls back to the counters of the feed response.
-  useEffect(() => {
-    if (!videoId) {
+  /** Settles `currentIndex` on the snapped item after scroll gestures. */
+  const handleScroll = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element || element.clientHeight <= 0 || videos.length === 0) return;
+    const ratio = element.scrollTop / element.clientHeight;
+    const nearest = Math.round(ratio);
+    // Mid-gesture positions are fractional; wait for the snap to settle.
+    if (Math.abs(ratio - nearest) > 0.01) return;
+    const clamped = Math.max(0, Math.min(nearest, videos.length - 1));
+    setCurrentIndex(clamped);
+  }, [videos.length, setCurrentIndex]);
+
+  const handleScrollEvent = useCallback(() => {
+    if (scrollFrameRef.current !== null) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      handleScroll();
       return;
     }
-    let cancelled = false;
-    void videoApi
-      .getStats(videoId)
-      .then((fresh) => {
-        if (!cancelled) setStats(fresh);
-      })
-      .catch((reason) => {
-        if (!cancelled) {
-          logger.warn('[Swipe] FeedPage', 'Video stats unavailable, using feed counters', reason);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [videoId]);
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      scrollFrameRef.current = null;
+      handleScroll();
+    });
+  }, [handleScroll]);
 
-  /** Refreshes the share counter after a completed share action. */
-  const handleShared = useCallback((sharedVideoId: string, shareCount: number | null) => {
-    if (currentVideoIdRef.current !== sharedVideoId) return;
-    if (shareCount !== null) {
-      setStats((prev) => (prev ? { ...prev, shareCount } : prev));
-      return;
-    }
-    void videoApi
-      .getStats(sharedVideoId)
-      .then((fresh) => {
-        if (currentVideoIdRef.current === sharedVideoId) {
-          setStats(fresh);
-        }
-      })
-      .catch((reason) => {
-        logger.warn('[Swipe] FeedPage', 'Failed to refresh stats after share', reason);
-      });
-  }, []);
-
-  // Rail share click: native sheet first, fallback dialog only when native
-  // sharing is unavailable. The counter is persisted after a completed action
-  // only (never on click/open/cancel).
-  const handleShareRequest = useCallback(
-    (urlFromRail: string) => {
-      if (!video) return;
-      const sharedVideoId = video.id;
-      const url = absoluteShareUrl(urlFromRail || video.shareUrl);
-      void shareExternally({
-        url,
-        title: video.title,
-        countShare: async () => {
-          const count = await countShare(sharedVideoId);
-          handleShared(sharedVideoId, count);
-        },
-        openFallback: () => {
-          if (currentVideoIdRef.current === sharedVideoId) {
-            setShareDialogUrl(url);
-          }
-        },
-      });
+  useEffect(
+    () => () => {
+      if (scrollFrameRef.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(scrollFrameRef.current);
+      }
     },
-    [handleShared, video],
+    [],
   );
 
-  // Keyboard navigation: up/down moves through the feed, space toggles
-  // playback. Text inputs (comments, share dialog) keep their own keys.
+  // `scrollend` (where supported) settles on the nearest item even when the
+  // browser's snap animation ends a few pixels off the exact position.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const settleNearest = () => {
+      if (element.clientHeight <= 0 || videos.length === 0) return;
+      const nearest = Math.round(element.scrollTop / element.clientHeight);
+      setCurrentIndex(Math.max(0, Math.min(nearest, videos.length - 1)));
+    };
+    element.addEventListener('scrollend', settleNearest);
+    return () => element.removeEventListener('scrollend', settleNearest);
+  }, [videos.length, setCurrentIndex]);
+
+  // Keyboard navigation and programmatic scrolling set `currentIndex`; bring
+  // the scroller to the matching snap position (no-op while the user scrolls).
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element || element.clientHeight <= 0) return;
+    const target = currentIndex * element.clientHeight;
+    if (Math.abs(element.scrollTop - target) <= 1) return;
+    if (typeof element.scrollTo === 'function') {
+      element.scrollTo({ top: target, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    } else {
+      element.scrollTop = target;
+    }
+  }, [currentIndex, videos.length]);
+
+  // Prefetch more videos before the user reaches the end of the loaded list
+  // (replaces the former sentinel: index-based, works with snapping).
+  useEffect(() => {
+    if (!hasMore || isFetchingMore) return;
+    if (videos.length - (currentIndex + 1) <= FEED_PREFETCH_THRESHOLD) {
+      void loadMore();
+    }
+  }, [hasMore, isFetchingMore, videos.length, currentIndex, loadMore]);
+
+  // One wheel impulse = one video. Registered natively (non-passive) so the
+  // default scroll can be replaced by a snap step.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) return; // keep browser zoom
+      const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      if (Math.abs(delta) < 1) return;
+      event.preventDefault();
+
+      const now = Date.now();
+      if (now - wheelLastStepRef.current < WHEEL_STEP_COOLDOWN_MS) {
+        wheelAccRef.current = 0;
+        return;
+      }
+      if (wheelAccRef.current !== 0 && Math.sign(wheelAccRef.current) !== Math.sign(delta)) {
+        wheelAccRef.current = 0;
+      }
+      wheelAccRef.current += delta;
+      if (Math.abs(wheelAccRef.current) < WHEEL_STEP_THRESHOLD) return;
+
+      wheelAccRef.current = 0;
+      wheelLastStepRef.current = now;
+      if (delta > 0) {
+        nextRef.current();
+      } else {
+        previousRef.current();
+      }
+    };
+
+    element.addEventListener('wheel', handleWheel, { passive: false });
+    return () => element.removeEventListener('wheel', handleWheel);
+  }, []);
+
+  // Keyboard navigation: arrows / PageUp / PageDown / J / K step through the
+  // feed, space toggles playback. Text inputs and sliders keep their keys.
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
       ) {
         return;
       }
-      if (event.key === 'ArrowDown') goToNext();
-      if (event.key === 'ArrowUp') goToPrevious();
-      if (event.key === ' ') {
-        event.preventDefault();
-        setPaused((value) => !value);
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+      switch (event.key) {
+        case 'ArrowDown':
+        case 'PageDown':
+        case 'j':
+          event.preventDefault();
+          setKeyboardEngaged(true);
+          goToNext();
+          break;
+        case 'ArrowUp':
+        case 'PageUp':
+        case 'k':
+          event.preventDefault();
+          setKeyboardEngaged(true);
+          goToPrevious();
+          break;
+        case ' ':
+          // Focused buttons/links/sliders activate themselves on space.
+          if (isSelfActivatingTarget(target)) {
+            return;
+          }
+          event.preventDefault();
+          setKeyboardEngaged(true);
+          togglesRef.current.get(currentIndex)?.();
+          break;
+        default:
+          break;
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [goToNext, goToPrevious, setPaused]);
+  }, [goToNext, goToPrevious, currentIndex]);
 
-  const handleSeek = useCallback(
-    (timeSeconds: number) => {
-      playerRef.current?.seek(timeSeconds);
-      setCurrentTime(timeSeconds);
-    },
-    [setCurrentTime],
-  );
-
-  const interactionStats = useMemo<InteractionStats>(() => {
-    if (stats) {
-      return stats;
+  /**
+   * The only item allowed to stream. Fine pointers need an engaged item
+   * (hover or keyboard). Touch/coarse pointers stream the snapped item.
+   */
+  const activeIndex = useMemo(() => {
+    if (videos.length === 0) return null;
+    if (pinnedIndex !== null && pinnedIndex < videos.length) return pinnedIndex;
+    if (finePointer) {
+      return feedHovered || keyboardEngaged ? currentIndex : null;
     }
-    return {
-      likeCount: video?.likesCount ?? 0,
-      dislikeCount: 0,
-      shareCount: video?.shareCount ?? 0,
-      commentCount: video?.commentCount ?? 0,
-      myReaction: null,
-    };
-  }, [stats, video]);
+    return currentIndex;
+  }, [videos.length, pinnedIndex, finePointer, feedHovered, keyboardEngaged, currentIndex]);
+
+  const handleToggleMute = useCallback(() => {
+    muteTouchedRef.current = true;
+    setMuted((value) => !value);
+  }, []);
+
+  const handlePlaybackIntent = useCallback((index: number, paused: boolean) => {
+    // An explicit play keeps the stream pinned; pausing releases it.
+    setPinnedIndex(paused ? null : index);
+  }, []);
+
+  const registerToggle = useCallback((index: number, toggle: (() => void) | null) => {
+    if (toggle) {
+      togglesRef.current.set(index, toggle);
+    } else {
+      togglesRef.current.delete(index);
+    }
+  }, []);
+
+  const handleOpenComments = useCallback((commentsVideoId: string, commentCount: number) => {
+    setComments((prev) =>
+      prev?.videoId === commentsVideoId ? null : { videoId: commentsVideoId, count: commentCount },
+    );
+  }, []);
 
   if (error) {
     return (
@@ -233,8 +369,7 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
     if (isLoading) {
       return <FeedSkeleton />;
     }
-    const message =
-      mode === 'following' ? t('feed.empty.following') : t('feed.empty.ready');
+    const message = mode === 'following' ? t('feed.empty.following') : t('feed.empty.ready');
     return (
       <div className="flex min-h-page items-center justify-center gap-4 p-6 text-text-secondary">
         <p>{message}</p>
@@ -242,111 +377,53 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
     );
   }
 
-  const totalDuration = duration > 0 ? duration : video.durationSeconds;
-
   return (
-    <div className="relative flex h-page flex-col bg-surface overflow-hidden">
-      {/* Main Feed Body */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        <main className="flex-1 flex min-w-0 items-center justify-center p-4 overflow-hidden">
-          <div className="relative flex h-full w-full max-w-video items-end gap-3">
-            {/* Video Player Container */}
-            <div className="group relative flex-1 aspect-video flex-shrink-0 overflow-hidden rounded-lg border border-hairline bg-video-bg">
-              <VideoPlayer
-                className="w-full h-full"
-                muted={muted}
-                paused={paused}
-                ref={playerRef}
-                status={video.status}
-                video={video}
-                onTimeUpdate={setCurrentTime}
-                onLoadedMetadata={setDuration}
-                showLoading={true}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-gradient-video-end via-transparent to-transparent pointer-events-none" />
-
-              {/* Bottom Overlay - Creator Info, Caption, Progress */}
-              <div className="absolute bottom-0 left-0 right-0 p-4 pointer-events-none bg-gradient-to-b from-gradient-video-start to-gradient-video-end">
-                <div className="flex items-center gap-2 mb-2 pointer-events-auto">
-                  <Link
-                    to={`/profile/${video.author.id}`}
-                    className="text-body-md font-semibold text-text-primary truncate hover:underline"
-                  >
-                    @{video.author.username ?? video.author.displayName}
-                  </Link>
-                  <FollowButton
-                    userId={video.author.id}
-                    initialIsFollowing={video.author.isFollowing ?? false}
-                    size="sm"
-                  />
-                </div>
-                <p className="text-body-sm text-text-primary/95 mb-3">{video.description ?? video.title}</p>
-                <div className="flex items-center gap-2 pointer-events-auto">
-                  <SeekBar
-                    className="flex-1"
-                    currentTime={currentTime}
-                    duration={totalDuration}
-                    onSeek={handleSeek}
-                  />
-                  <span className="w-20 text-right text-caption-sm text-text-secondary tabular-nums">
-                    {formatDuration(Math.floor(currentTime))} / {formatDuration(Math.floor(totalDuration))}
-                  </span>
-                  <MuteToggle
-                    className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                    muted={muted}
-                    onToggle={() => setMuted((value) => !value)}
-                  />
-                </div>
-              </div>
-
-              {/* Play/Pause Toggle */}
-              <button
-                aria-label={paused ? t('player.a11y.play') : t('player.a11y.pause')}
-                className="absolute inset-0 flex items-center justify-center text-text-primary/80 opacity-0 hover:opacity-80 transition-opacity pointer-events-auto"
-                onClick={() => setPaused((value) => !value)}
-                type="button"
-              >
-                <Icon name={paused ? 'play_arrow' : 'pause'} className="text-icon-2xl" />
-              </button>
-            </div>
-
-            {/* Interaction Rail */}
-            <InteractionRail
-              author={video.author}
-              shareUrl={video.shareUrl}
-              stats={interactionStats}
-              videoId={video.id}
-              onOpenComments={() => setCommentsOpen((prev) => !prev)}
-              onShareResolved={handleShareRequest}
+    <div className="feed-root">
+      <div className="flex h-full min-h-0">
+        {/* Snap scroller: one full-viewport item per video */}
+        <div
+          aria-label={t('feed.a11y.feed')}
+          className="feed-scroll no-scrollbar flex-1 min-w-0"
+          data-purpose="feed-scroll"
+          onMouseEnter={() => setFeedHovered(true)}
+          onMouseLeave={() => setFeedHovered(false)}
+          onScroll={handleScrollEvent}
+          ref={scrollRef}
+          role="feed"
+        >
+          {videos.map((item, index) => (
+            <FeedVideoItem
+              key={item.id}
+              active={activeIndex === index}
+              autoplay={playback.autoplay}
+              index={index}
+              isCurrent={index === currentIndex}
+              loop={playback.loop}
+              muted={muted}
+              settingsLoaded={playbackLoaded}
+              video={item}
+              onOpenComments={handleOpenComments}
+              onPlaybackIntent={handlePlaybackIntent}
+              onToggleMute={handleToggleMute}
+              registerToggle={registerToggle}
             />
-          </div>
-        </main>
+          ))}
+        </div>
 
-        {/* Comments Drawer */}
+        {/* Comments Drawer (shared, bound to the item that opened it) */}
         <CommentsDrawer
-          videoId={video.id}
-          open={commentsOpen}
-          onClose={() => setCommentsOpen(false)}
-          commentCount={interactionStats.commentCount}
+          videoId={comments?.videoId ?? video.id}
+          open={comments !== null}
+          onClose={() => setComments(null)}
+          commentCount={comments?.count ?? 0}
         />
       </div>
 
       {/* Feed Counter */}
-      <div className="absolute bottom-20 left-4 text-caption-xs text-text-secondary pointer-events-none">
+      <div className="pointer-events-none absolute left-3 top-3 z-10 text-caption-xs text-text-secondary">
         {currentIndex + 1} / {videos.length} · {formatDuration(video.durationSeconds)}
         {isFetchingMore && ` · ${t('feed.loading_more')}`}
       </div>
-
-      {/* Fallback share sheet (native share is attempted first) */}
-      {shareDialogUrl && (
-        <ShareMenu
-          url={shareDialogUrl}
-          title={video.title}
-          videoId={video.id}
-          onClose={() => setShareDialogUrl(null)}
-          onShared={(count) => handleShared(video.id, count)}
-        />
-      )}
     </div>
   );
 }

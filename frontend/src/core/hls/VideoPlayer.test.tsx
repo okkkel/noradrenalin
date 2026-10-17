@@ -6,7 +6,10 @@ import type { Video } from '../types';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
 // registered; unmount between tests explicitly.
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete (document as { visibilityState?: unknown }).visibilityState;
+});
 
 interface FakeHlsInstance {
   startLoad: ReturnType<typeof vi.fn>;
@@ -80,7 +83,9 @@ describe('VideoPlayer', () => {
   it('retries fatal network errors at most three times, then shows the error overlay', () => {
     vi.useFakeTimers();
     try {
-      render(<VideoPlayer paused video={video} />);
+      // `paused={false}` (playback wanted): sources are attached lazily now —
+      // a paused player that never started intentionally keeps its poster.
+      render(<VideoPlayer paused={false} video={video} />);
       const hls = hlsMock.instances[0];
       expect(hls).toBeTruthy();
 
@@ -110,7 +115,7 @@ describe('VideoPlayer', () => {
   it('rebuilds the HLS instance when the retry button is pressed', () => {
     vi.useFakeTimers();
     try {
-      render(<VideoPlayer paused video={video} />);
+      render(<VideoPlayer paused={false} video={video} />);
       const first = hlsMock.instances[0];
 
       act(() => first.emit('error', { fatal: true, type: 'otherError' }));
@@ -127,7 +132,7 @@ describe('VideoPlayer', () => {
   });
 
   it('recovers media errors with a bounded budget', () => {
-    render(<VideoPlayer paused video={video} />);
+    render(<VideoPlayer paused={false} video={video} />);
     const hls = hlsMock.instances[0];
 
     act(() => hls.emit('error', { fatal: true, type: 'mediaError' }));
@@ -151,5 +156,61 @@ describe('VideoPlayer', () => {
     render(<VideoPlayer paused status="rejected" video={{ ...video, streamUrl: '' }} />);
 
     expect(screen.getByText('This video was rejected')).toBeTruthy();
+  });
+
+  it('keeps the poster and attaches no source while paused before the first start', () => {
+    const posterized = { ...video, thumbnailUrl: 'http://localhost/thumb.jpg' };
+    const { container } = render(<VideoPlayer paused video={posterized} />);
+
+    const element = container.querySelector('video');
+    expect(element?.getAttribute('src')).toBeNull();
+    expect(element?.getAttribute('poster')).toBe('http://localhost/thumb.jpg');
+    expect(hlsMock.instances.length).toBe(0);
+  });
+
+  it('attaches the source once playback is wanted', () => {
+    const { rerender } = render(<VideoPlayer paused video={video} />);
+    expect(hlsMock.instances.length).toBe(0);
+
+    rerender(<VideoPlayer paused={false} video={video} />);
+    expect(hlsMock.instances.length).toBe(1);
+  });
+
+  it('releases the source while the tab is hidden and re-attaches it when visible', () => {
+    const { container } = render(<VideoPlayer paused={false} video={video} />);
+    const element = container.querySelector('video');
+    const first = hlsMock.instances[0];
+    expect(first).toBeTruthy();
+
+    act(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(first.destroy).toHaveBeenCalled();
+    expect(element?.getAttribute('src')).toBeNull();
+
+    act(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(hlsMock.instances.length).toBe(2);
+  });
+
+  it('detaches the source when the item is deactivated and restores it on re-activation', () => {
+    const { rerender } = render(<VideoPlayer active paused={false} video={video} />);
+    const first = hlsMock.instances[0];
+    expect(first).toBeTruthy();
+
+    rerender(<VideoPlayer active={false} paused={false} video={video} />);
+    expect(first.destroy).toHaveBeenCalled();
+
+    rerender(<VideoPlayer active paused={false} video={video} />);
+    expect(hlsMock.instances.length).toBe(2);
   });
 });

@@ -24,6 +24,7 @@
   "auth.google.not_configured": { "en": "Google login is not configured. Set VITE_GOOGLE_CLIENT_ID.", "de": "Google-Anmeldung ist nicht konfiguriert. Setze VITE_GOOGLE_CLIENT_ID." },
   "auth.google.failed": { "en": "Google login failed.", "de": "Google-Anmeldung fehlgeschlagen." },
   "feed.retry": { "en": "Retry", "de": "Erneut versuchen" },
+  "feed.a11y.feed": { "en": "Video feed", "de": "Video-Feed" },
   "feed.empty.following": { "en": "No videos from people you follow yet.", "de": "Noch keine Videos von Leuten, denen du folgst." },
   "feed.empty.ready": { "en": "No ready videos yet.", "de": "Noch keine fertigen Videos." },
   "feed.loading_more": { "en": "loading more…", "de": "lädt mehr…" },

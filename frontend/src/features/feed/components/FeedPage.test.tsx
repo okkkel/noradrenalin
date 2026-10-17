@@ -1,15 +1,22 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { FeedPage } from './FeedPage';
 import { useFeed } from '../hooks/useFeed';
 import { videoApi } from '../api/videos';
+import { resetPlaybackSettingsCache } from '../hooks/usePlaybackSettings';
+import { settingsService } from '../../settings/api/settingsService';
+import { emitPlaybackSettingsChanged } from '../../../core/playback/playbackSettings';
 import type { Video } from '../../../core/types';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
 // registered; unmount between tests explicitly.
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetPlaybackSettingsCache();
+  delete (document as { visibilityState?: unknown }).visibilityState;
+});
 
 // hls.js is mocked: jsdom has no MediaSource.
 vi.mock('hls.js', () => ({
@@ -28,6 +35,9 @@ vi.mock('hls.js', () => ({
 
 vi.mock('../hooks/useFeed', () => ({ useFeed: vi.fn() }));
 vi.mock('../api/videos', () => ({ videoApi: { getStats: vi.fn() } }));
+vi.mock('../../settings/api/settingsService', () => ({
+  settingsService: { fetchSettings: vi.fn(), updateSettings: vi.fn() },
+}));
 vi.mock('../../../core/telemetry/useTelemetry', () => ({
   useTelemetry: () => ({
     trackView: vi.fn(),
@@ -54,47 +64,80 @@ vi.mock('../../interactions/components/saveApi', () => ({
 
 const feed = vi.mocked(useFeed);
 const api = vi.mocked(videoApi);
+const settings = vi.mocked(settingsService);
 
-const video: Video = {
-  id: 'v1',
+function makeVideo(id: string, overrides: Partial<Video> = {}): Video {
+  return {
+    id,
+    title: `Video ${id}`,
+    tags: [],
+    durationSeconds: 30,
+    thumbnailUrl: `http://localhost/media/videos/${id}/thumbnail.jpg`,
+    streamUrl: `http://localhost/media/videos/${id}/video.mp4`,
+    shareUrl: `/video/${id}`,
+    author: { id: 'u1', username: 'lena', displayName: 'Lena' },
+    createdAt: '2026-10-15T10:00:00Z',
+    status: 'ready',
+    likesCount: 4,
+    commentCount: 7,
+    shareCount: 2,
+    ...overrides,
+  };
+}
+
+const firstVideo = makeVideo('v1', {
   title: 'Sunset timelapse',
-  description: 'Golden hour over the city',
   tags: ['timelapse'],
-  durationSeconds: 30,
-  thumbnailUrl: null,
-  streamUrl: 'http://localhost/media/videos/v1/video.mp4',
-  shareUrl: '/video/v1',
-  author: { id: 'u1', username: 'lena', displayName: 'Lena' },
-  createdAt: '2026-10-15T10:00:00Z',
-  status: 'ready',
-  likesCount: 4,
-  commentCount: 7,
-  shareCount: 2,
-};
+  description: 'Golden hour over the city',
+});
+const secondVideo = makeVideo('v2', { title: 'City lights' });
 
-function renderFeed(): void {
-  render(
+function mockFeed(videos: Video[], currentIndex = 0): void {
+  feed.mockReturnValue({
+    videos,
+    currentIndex,
+    isLoading: false,
+    isFetchingMore: false,
+    error: null,
+    hasMore: false,
+    loadMore: vi.fn(),
+    goToNext: vi.fn(),
+    goToPrevious: vi.fn(),
+    setCurrentIndex: vi.fn(),
+    refresh: vi.fn(),
+  });
+}
+
+function renderFeed(): ReturnType<typeof render> {
+  return render(
     <MemoryRouter initialEntries={['/for-you']}>
       <FeedPage />
     </MemoryRouter>,
   );
 }
 
+/** Media elements in DOM order. */
+function mediaElements(container: HTMLElement): HTMLVideoElement[] {
+  return Array.from(container.querySelectorAll('video'));
+}
+
+const autoplayOnSettings = {
+  privateAccount: false,
+  dmPolicy: 'everyone' as const,
+  allowDownloads: true,
+  notifyPush: true,
+  notifyEmail: true,
+  notifyMentions: true,
+  autoplayMuted: true,
+  autoplay: true,
+  loop: true,
+};
+
 describe('FeedPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    feed.mockReturnValue({
-      videos: [video],
-      currentIndex: 0,
-      isLoading: false,
-      isFetchingMore: false,
-      error: null,
-      hasMore: false,
-      loadMore: vi.fn(),
-      goToNext: vi.fn(),
-      goToPrevious: vi.fn(),
-      refresh: vi.fn(),
-    });
+    settings.fetchSettings.mockResolvedValue(autoplayOnSettings);
+    mockFeed([firstVideo]);
     api.getStats.mockResolvedValue({
       viewCount: 10,
       likeCount: 4,
@@ -111,6 +154,16 @@ describe('FeedPage', () => {
 
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
+  });
+
+  it('docks one snap item per video into the shared feed scroller', () => {
+    mockFeed([firstVideo, secondVideo]);
+    const { container } = renderFeed();
+
+    const scroller = container.querySelector('[data-purpose="feed-scroll"]');
+    expect(scroller).toBeTruthy();
+    expect(container.querySelectorAll('.feed-item')).toHaveLength(2);
+    expect(mediaElements(container)).toHaveLength(2);
   });
 
   it('links the creator handle to the profile and shows the caption', () => {
@@ -150,6 +203,7 @@ describe('FeedPage', () => {
       loadMore: vi.fn(),
       goToNext: vi.fn(),
       goToPrevious: vi.fn(),
+      setCurrentIndex: vi.fn(),
       refresh: vi.fn(),
     });
 
@@ -161,5 +215,133 @@ describe('FeedPage', () => {
 
     expect(container.querySelector('.animate-pulse')).toBeTruthy();
     expect(screen.queryByText('Loading feed…')).toBeNull();
+  });
+
+  it('attaches a stream only to the current item — every other item keeps its poster', async () => {
+    mockFeed([firstVideo, secondVideo]);
+    const { container } = renderFeed();
+
+    const [active, inactive] = mediaElements(container);
+
+    await waitFor(() => expect(active.src).toBe(firstVideo.streamUrl));
+    expect(inactive.src).toBe('');
+    expect(inactive.getAttribute('poster')).toBe(secondVideo.thumbnailUrl);
+  });
+
+  it('does not auto-play (and downloads nothing) when autoplay is off; the play button starts it', async () => {
+    settings.fetchSettings.mockResolvedValue({ ...autoplayOnSettings, autoplay: false });
+    const { container } = renderFeed();
+
+    const video = mediaElements(container)[0];
+    // The play affordance waits for the source, the source waits for the click.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play video' })).toBeTruthy());
+    expect(video.src).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
+
+    await waitFor(() => expect(video.src).toBe(firstVideo.streamUrl));
+    expect(screen.getByRole('button', { name: 'Pause video' })).toBeTruthy();
+  });
+
+  it('starts muted by default ("start muted" preference)', async () => {
+    const { container } = renderFeed();
+    const video = mediaElements(container)[0];
+
+    await waitFor(() => expect(video.src).toBe(firstVideo.streamUrl));
+    expect(video.muted).toBe(true);
+  });
+
+  it('honours an unmuted start preference', async () => {
+    settings.fetchSettings.mockResolvedValue({ ...autoplayOnSettings, autoplayMuted: false });
+    const { container } = renderFeed();
+    const video = mediaElements(container)[0];
+
+    await waitFor(() => expect(video.muted).toBe(false));
+  });
+
+  it('passes the loop preference to the media element', async () => {
+    settings.fetchSettings.mockResolvedValue({ ...autoplayOnSettings, loop: false });
+    const { container } = renderFeed();
+    const video = mediaElements(container)[0];
+
+    await waitFor(() => expect(video.loop).toBe(false));
+  });
+
+  it('pauses and releases every stream while the tab is hidden and resumes afterwards', async () => {
+    const { container } = renderFeed();
+    const video = mediaElements(container)[0];
+    await waitFor(() => expect(video.src).toBe(firstVideo.streamUrl));
+
+    act(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(video.src).toBe('');
+
+    act(() => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(video.src).toBe(firstVideo.streamUrl));
+  });
+
+  it('applies playback settings pushed by the settings screen without a reload', async () => {
+    settings.fetchSettings.mockResolvedValue({ ...autoplayOnSettings, autoplay: false });
+    const { container } = renderFeed();
+    const video = mediaElements(container)[0];
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play video' })).toBeTruthy());
+    expect(video.src).toBe('');
+
+    act(() => {
+      emitPlaybackSettingsChanged({ autoplay: true, autoplayMuted: true, loop: true });
+    });
+
+    await waitFor(() => expect(video.src).toBe(firstVideo.streamUrl));
+  });
+
+  it('steps through videos with the keyboard and toggles playback with space', async () => {
+    settings.fetchSettings.mockResolvedValue({ ...autoplayOnSettings, autoplay: false });
+    const { container } = renderFeed();
+    const video = mediaElements(container)[0];
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play video' })).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(feed.mock.results[0].value.goToNext).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: 'j' });
+    expect(feed.mock.results[0].value.goToNext).toHaveBeenCalledTimes(2);
+
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    expect(feed.mock.results[0].value.goToPrevious).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: ' ' });
+    await waitFor(() => expect(video.src).toBe(firstVideo.streamUrl));
+  });
+
+  it('settles the current index on the snapped item after scrolling', async () => {
+    mockFeed([firstVideo, secondVideo]);
+    const { container } = renderFeed();
+    const scroller = container.querySelector<HTMLElement>('[data-purpose="feed-scroll"]');
+    expect(scroller).toBeTruthy();
+    const setCurrentIndex = feed.mock.results[0].value.setCurrentIndex;
+
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 500 });
+
+    // Mid-gesture (fractional) positions do not settle yet …
+    scroller!.scrollTop = 250;
+    fireEvent.scroll(scroller!);
+    expect(setCurrentIndex).not.toHaveBeenCalled();
+
+    // … the exact snap position does.
+    scroller!.scrollTop = 500;
+    fireEvent.scroll(scroller!);
+    await waitFor(() => expect(setCurrentIndex).toHaveBeenCalledWith(1));
   });
 });

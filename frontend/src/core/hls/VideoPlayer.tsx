@@ -11,6 +11,7 @@ import type { Video } from '../types';
 import { useTranslation } from '../i18n';
 import { Button, Icon } from '../ui';
 import { logger } from '../logger';
+import { useDocumentVisible } from '../utils/hooks/useDocumentVisible';
 
 /** Imperative controls exposed to media-control UIs (seek bar, mute, …). */
 export interface VideoPlayerHandle {
@@ -33,6 +34,18 @@ interface VideoPlayerProps {
   /** Mute state; videos start muted (autoplay-friendly, design default). */
   muted?: boolean;
   /**
+   * Whether this player may stream at all (default `true`).
+   *
+   * `false` keeps the poster only — no `<video src>`, no HLS instance, no
+   * bytes. The feed uses this for every item except the engaged one (hovered
+   * on fine pointers, snapped/visible on touch devices).
+   */
+  active?: boolean;
+  /** How the media fills its box: `contain` (letterbox) or `cover` (crop). */
+  fit?: 'cover' | 'contain';
+  /** Repeat playback when the media ends (default `true`, legacy behaviour). */
+  loop?: boolean;
+  /**
    * Processing status of the video (`pending|processing|queued|ready|
    * rejected|failed`). Used for the empty-`streamUrl` state so a not-yet-ready
    * video shows a message instead of a never-ending spinner.
@@ -44,7 +57,7 @@ interface VideoPlayerProps {
   onLoadedMetadata?: (duration: number) => void;
   /** Callback fired when video starts playing. */
   onPlay?: () => void;
-  /** Callback fired when video is paused. */
+  /** Callback fired when video is paused (also after a blocked autoplay). */
   onPause?: () => void;
   /** Callback fired when video encounters an error. */
   onError?: (error: Error) => void;
@@ -131,6 +144,15 @@ function ErrorOverlay({ onRetry }: ErrorOverlayProps) {
 /**
  * Video player component with HLS.js support for .m3u8 streams.
  *
+ * **Lazy media source** (streaming budget): the source is only attached while
+ * the player is `active` (page/item visible, tab visible) *and* playback is
+ * actually wanted (`!paused` or playback has started). A paused player that
+ * was never started keeps its poster and downloads nothing — profile grids,
+ * discover cards and off-screen feed items therefore stay byte-free. On every
+ * deactivation the pipeline is torn down (`pause()` + remove `src` + `load()`,
+ * HLS `destroy()`), the playback position is remembered and restored on the
+ * next activation.
+ *
  * Fatal network/media errors are retried at most {@link MAX_HLS_RETRIES}
  * times; afterwards the user sees a real error overlay whose retry rebuilds
  * the whole HLS instance (destroy + fresh init) instead of calling
@@ -144,6 +166,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     className,
     controls = false,
     muted = true,
+    active = true,
+    fit = 'cover',
+    loop = true,
     status,
     onTimeUpdate,
     onLoadedMetadata,
@@ -164,10 +189,27 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
+  /** Video id that already produced a `play` event (freeze frame on pause). */
+  const [startedVideoId, setStartedVideoId] = useState<string | null>(null);
   const isMountedRef = useRef(true);
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Last playback position, restored when the source is re-attached. */
+  const resumeRef = useRef<{ videoId: string; time: number } | null>(null);
+  const pausedRef = useRef(paused);
 
+  const documentVisible = useDocumentVisible();
   const hasSource = typeof video.streamUrl === 'string' && video.streamUrl.trim().length > 0;
+  /** The player is allowed to stream (item engaged + tab visible). */
+  const canStream = active && documentVisible;
+  /** There is something to stream right now. */
+  const streamEnabled = canStream && hasSource;
+  const hasStarted = startedVideoId === video.id;
+  /**
+   * Attach the source only when playback is wanted: not paused, or paused
+   * after playback started once (freeze frame). A never-started paused player
+   * shows the poster and downloads nothing.
+   */
+  const sourceEnabled = streamEnabled && (!paused || hasStarted);
 
   useImperativeHandle(
     ref,
@@ -194,6 +236,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     onErrorRef.current = onError;
   }, [onTimeUpdate, onLoadedMetadata, onPlay, onPause, onError]);
 
+  // `paused` is read from async HLS callbacks (MANIFEST_PARSED) — mirror it.
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
   // React does not reliably re-apply the muted attribute after mount; assign
   // it on the element directly so the toggle always takes effect.
   useEffect(() => {
@@ -212,10 +259,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     isMountedRef.current = true;
     element.controls = controls;
 
-    // No stream yet (processing/rejected/failed): render the status overlay
-    // instead of initialising a doomed pipeline. Neither loading nor error
-    // state matters while there is no source (see render below).
-    if (!hasSource) {
+    // No stream wanted (inactive item, hidden tab, paused before first start,
+    // or a not-yet-ready video): keep the poster, download nothing.
+    if (!sourceEnabled) {
       return;
     }
 
@@ -254,6 +300,31 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       element.load();
     };
 
+    // Remember where playback stopped so re-activation continues there
+    // instead of restarting from zero.
+    const rememberPosition = () => {
+      const position = element.currentTime;
+      if (!Number.isFinite(position) || position <= 0.25) return;
+      const mediaDuration = element.duration;
+      const nearEnd =
+        Number.isFinite(mediaDuration) && mediaDuration > 0 && position >= mediaDuration - 0.25;
+      if (!nearEnd) {
+        resumeRef.current = { videoId: video.id, time: position };
+      }
+    };
+
+    const restorePosition = () => {
+      const saved = resumeRef.current;
+      if (!saved || saved.videoId !== video.id) return;
+      resumeRef.current = null;
+      const mediaDuration = element.duration;
+      if (Number.isFinite(mediaDuration) && mediaDuration > 0 && saved.time < mediaDuration - 0.25) {
+        element.currentTime = saved.time;
+      }
+    };
+
+    element.addEventListener('loadedmetadata', restorePosition);
+
     const isHls = video.streamUrl.includes('.m3u8');
 
     if (isHls && !element.canPlayType('application/vnd.apple.mpegurl') && Hls.isSupported()) {
@@ -268,11 +339,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (!isMountedRef.current) return;
+        // Respect a manual pause/`autoplay=false`: never start on our own.
+        if (pausedRef.current) {
+          setIsLoading(false);
+          return;
+        }
         element.play().catch((error: unknown) => {
           // Autoplay can be blocked; surface it as "ready but paused", never
           // as a permanent spinner.
           if (!isMountedRef.current) return;
           setIsLoading(false);
+          onPauseRef.current?.();
           logger.debug('[Swipe] VideoPlayer', 'Autoplay was blocked', {
             videoId: video.id,
             errorName: error instanceof Error ? error.name : 'unknown',
@@ -328,9 +405,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
     return () => {
       isMountedRef.current = false;
+      rememberPosition();
+      element.removeEventListener('loadedmetadata', restorePosition);
       cleanup();
     };
-  }, [controls, hasSource, reloadToken, video.id, video.streamUrl]);
+  }, [controls, sourceEnabled, reloadToken, video.id, video.streamUrl]);
 
   // Handle play/pause and timeupdate
   useEffect(() => {
@@ -348,10 +427,15 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     };
 
     const handlePlay = () => {
+      if (!isMountedRef.current) return;
+      setStartedVideoId(video.id);
       onPlayRef.current?.();
     };
 
     const handlePause = () => {
+      // Programmatic pauses during cleanup/detach must not surface as user
+      // pauses (the feed would forget its playback intent).
+      if (!isMountedRef.current) return;
       onPauseRef.current?.();
     };
 
@@ -381,14 +465,18 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     element.addEventListener('waiting', handleWaiting);
     element.addEventListener('canplay', handleCanPlay);
 
-    if (paused) {
-      element.pause();
-    } else {
-      const playPromise = element.play();
-      if (playPromise) {
-        playPromise.catch(() => {
-          setIsLoading(false);
-        });
+    if (streamEnabled) {
+      if (paused) {
+        element.pause();
+      } else {
+        const playPromise = element.play();
+        if (playPromise) {
+          playPromise.catch(() => {
+            if (!isMountedRef.current) return;
+            setIsLoading(false);
+            onPauseRef.current?.();
+          });
+        }
       }
     }
 
@@ -401,7 +489,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       element.removeEventListener('waiting', handleWaiting);
       element.removeEventListener('canplay', handleCanPlay);
     };
-  }, [paused, video.id, reloadToken]);
+  }, [paused, video.id, reloadToken, streamEnabled]);
 
   // Retry rebuilds the HLS pipeline from scratch.
   const handleRetry = useCallback(() => {
@@ -414,19 +502,19 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     <div className={`relative ${className || ''}`}>
       <video
         ref={elementRef}
-        className="w-full h-full object-cover bg-video-bg"
+        className={`w-full h-full bg-video-bg ${fit === 'contain' ? 'object-contain' : 'object-cover'}`}
         poster={video.thumbnailUrl ?? undefined}
         playsInline
-        loop
+        loop={loop}
         muted={muted}
-        preload="metadata"
+        preload="none"
         aria-label={video.title}
         disablePictureInPicture
         disableRemotePlayback
       />
-      {!hasSource && <StatusOverlay status={status} />}
-      {hasSource && showLoading && isLoading && !hasError && <LoadingSpinner />}
-      {hasSource && hasError && <ErrorOverlay onRetry={handleRetry} />}
+      {canStream && !hasSource && <StatusOverlay status={status} />}
+      {streamEnabled && showLoading && isLoading && !hasError && <LoadingSpinner />}
+      {streamEnabled && hasError && <ErrorOverlay onRetry={handleRetry} />}
     </div>
   );
 });
