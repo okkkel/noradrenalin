@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT (\n            COALESCE((\n                SELECT us.private_account FROM user_settings us WHERE us.user_id = u.id\n            ), 0) = 0\n            OR u.id = ?\n            OR EXISTS(\n                SELECT 1 FROM follows f\n                WHERE f.follower_id = ? AND f.following_id = u.id\n            )\n        ) as \"can_view!: bool\"\n        FROM users u\n        WHERE u.id = ? AND u.deleted_at IS NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "can_view!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "64de1d771d55ea77c9f2b332d925eea0bc5d0c974c98f17c40a60f25e03ae299"
+}

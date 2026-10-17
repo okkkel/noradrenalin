@@ -5,9 +5,10 @@ use crate::features::content::types::VideoAuthor;
 use crate::features::social::error::SocialError;
 use crate::features::social::repository::{self, FollowListEntry};
 use crate::features::social::types::{
-    FollowResponse, FriendRequestsResponse, FriendshipStatusResponse, UserListQuery, UserListResponse,
-    UserSearchItem,
+    FollowRequestStatusResponse, FollowRequestsResponse, FollowResponse, FriendRequestsResponse,
+    FriendshipStatusResponse, UserListQuery, UserListResponse, UserSearchItem,
 };
+use crate::features::users::types::FollowStatus;
 
 /// Default/maximum page size for the profile-mini lists.
 const DEFAULT_LIST_LIMIT: i64 = 20;
@@ -20,9 +21,16 @@ const MAX_SEARCH_LIMIT: i64 = 25;
 /// Minimum length (after trimming) of a user search query.
 const MIN_SEARCH_QUERY_CHARS: usize = 2;
 
-/// Follows `target_id` on behalf of `viewer_id`. Idempotent: following twice
-/// yields the same response; the `follows` CHECK forbids self-follows, so that
-/// case is rejected early with a 400.
+/// Follows `target_id` on behalf of `viewer_id`.
+///
+/// Top-5 private accounts:
+/// * public target → approved follow edge, exactly like before (idempotent);
+/// * private target → a pending follow request (`followStatus: requested`)
+///   instead of a follow edge. Idempotent: an existing pending request stays
+///   pending, a declined request is re-opened, an already-approved follower
+///   stays approved (`following`).
+///
+/// Self-follows answer 400; unknown or soft-deleted targets answer 404.
 #[instrument(skip(pool))]
 pub async fn follow_user(
     pool: &SqlitePool,
@@ -36,17 +44,35 @@ pub async fn follow_user(
     }
     ensure_user_exists(pool, target_id).await?;
 
-    repository::follow(pool, viewer_id, target_id).await?;
+    if repository::private_account_enabled(pool, target_id).await? {
+        if !repository::is_following(pool, viewer_id, target_id).await? {
+            match repository::find_follow_request(pool, viewer_id, target_id).await? {
+                // Accepted request without an edge (inconsistent legacy state):
+                // repair by re-creating the edge instead of downgrading the
+                // approved follower to a fresh pending request.
+                Some(row) if row.status == "accepted" => {
+                    repository::follow(pool, viewer_id, target_id).await?;
+                }
+                _ => repository::open_follow_request(pool, viewer_id, target_id).await?,
+            }
+        }
+    } else {
+        repository::follow(pool, viewer_id, target_id).await?;
+    }
+
+    let follow_status = repository::follow_status(pool, viewer_id, target_id).await?;
     let followers_count = repository::count_followers(pool, target_id).await?;
 
     Ok(FollowResponse {
-        is_following: true,
+        is_following: follow_status == FollowStatus::Following,
         followers_count,
+        follow_status,
     })
 }
 
-/// Unfollows `target_id` on behalf of `viewer_id`. Idempotent: unfollowing
-/// again (or without an existing edge) yields the same response.
+/// Unfollows `target_id` on behalf of `viewer_id` and cancels an open follow
+/// request (`DELETE /api/users/{id}/follow`). Idempotent: unfollowing again
+/// (or without any edge/request) yields the same response.
 #[instrument(skip(pool))]
 pub async fn unfollow_user(
     pool: &SqlitePool,
@@ -61,11 +87,104 @@ pub async fn unfollow_user(
     ensure_user_exists(pool, target_id).await?;
 
     repository::unfollow(pool, viewer_id, target_id).await?;
+    // An explicit unfollow clears the request row as well (pending *and*
+    // historical): re-following a private account starts from a fresh request.
+    repository::cancel_follow_request(pool, viewer_id, target_id).await?;
+
+    let follow_status = repository::follow_status(pool, viewer_id, target_id).await?;
     let followers_count = repository::count_followers(pool, target_id).await?;
 
     Ok(FollowResponse {
-        is_following: false,
+        is_following: follow_status == FollowStatus::Following,
         followers_count,
+        follow_status,
+    })
+}
+
+/// Lists incoming pending follow requests for the viewer.
+#[instrument(skip(pool))]
+pub async fn list_follow_requests(
+    pool: &SqlitePool,
+    viewer_id: &str,
+) -> Result<FollowRequestsResponse, SocialError> {
+    Ok(FollowRequestsResponse {
+        requests: repository::list_incoming_follow_requests(pool, viewer_id).await?,
+    })
+}
+
+/// Accepts an incoming follow request (`requester_id` wants to follow the
+/// viewer). Only the recipient may accept; repeated accepts are idempotent and
+/// repair a missing follow edge.
+#[instrument(skip(pool))]
+pub async fn accept_follow_request(
+    pool: &SqlitePool,
+    viewer_id: &str,
+    requester_id: &str,
+) -> Result<FollowRequestStatusResponse, SocialError> {
+    if viewer_id == requester_id {
+        return Err(SocialError::Forbidden(
+            "Only the recipient can accept a follow request".to_string(),
+        ));
+    }
+    ensure_user_exists(pool, requester_id).await?;
+
+    let row = repository::find_follow_request(pool, requester_id, viewer_id)
+        .await?
+        .ok_or_else(|| SocialError::NotFound("Follow request not found".to_string()))?;
+
+    match row.status.as_str() {
+        // Idempotent re-accept; also repairs a missing edge.
+        "accepted" | "pending" => {
+            repository::accept_follow_request(pool, requester_id, viewer_id).await?
+        }
+        _ => {
+            return Err(SocialError::Conflict(
+                "Follow request is no longer pending".to_string(),
+            ));
+        }
+    }
+
+    Ok(FollowRequestStatusResponse {
+        user_id: requester_id.to_string(),
+        status: "accepted".to_string(),
+    })
+}
+
+/// Declines an incoming follow request. Only the recipient may decline;
+/// repeated declines are idempotent. Declining an already accepted request is
+/// a 409 (use unfollow instead).
+#[instrument(skip(pool))]
+pub async fn decline_follow_request(
+    pool: &SqlitePool,
+    viewer_id: &str,
+    requester_id: &str,
+) -> Result<FollowRequestStatusResponse, SocialError> {
+    if viewer_id == requester_id {
+        return Err(SocialError::Forbidden(
+            "Only the recipient can decline a follow request".to_string(),
+        ));
+    }
+    ensure_user_exists(pool, requester_id).await?;
+
+    let row = repository::find_follow_request(pool, requester_id, viewer_id)
+        .await?
+        .ok_or_else(|| SocialError::NotFound("Follow request not found".to_string()))?;
+
+    match row.status.as_str() {
+        "declined" => {} // Idempotent re-decline.
+        "accepted" => {
+            return Err(SocialError::Conflict(
+                "You already accepted this follow request".to_string(),
+            ));
+        }
+        _ => {
+            repository::set_follow_request_status(pool, requester_id, viewer_id, "declined").await?
+        }
+    }
+
+    Ok(FollowRequestStatusResponse {
+        user_id: requester_id.to_string(),
+        status: "declined".to_string(),
     })
 }
 
@@ -376,6 +495,36 @@ mod tests {
         .expect("seed follow");
     }
 
+    /// Enables the private-account flag for `user_id` (`user_settings` upsert).
+    async fn set_private(pool: &SqlitePool, user_id: &str) {
+        sqlx::query!(
+            r#"
+            INSERT INTO user_settings (user_id, private_account, updated_at)
+            VALUES (?, 1, 0)
+            ON CONFLICT(user_id) DO UPDATE SET private_account = 1
+            "#,
+            user_id
+        )
+        .execute(pool)
+        .await
+        .expect("enable private account");
+    }
+
+    /// Inserts a pending follow request row.
+    async fn seed_follow_request(pool: &SqlitePool, requester: &str, target: &str) {
+        sqlx::query!(
+            r#"
+            INSERT INTO follow_requests (requester_id, target_id, status, created_at, updated_at)
+            VALUES (?, ?, 'pending', 0, 0)
+            "#,
+            requester,
+            target
+        )
+        .execute(pool)
+        .await
+        .expect("seed follow request");
+    }
+
     #[sqlx::test]
     async fn test_follow_unfollow_are_idempotent(pool: SqlitePool) {
         seed_user(&pool, "viewer", "Viewer", Some("viewer")).await;
@@ -662,5 +811,247 @@ mod tests {
         )
         .await;
         assert!(matches!(bad_cursor, Err(SocialError::BadRequest(_))));
+    }
+
+    /// Top-5 private account: follow → pending request → accept → follower.
+    #[sqlx::test]
+    async fn test_private_follow_requires_acceptance(pool: SqlitePool) {
+        seed_user(&pool, "viewer", "Viewer", Some("viewer")).await;
+        seed_user(&pool, "target", "Target", Some("target")).await;
+        set_private(&pool, "target").await;
+
+        let requested = follow_user(&pool, "viewer", "target")
+            .await
+            .expect("follow");
+        assert!(!requested.is_following, "pending request is not a follow");
+        assert_eq!(requested.follow_status, FollowStatus::Requested);
+        assert_eq!(
+            requested.followers_count, 0,
+            "pending requests must not count as followers"
+        );
+
+        // Idempotent: the PK keeps exactly one row.
+        let again = follow_user(&pool, "viewer", "target")
+            .await
+            .expect("follow again");
+        assert_eq!(again.follow_status, FollowStatus::Requested);
+        let rows = sqlx::query_scalar!("SELECT COUNT(*) FROM follow_requests")
+            .fetch_one(&pool)
+            .await
+            .expect("count requests");
+        assert_eq!(rows, 1, "duplicate requests must not create extra rows");
+
+        // Only the recipient sees the incoming request.
+        let incoming = list_follow_requests(&pool, "target")
+            .await
+            .expect("incoming");
+        assert_eq!(incoming.requests.len(), 1);
+        assert_eq!(incoming.requests[0].user.id, "viewer");
+        assert!(
+            list_follow_requests(&pool, "viewer")
+                .await
+                .expect("outgoing")
+                .requests
+                .is_empty()
+        );
+
+        // The requester cannot accept their own request, and the wrong
+        // direction is a 404.
+        let self_accept = accept_follow_request(&pool, "target", "target").await;
+        assert!(matches!(self_accept, Err(SocialError::Forbidden(_))));
+        let wrong_way = accept_follow_request(&pool, "viewer", "target").await;
+        assert!(matches!(wrong_way, Err(SocialError::NotFound(_))));
+
+        // The recipient accepts: the follow edge is materialised.
+        let accepted = accept_follow_request(&pool, "target", "viewer")
+            .await
+            .expect("accept");
+        assert_eq!(accepted.status, "accepted");
+        assert_eq!(
+            repository::follow_status(&pool, "viewer", "target")
+                .await
+                .expect("status"),
+            FollowStatus::Following
+        );
+        assert_eq!(
+            repository::count_followers(&pool, "target")
+                .await
+                .expect("count"),
+            1
+        );
+        assert!(
+            list_follow_requests(&pool, "target")
+                .await
+                .expect("incoming after accept")
+                .requests
+                .is_empty(),
+            "accepted requests leave the pending inbox"
+        );
+
+        // Re-accepting is idempotent (also repairs a missing edge).
+        let re_accepted = accept_follow_request(&pool, "target", "viewer")
+            .await
+            .expect("re-accept");
+        assert_eq!(re_accepted.status, "accepted");
+
+        // Unfollow clears the edge and the request row (fresh start later).
+        let unfollowed = unfollow_user(&pool, "viewer", "target")
+            .await
+            .expect("unfollow");
+        assert!(!unfollowed.is_following);
+        assert_eq!(unfollowed.follow_status, FollowStatus::None);
+        assert_eq!(unfollowed.followers_count, 0);
+        assert!(
+            repository::find_follow_request(&pool, "viewer", "target")
+                .await
+                .expect("lookup")
+                .is_none(),
+            "unfollow must delete the request row"
+        );
+    }
+
+    /// Declined requests stay as history, can be re-opened by the requester,
+    /// and only a pending row may be accepted.
+    #[sqlx::test]
+    async fn test_follow_request_decline_and_reopen(pool: SqlitePool) {
+        seed_user(&pool, "viewer", "Viewer", Some("viewer")).await;
+        seed_user(&pool, "target", "Target", Some("target")).await;
+        set_private(&pool, "target").await;
+
+        follow_user(&pool, "viewer", "target")
+            .await
+            .expect("follow");
+
+        let declined = decline_follow_request(&pool, "target", "viewer")
+            .await
+            .expect("decline");
+        assert_eq!(declined.status, "declined");
+        assert!(
+            list_follow_requests(&pool, "target")
+                .await
+                .expect("incoming")
+                .requests
+                .is_empty(),
+            "declined requests leave the inbox"
+        );
+        assert_eq!(
+            repository::follow_status(&pool, "viewer", "target")
+                .await
+                .expect("status"),
+            FollowStatus::None,
+            "a declined request is no longer pending"
+        );
+        assert!(
+            !repository::is_following(&pool, "viewer", "target")
+                .await
+                .expect("edge"),
+            "declining must not create a follow edge"
+        );
+
+        // Idempotent re-decline.
+        let declined_again = decline_follow_request(&pool, "target", "viewer")
+            .await
+            .expect("decline again");
+        assert_eq!(declined_again.status, "declined");
+
+        // Accepting the declined row is a conflict.
+        let conflict = accept_follow_request(&pool, "target", "viewer").await;
+        assert!(matches!(conflict, Err(SocialError::Conflict(_))));
+
+        // The requester may try again — the same row re-opens.
+        let reopened = follow_user(&pool, "viewer", "target")
+            .await
+            .expect("reopen");
+        assert_eq!(reopened.follow_status, FollowStatus::Requested);
+        let rows = sqlx::query_scalar!("SELECT COUNT(*) FROM follow_requests")
+            .fetch_one(&pool)
+            .await
+            .expect("count requests");
+        assert_eq!(rows, 1, "re-request re-opens the existing row");
+
+        let accepted = accept_follow_request(&pool, "target", "viewer")
+            .await
+            .expect("accept after reopen");
+        assert_eq!(accepted.status, "accepted");
+
+        // Declining an accepted request is a conflict (use unfollow instead).
+        let late_decline = decline_follow_request(&pool, "target", "viewer").await;
+        assert!(matches!(late_decline, Err(SocialError::Conflict(_))));
+    }
+
+    /// A public target skips requests entirely; a stale pending row (target was
+    /// private before) is resolved to `accepted` by the direct follow.
+    #[sqlx::test]
+    async fn test_public_follow_is_direct_and_resolves_pending_requests(pool: SqlitePool) {
+        seed_user(&pool, "viewer", "Viewer", Some("viewer")).await;
+        seed_user(&pool, "target", "Target", Some("target")).await;
+        seed_follow_request(&pool, "viewer", "target").await;
+
+        let followed = follow_user(&pool, "viewer", "target")
+            .await
+            .expect("follow");
+        assert!(followed.is_following);
+        assert_eq!(followed.follow_status, FollowStatus::Following);
+        assert_eq!(followed.followers_count, 1);
+
+        let row = repository::find_follow_request(&pool, "viewer", "target")
+            .await
+            .expect("lookup")
+            .expect("row");
+        assert_eq!(row.status, "accepted", "stale pending row resolved");
+    }
+
+    /// Decision endpoints answer 404 without a request and forbid self-decisions.
+    #[sqlx::test]
+    async fn test_follow_request_decisions_require_an_incoming_request(pool: SqlitePool) {
+        seed_user(&pool, "ua", "Alice", Some("alice")).await;
+        seed_user(&pool, "ub", "Bob", Some("bob")).await;
+
+        let missing_accept = accept_follow_request(&pool, "ua", "ub").await;
+        assert!(matches!(missing_accept, Err(SocialError::NotFound(_))));
+        let missing_decline = decline_follow_request(&pool, "ua", "ub").await;
+        assert!(matches!(missing_decline, Err(SocialError::NotFound(_))));
+
+        // Self-decisions are forbidden before any request lookup.
+        let self_accept = accept_follow_request(&pool, "ua", "ua").await;
+        assert!(matches!(self_accept, Err(SocialError::Forbidden(_))));
+        let self_decline = decline_follow_request(&pool, "ua", "ua").await;
+        assert!(matches!(self_decline, Err(SocialError::Forbidden(_))));
+
+        // Unknown requesters are 404s.
+        let ghost = accept_follow_request(&pool, "ua", "ghost").await;
+        assert!(matches!(ghost, Err(SocialError::NotFound(_))));
+    }
+
+    /// The incoming inbox hides banned and soft-deleted requesters.
+    #[sqlx::test]
+    async fn test_incoming_requests_filter_banned_and_deleted_requesters(pool: SqlitePool) {
+        seed_user(&pool, "target", "Target", Some("target")).await;
+        for id in ["banned", "deleted", "active"] {
+            seed_user(&pool, id, id, Some(id)).await;
+            seed_follow_request(&pool, id, "target").await;
+        }
+        sqlx::query!("UPDATE users SET is_banned = 1 WHERE id = 'banned'")
+            .execute(&pool)
+            .await
+            .expect("ban");
+        sqlx::query!("UPDATE users SET deleted_at = 999 WHERE id = 'deleted'")
+            .execute(&pool)
+            .await
+            .expect("soft delete");
+
+        let incoming = list_follow_requests(&pool, "target")
+            .await
+            .expect("incoming");
+        let ids: Vec<_> = incoming
+            .requests
+            .iter()
+            .map(|r| r.user.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["active"], "only active requesters stay visible");
+
+        // Soft-deleted requesters can no longer be accepted (404 semantics).
+        let accept_deleted = accept_follow_request(&pool, "target", "deleted").await;
+        assert!(matches!(accept_deleted, Err(SocialError::NotFound(_))));
     }
 }

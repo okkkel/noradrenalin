@@ -154,10 +154,11 @@ pub async fn my_videos(
     State(state): State<AppState>,
     Extension(user_id): Extension<Uuid>,
 ) -> Result<Json<UserVideosResponse>, UsersError> {
+    let user_id = user_id.to_string();
     let response = service::get_user_videos(
         &state.db,
-        &user_id.to_string(),
-        true,
+        &user_id,
+        Some(&user_id),
         state.config.public_app_url.as_deref(),
     )
     .await?;
@@ -171,7 +172,7 @@ pub async fn my_videos(
         ("id" = String, Path, description = "User ID")
     ),
     responses(
-        (status = 200, description = "User's public videos retrieved successfully", body = UserVideosResponse),
+        (status = 200, description = "User's public videos (empty + canViewContent=false for locked private accounts)", body = UserVideosResponse),
         (status = 404, description = "User not found")
     ),
     security(
@@ -182,12 +183,13 @@ pub async fn my_videos(
 #[tracing::instrument(skip(state))]
 pub async fn user_videos(
     State(state): State<AppState>,
+    Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<UserVideosResponse>, UsersError> {
     let response = service::get_user_videos(
         &state.db,
         &id,
-        false,
+        Some(&viewer_id.to_string()),
         state.config.public_app_url.as_deref(),
     )
     .await?;

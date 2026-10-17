@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT\n            EXISTS(\n                SELECT 1 FROM follows\n                WHERE follower_id = ? AND following_id = ?\n            ) as \"following!: bool\",\n            EXISTS(\n                SELECT 1 FROM follow_requests\n                WHERE requester_id = ? AND target_id = ? AND status = 'pending'\n            ) as \"requested!: bool\",\n            EXISTS(\n                SELECT 1 FROM follow_requests\n                WHERE requester_id = ? AND target_id = ? AND status = 'pending'\n            ) as \"incoming!: bool\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "following!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "requested!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "incoming!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5dd15481e132605904800eac1ffe98e3a0fd468fea0aa3592977f57604164ce2"
+}

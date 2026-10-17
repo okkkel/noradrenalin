@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            private_account as \"private_account!: bool\",\n            dm_policy,\n            allow_downloads as \"allow_downloads!: bool\",\n            notify_push as \"notify_push!: bool\",\n            notify_email as \"notify_email!: bool\",\n            notify_mentions as \"notify_mentions!: bool\",\n            autoplay_muted as \"autoplay_muted!: bool\"\n        FROM user_settings\n        WHERE user_id = ?\n        ",
+  "query": "\n        SELECT\n            private_account as \"private_account!: bool\",\n            dm_policy,\n            allow_downloads as \"allow_downloads!: bool\",\n            notify_push as \"notify_push!: bool\",\n            notify_email as \"notify_email!: bool\",\n            notify_mentions as \"notify_mentions!: bool\",\n            autoplay_muted as \"autoplay_muted!: bool\",\n            autoplay as \"autoplay!: bool\",\n            \"loop\" as \"loop!: bool\"\n        FROM user_settings\n        WHERE user_id = ?\n        ",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,28 @@
             "name": "autoplay_muted"
           }
         }
+      },
+      {
+        "name": "autoplay!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "autoplay"
+          }
+        }
+      },
+      {
+        "name": "loop!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "loop"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +113,10 @@
       false,
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "2626dcbee7d837bdbfb3efc5454ae3c1ffec6ab2636a4c640a915c6d9f5d9c18"
+  "hash": "92f7470d1191e6a068ec844dee92a5c4e1a5f0a54e15524ce21b61f39d205ec0"
 }

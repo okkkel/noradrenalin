@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            u.id,\n            u.username,\n            u.name as display_name,\n            u.email,\n            u.bio,\n            u.picture_url as avatar_url,\n            u.created_at,\n            COALESCE((\n                SELECT COUNT(*)\n                FROM videos v\n                WHERE v.creator_id = u.id\n                  AND v.status = 'ready'\n                  AND v.visibility = 'public'\n            ), 0) as videos_count,\n            COALESCE((\n                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id\n            ), 0) as followers_count,\n            COALESCE((\n                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id\n            ), 0) as following_count,\n            COALESCE((\n                SELECT SUM(vs.like_count)\n                FROM videos v\n                JOIN video_stats vs ON vs.video_id = v.id\n                WHERE v.creator_id = u.id\n            ), 0) as likes_count,\n            EXISTS(\n                SELECT 1 FROM follows f\n                WHERE f.follower_id = ? AND f.following_id = u.id\n            ) as \"is_following!: bool\",\n            EXISTS(\n                SELECT 1 FROM admin_users a WHERE a.user_id = u.id\n            ) as \"has_password!: bool\"\n        FROM users u\n        WHERE u.id = ? AND u.deleted_at IS NULL\n        ",
+  "query": "\n        SELECT\n            u.id,\n            u.username,\n            u.name as display_name,\n            u.email,\n            u.bio,\n            u.picture_url as avatar_url,\n            u.created_at,\n            COALESCE((\n                SELECT COUNT(*)\n                FROM videos v\n                WHERE v.creator_id = u.id\n                  AND v.status = 'ready'\n                  AND v.visibility = 'public'\n            ), 0) as videos_count,\n            COALESCE((\n                SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id\n            ), 0) as followers_count,\n            COALESCE((\n                SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id\n            ), 0) as following_count,\n            COALESCE((\n                SELECT SUM(vs.like_count)\n                FROM videos v\n                JOIN video_stats vs ON vs.video_id = v.id\n                WHERE v.creator_id = u.id\n            ), 0) as likes_count,\n            EXISTS(\n                SELECT 1 FROM follows f\n                WHERE f.follower_id = ? AND f.following_id = u.id\n            ) as \"is_following!: bool\",\n            EXISTS(\n                SELECT 1 FROM admin_users a WHERE a.user_id = u.id\n            ) as \"has_password!: bool\",\n            COALESCE((\n                SELECT us.private_account FROM user_settings us WHERE us.user_id = u.id\n            ), 0) as \"private_account!: bool\",\n            EXISTS(\n                SELECT 1 FROM follow_requests fr\n                WHERE fr.requester_id = ? AND fr.target_id = u.id AND fr.status = 'pending'\n            ) as \"requested!: bool\",\n            EXISTS(\n                SELECT 1 FROM follow_requests fr\n                WHERE fr.requester_id = u.id AND fr.target_id = ? AND fr.status = 'pending'\n            ) as \"incoming!: bool\"\n        FROM users u\n        WHERE u.id = ? AND u.deleted_at IS NULL\n        ",
   "describe": {
     "columns": [
       {
@@ -115,10 +115,28 @@
         "ordinal": 12,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "private_account!: bool",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "requested!: bool",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "incoming!: bool",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 4
     },
     "nullable": [
       false,
@@ -133,8 +151,11 @@
       false,
       false,
       false,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "b8918dc5d3069083aeba32c908165470a5d4bcdf6d9d3f458361249e37fab220"
+  "hash": "bd8ddc7642033143fa5fd191eaa320aa3b3e4d2452f9e9974dea8ce3fa68b492"
 }

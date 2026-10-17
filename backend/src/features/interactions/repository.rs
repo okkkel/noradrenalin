@@ -416,6 +416,25 @@ pub async fn read_view_count(
     Ok(row.map(|row| row.view_count))
 }
 
+/// Whether `user_id` identifies an active viewer (not banned, not soft-deleted).
+///
+/// Only used by the public deep-link handler to decide whether a presented
+/// bearer token may act as a content viewer for private-account gating; every
+/// negative outcome (unknown, banned, deleted) is treated as anonymous.
+pub async fn is_active_viewer(pool: &SqlitePool, user_id: &str) -> Result<bool, sqlx::Error> {
+    let active = sqlx::query_scalar!(
+        r#"SELECT EXISTS(
+            SELECT 1 FROM users
+            WHERE id = ? AND deleted_at IS NULL AND is_banned = 0
+        ) as "exists!: bool""#,
+        user_id
+    )
+    .fetch_one(pool)
+    .await?;
+
+    Ok(active)
+}
+
 /// Loads the public video detail DTO for one video.
 ///
 /// Reuses the feed DTO (`FeedVideo`) so the detail page and the feed share one
@@ -426,9 +445,15 @@ pub async fn read_view_count(
 /// The deep-link route is intentionally not filtered by `status`/`visibility`
 /// (frozen contract, see `CONTRACTS.md`): the frontend detail page decides how
 /// to present pending/private content, and video ids are unguessable UUIDs.
+///
+/// Top-5 private accounts: the query resolves to `None` (404) when the creator
+/// has `private_account = 1` and the viewer is neither the creator nor an
+/// approved follower — this endpoint must not leak the stream URL. An
+/// anonymous viewer (`viewer_id = None`) never unlocks a private video.
 pub async fn get_video_detail(
     pool: &SqlitePool,
     video_id: &str,
+    viewer_id: Option<&str>,
 ) -> Result<Option<FeedVideo>, sqlx::Error> {
     let row = sqlx::query!(
         r#"
@@ -458,8 +483,20 @@ pub async fn get_video_detail(
         JOIN users u ON u.id = v.creator_id
         LEFT JOIN video_stats vs ON vs.video_id = v.id
         WHERE v.id = ?
+          AND (
+            COALESCE((
+                SELECT us.private_account FROM user_settings us WHERE us.user_id = u.id
+            ), 0) = 0
+            OR u.id = ?
+            OR EXISTS(
+                SELECT 1 FROM follows f
+                WHERE f.follower_id = ? AND f.following_id = u.id
+            )
+          )
         "#,
-        video_id
+        video_id,
+        viewer_id,
+        viewer_id
     )
     .fetch_optional(pool)
     .await?;

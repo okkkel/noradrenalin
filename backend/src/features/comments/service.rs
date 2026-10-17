@@ -237,13 +237,16 @@ async fn moderate_image(
 }
 
 /// Lists a page of visible comments for one video.
+///
+/// Top-5 private accounts: locked videos resolve to the same 404 as unknown
+/// ones, so comments of a private account never leak to non-followers.
 pub async fn list_comments(
     state: &AppState,
     viewer_id: Uuid,
     video_id: &str,
     query: ListCommentsQuery,
 ) -> Result<CommentListResponse, AppError> {
-    if !repository::video_exists(&state.db, video_id).await? {
+    if !repository::video_visible_to(&state.db, video_id, &viewer_id.to_string()).await? {
         return Err(AppError::NotFound("Video not found".to_string()));
     }
 
@@ -286,7 +289,7 @@ pub async fn list_comments(
 
 /// Creates a comment: validates payload, resolves mentions, moderates an
 /// optional image, then stores everything plus the counter bump in one
-/// transaction.
+/// transaction. Locked private-account videos 404 like unknown ones.
 pub async fn create_comment(
     state: &AppState,
     user_id: Uuid,
@@ -310,7 +313,7 @@ pub async fn create_comment(
         );
     }
 
-    if !repository::video_exists(&state.db, video_id).await? {
+    if !repository::video_visible_to(&state.db, video_id, &user_id.to_string()).await? {
         return Err(AppError::NotFound("Video not found".to_string()).into());
     }
 

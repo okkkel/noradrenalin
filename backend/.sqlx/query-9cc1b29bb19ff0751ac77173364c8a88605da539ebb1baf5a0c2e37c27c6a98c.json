@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS(\n            SELECT 1\n            FROM videos v\n            JOIN users u ON u.id = v.creator_id\n            WHERE v.id = ?\n              AND (\n                COALESCE((\n                    SELECT us.private_account FROM user_settings us\n                    WHERE us.user_id = u.id\n                ), 0) = 0\n                OR u.id = ?\n                OR EXISTS (\n                    SELECT 1 FROM follows f\n                    WHERE f.follower_id = ? AND f.following_id = u.id\n                )\n              )\n        ) as \"exists!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "exists!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9cc1b29bb19ff0751ac77173364c8a88605da539ebb1baf5a0c2e37c27c6a98c"
+}

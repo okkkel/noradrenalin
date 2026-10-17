@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            v.id AS id,\n            v.title AS title,\n            v.description AS description,\n            v.duration_seconds AS duration_seconds,\n            v.hls_playlist_url AS hls_playlist_url,\n            v.thumbnail_url AS thumbnail_url,\n            v.status AS status,\n            v.created_at AS created_at,\n            u.id AS author_id,\n            u.name AS author_name,\n            u.username AS author_username,\n            u.picture_url AS author_picture_url,\n            COALESCE(vs.view_count, 0) AS view_count,\n            COALESCE(vs.like_count, 0) AS like_count,\n            COALESCE(vs.comment_count, 0) AS comment_count,\n            COALESCE(vs.share_count, 0) AS share_count,\n            COALESCE((\n                SELECT GROUP_CONCAT(vt.tag, char(31))\n                FROM video_tags vt\n                WHERE vt.video_id = v.id\n            ), '') AS tags,\n            EXISTS(\n                SELECT 1 FROM follows f\n                WHERE f.follower_id = ? AND f.following_id = v.creator_id\n            ) AS \"follow_boost!: bool\"\n        FROM videos v\n        JOIN users u ON u.id = v.creator_id\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE v.status = 'ready'\n          AND v.visibility = 'public'\n          AND u.is_banned = 0\n          AND u.deleted_at IS NULL\n          AND (\n            v.title LIKE ? ESCAPE '\\'\n            OR COALESCE(v.description, '') LIKE ? ESCAPE '\\'\n            OR EXISTS (\n                SELECT 1 FROM video_tags vt3\n                WHERE vt3.video_id = v.id AND vt3.tag LIKE ? ESCAPE '\\'\n            )\n          )\n          AND (? IS NULL OR v.created_at < ? OR (v.created_at = ? AND v.id < ?))\n        ORDER BY v.created_at DESC, v.id DESC\n        LIMIT ?\n        ",
+  "query": "\n        SELECT\n            v.id AS id,\n            v.title AS title,\n            v.description AS description,\n            v.duration_seconds AS duration_seconds,\n            v.hls_playlist_url AS hls_playlist_url,\n            v.thumbnail_url AS thumbnail_url,\n            v.status AS status,\n            v.created_at AS created_at,\n            u.id AS author_id,\n            u.name AS author_name,\n            u.username AS author_username,\n            u.picture_url AS author_picture_url,\n            COALESCE(vs.view_count, 0) AS view_count,\n            COALESCE(vs.like_count, 0) AS like_count,\n            COALESCE(vs.comment_count, 0) AS comment_count,\n            COALESCE(vs.share_count, 0) AS share_count,\n            COALESCE((\n                SELECT GROUP_CONCAT(vt.tag, char(31))\n                FROM video_tags vt\n                WHERE vt.video_id = v.id\n            ), '') AS tags,\n            l.created_at AS list_created_at\n        FROM likes l\n        JOIN videos v ON v.id = l.video_id\n        JOIN users u ON u.id = v.creator_id\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE l.user_id = ?\n          AND v.status = 'ready'\n          AND v.visibility = 'public'\n          AND u.is_banned = 0\n          AND u.deleted_at IS NULL\n          AND (\n            COALESCE((\n                SELECT us.private_account FROM user_settings us\n                WHERE us.user_id = u.id\n            ), 0) = 0\n            OR u.id = ?\n            OR EXISTS (\n                SELECT 1 FROM follows pf\n                WHERE pf.follower_id = ? AND pf.following_id = u.id\n            )\n          )\n          AND (? IS NULL OR l.created_at < ? OR (l.created_at = ? AND v.id < ?))\n        ORDER BY l.created_at DESC, v.id DESC\n        LIMIT ?\n        ",
   "describe": {
     "columns": [
       {
@@ -166,14 +166,19 @@
         "origin": "Expression"
       },
       {
-        "name": "follow_boost!: bool",
+        "name": "list_created_at",
         "ordinal": 17,
         "type_info": "Integer",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "likes",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 9
+      "Right": 8
     },
     "nullable": [
       false,
@@ -196,5 +201,5 @@
       false
     ]
   },
-  "hash": "155ccbd602cd9e6396948c40a4d718270c66caa2ea5fc89c2cbc8fa48ac99a11"
+  "hash": "b8d7445f7ec5cf69a601a42e23d9304cd54e85fc4045dd5eb3e0a9133dca59c6"
 }

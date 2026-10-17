@@ -14,8 +14,8 @@ use crate::features::interactions::tests::{seed_user, test_env};
 use crate::features::users::error::UsersError;
 use crate::features::users::types::{
     AvatarPresignRequest, AvatarUploadMode, ChangePasswordRequest, DmPolicy, E2E_PUBLIC_KEY_ALG,
-    MAX_PUBLIC_KEY_CHARS, PutPublicKeyRequest, UpdateProfileRequest, UpdateSettingsRequest,
-    VideoListQuery,
+    FollowStatus, MAX_PUBLIC_KEY_CHARS, PutPublicKeyRequest, UpdateProfileRequest,
+    UpdateSettingsRequest, VideoListQuery,
 };
 use crate::features::users::{repository, service};
 
@@ -80,6 +80,41 @@ async fn seed_admin_credentials(pool: &sqlx::SqlitePool, user_id: &str, raw_pass
 
 fn list_query(cursor: Option<String>, limit: Option<i64>) -> VideoListQuery {
     VideoListQuery { cursor, limit }
+}
+
+/// Enables the private-account flag for `user` (lazy `user_settings` upsert).
+async fn set_private_account(pool: &sqlx::SqlitePool, user: &str) {
+    sqlx::query(
+        "INSERT INTO user_settings (user_id, private_account, updated_at) VALUES (?, 1, 0)
+         ON CONFLICT(user_id) DO UPDATE SET private_account = 1",
+    )
+    .bind(user)
+    .execute(pool)
+    .await
+    .expect("enable private account");
+}
+
+/// Inserts an approved follow edge (`follower` → `following`).
+async fn seed_follow_edge(pool: &sqlx::SqlitePool, follower: &str, following: &str) {
+    sqlx::query("INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, 0)")
+        .bind(follower)
+        .bind(following)
+        .execute(pool)
+        .await
+        .expect("seed follow edge");
+}
+
+/// Inserts a pending follow request (`requester` → `target`).
+async fn seed_follow_request(pool: &sqlx::SqlitePool, requester: &str, target: &str) {
+    sqlx::query(
+        "INSERT INTO follow_requests (requester_id, target_id, status, created_at, updated_at)
+         VALUES (?, ?, 'pending', 0, 0)",
+    )
+    .bind(requester)
+    .bind(target)
+    .execute(pool)
+    .await
+    .expect("seed follow request");
 }
 
 #[tokio::test]
@@ -257,12 +292,17 @@ async fn settings_roundtrip_applies_partial_updates() {
     assert!(!defaults.notify_email);
     assert!(defaults.notify_mentions);
     assert!(defaults.autoplay_muted);
+    assert!(
+        defaults.autoplay,
+        "autoplay defaults to on (short-video convention)"
+    );
+    assert!(defaults.r#loop, "loop defaults to on");
 
     let updated = service::update_settings(
         &state,
         user_uuid,
         serde_json::from_str::<UpdateSettingsRequest>(
-            r#"{"privateAccount":true,"dmPolicy":"nobody","notifyEmail":true}"#,
+            r#"{"privateAccount":true,"dmPolicy":"nobody","notifyEmail":true,"autoplay":false,"loop":false}"#,
         )
         .unwrap(),
     )
@@ -273,6 +313,8 @@ async fn settings_roundtrip_applies_partial_updates() {
     assert_eq!(updated.dm_policy, DmPolicy::Nobody);
     assert!(updated.notify_email);
     assert!(updated.notify_push, "omitted notifyPush keeps its value");
+    assert!(!updated.autoplay, "explicit autoplay=false is applied");
+    assert!(!updated.r#loop, "explicit loop=false is applied");
 
     let reread = service::get_settings(&state, user_uuid)
         .await
@@ -284,6 +326,8 @@ async fn settings_roundtrip_applies_partial_updates() {
         reread.autoplay_muted,
         "omitted autoplayMuted keeps its value"
     );
+    assert!(!reread.autoplay, "autoplay persisted");
+    assert!(!reread.r#loop, "loop persisted");
 
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_settings WHERE user_id = ?")
         .bind(&user)
@@ -526,7 +570,7 @@ async fn delete_account_soft_deletes_and_hides_the_user() {
             .expect("exists check"),
     );
     assert!(matches!(
-        service::get_user_videos(&state.db, &user, false, None).await,
+        service::get_user_videos(&state.db, &user, None, None).await,
         Err(UsersError::NotFound(_))
     ));
     let revoked: i64 =
@@ -892,4 +936,122 @@ async fn public_key_lookup_404s_for_unknown_and_deleted_users() {
     )
     .await;
     assert!(matches!(result, Err(UsersError::NotFound(_))));
+}
+
+/// Top-5 private account: the profile keeps the mini card visible (name,
+/// @handle, avatar, counters) but hides the bio and reports the viewer-relative
+/// `followStatus`/`canViewContent` contract.
+#[tokio::test]
+async fn private_profile_hides_bio_and_reports_follow_status() {
+    let (state, pool) = test_env().await;
+    let creator = seed_user(&pool, Some("private.one")).await;
+    let creator_uuid = Uuid::parse_str(&creator).unwrap();
+    service::update_profile(
+        &state,
+        creator_uuid,
+        profile_request(r#"{"bio":"only for friends"}"#),
+    )
+    .await
+    .expect("bio set");
+    set_private_account(&pool, &creator).await;
+    let stranger = seed_user(&pool, None).await;
+
+    // Anonymous viewer: locked, bio hidden, mini profile visible.
+    let locked = service::get_user_profile(&state.db, &creator, None)
+        .await
+        .expect("read profile")
+        .expect("user exists");
+    assert!(!locked.can_view_content);
+    assert_eq!(locked.bio, None, "locked private profile hides the bio");
+    assert_eq!(locked.username.as_deref(), Some("private.one"));
+    assert_eq!(locked.follow_status, FollowStatus::None);
+    assert!(!locked.is_following);
+
+    // A pending request is reported but does not unlock content.
+    seed_follow_request(&pool, &stranger, &creator).await;
+    let requested = service::get_user_profile(&state.db, &creator, Some(&stranger))
+        .await
+        .expect("read profile")
+        .expect("user exists");
+    assert_eq!(requested.follow_status, FollowStatus::Requested);
+    assert!(!requested.can_view_content);
+    assert_eq!(requested.bio, None);
+
+    // An approved follower sees the bio and counts as following.
+    seed_follow_edge(&pool, &stranger, &creator).await;
+    let following = service::get_user_profile(&state.db, &creator, Some(&stranger))
+        .await
+        .expect("read profile")
+        .expect("user exists");
+    assert_eq!(following.follow_status, FollowStatus::Following);
+    assert!(following.can_view_content);
+    assert_eq!(following.bio.as_deref(), Some("only for friends"));
+    assert!(following.is_following);
+
+    // The owner always sees their own profile in full.
+    let own = service::get_user_profile(&state.db, &creator, Some(&creator))
+        .await
+        .expect("read profile")
+        .expect("user exists");
+    assert!(own.can_view_content);
+    assert_eq!(own.bio.as_deref(), Some("only for friends"));
+    assert_eq!(own.follow_status, FollowStatus::None);
+
+    // An incoming request (owner → viewer) is reported as `incoming`.
+    let incoming_viewer = seed_user(&pool, None).await;
+    seed_follow_request(&pool, &creator, &incoming_viewer).await;
+    let incoming = service::get_user_profile(&state.db, &creator, Some(&incoming_viewer))
+        .await
+        .expect("read profile")
+        .expect("user exists");
+    assert_eq!(incoming.follow_status, FollowStatus::Incoming);
+}
+
+/// Top-5 private account: the profile videos endpoint answers 200 with an empty
+/// list plus `canViewContent: false` for locked viewers (chosen over 403) and
+/// the full list for the owner/approved followers.
+#[tokio::test]
+async fn private_profile_videos_are_locked_unless_owner_or_follower() {
+    let (state, pool) = test_env().await;
+    let creator = seed_user(&pool, Some("locked.creator")).await;
+    let v1 = seed_ready_video(&pool, &creator, 1_000).await;
+    let v2 = seed_ready_video(&pool, &creator, 2_000).await;
+    set_private_account(&pool, &creator).await;
+
+    // Anonymous viewer: locked shape, never 404 (the profile is visible).
+    let locked = service::get_user_videos(&state.db, &creator, None, None)
+        .await
+        .expect("locked list");
+    assert!(locked.videos.is_empty());
+    assert_eq!(locked.total, 0);
+    assert!(!locked.can_view_content);
+
+    // Authenticated stranger and pending requester: still locked.
+    let stranger = seed_user(&pool, None).await;
+    let requester = seed_user(&pool, None).await;
+    seed_follow_request(&pool, &requester, &creator).await;
+    for viewer in [&stranger, &requester] {
+        let locked = service::get_user_videos(&state.db, &creator, Some(viewer), None)
+            .await
+            .expect("locked list");
+        assert!(locked.videos.is_empty());
+        assert!(!locked.can_view_content);
+    }
+
+    // Approved follower: full list.
+    seed_follow_edge(&pool, &stranger, &creator).await;
+    let visible = service::get_user_videos(&state.db, &creator, Some(&stranger), None)
+        .await
+        .expect("follower list");
+    assert_eq!(visible.total, 2);
+    assert!(visible.can_view_content);
+    let ids: Vec<&str> = visible.videos.iter().map(|v| v.id.as_str()).collect();
+    assert!(ids.contains(&v1.as_str()) && ids.contains(&v2.as_str()));
+
+    // Owner: full list without any follow edge.
+    let own = service::get_user_videos(&state.db, &creator, Some(&creator), None)
+        .await
+        .expect("owner list");
+    assert_eq!(own.total, 2);
+    assert!(own.can_view_content);
 }

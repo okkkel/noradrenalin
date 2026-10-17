@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET is_banned = 1 WHERE id = 'banned'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "ea373d452771e351c44803f37c82b05e2658bf7bec94e483af48a61ea52e410b"
+}

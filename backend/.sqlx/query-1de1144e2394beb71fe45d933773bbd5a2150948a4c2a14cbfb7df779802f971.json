@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            INSERT INTO user_settings (user_id, private_account, updated_at)\n            VALUES (?, 1, 0)\n            ON CONFLICT(user_id) DO UPDATE SET private_account = 1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "1de1144e2394beb71fe45d933773bbd5a2150948a4c2a14cbfb7df779802f971"
+}
