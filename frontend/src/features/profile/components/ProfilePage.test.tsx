@@ -21,7 +21,7 @@ vi.mock('../api/profileService', () => ({
 }));
 
 vi.mock('../../../core/auth/context/AuthContext', () => ({
-  useAuth: () => ({ currentUser: { id: 'me' } }),
+  useAuth: () => ({ currentUser: { id: 'me' }, refreshCurrentUser: vi.fn() }),
 }));
 
 // HLS attachment per grid card is irrelevant here; render the cards without it.

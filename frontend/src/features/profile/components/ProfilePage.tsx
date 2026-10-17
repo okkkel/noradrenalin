@@ -87,7 +87,7 @@ function PaginatedVideoSection({
  */
 export function ProfilePage() {
   const { userId } = useParams<{ userId: string }>();
-  const { currentUser } = useAuth();
+  const { currentUser, refreshCurrentUser } = useAuth();
   const { t } = useTranslation();
 
   const [tab, setTab] = useState<ProfileTab>('videos');
@@ -145,6 +145,7 @@ export function ProfilePage() {
     try {
       const updated = await profileService.uploadAvatar(file);
       applyProfile(() => updated);
+      void refreshCurrentUser();
     } catch (err) {
       setAvatarError(err instanceof Error ? err.message : t('profile.avatar.upload_failed'));
     } finally {
@@ -330,7 +331,10 @@ export function ProfilePage() {
           open={editOpen}
           profile={profile}
           onClose={() => setEditOpen(false)}
-          onSaved={(updated) => applyProfile(() => updated)}
+          onSaved={(updated) => {
+            applyProfile(() => updated);
+            void refreshCurrentUser();
+          }}
         />
       )}
     </div>

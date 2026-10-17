@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
 import {
@@ -92,6 +93,7 @@ export function useSettings(): UseSettingsReturn {
   // Latest translator for fallback copy; the ref keeps every action stable so
   // a language switch does not reload the settings or re-create callbacks.
   const { t } = useTranslation();
+  const { refreshCurrentUser } = useAuth();
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -158,6 +160,7 @@ export function useSettings(): UseSettingsReturn {
       try {
         const updated = await profileService.updateProfile(patch);
         setProfile(updated);
+        void refreshCurrentUser();
         setSectionStatus('account', 'saved');
         return true;
       } catch (err) {
@@ -166,7 +169,7 @@ export function useSettings(): UseSettingsReturn {
         return false;
       }
     },
-    [setSectionStatus, setSectionError]
+    [refreshCurrentUser, setSectionStatus, setSectionError]
   );
 
   const uploadAvatar = useCallback(
@@ -176,6 +179,7 @@ export function useSettings(): UseSettingsReturn {
       try {
         const updated = await profileService.uploadAvatar(file);
         setProfile(updated);
+        void refreshCurrentUser();
         setSectionStatus('account', 'saved');
         return true;
       } catch (err) {
@@ -184,7 +188,7 @@ export function useSettings(): UseSettingsReturn {
         return false;
       }
     },
-    [setSectionStatus, setSectionError]
+    [refreshCurrentUser, setSectionStatus, setSectionError]
   );
 
   const removeAvatar = useCallback(async (): Promise<boolean> => {
@@ -193,6 +197,7 @@ export function useSettings(): UseSettingsReturn {
     try {
       const updated = await profileService.updateProfile({ avatarUrl: null });
       setProfile(updated);
+      void refreshCurrentUser();
       setSectionStatus('account', 'saved');
       return true;
     } catch (err) {
@@ -200,7 +205,7 @@ export function useSettings(): UseSettingsReturn {
       setSectionError('account', messageOf(err, tRef.current('settings.error.avatar_remove')));
       return false;
     }
-  }, [setSectionStatus, setSectionError]);
+  }, [refreshCurrentUser, setSectionStatus, setSectionError]);
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string): Promise<boolean> => {

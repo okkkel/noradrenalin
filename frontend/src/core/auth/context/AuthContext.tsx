@@ -15,6 +15,11 @@ interface AuthContextValue extends AuthState {
   loginWithAdmin(request: AdminLoginRequest): ReturnType<typeof authApi.loginWithAdmin>;
   loginWithGoogle(request: GoogleLoginRequest): ReturnType<typeof authApi.loginWithGoogle>;
   logout(): void;
+  /**
+   * Re-fetches `/api/users/me` and updates `currentUser`; used after profile
+   * edits so the top-bar chip reflects the server state without a reload.
+   */
+  refreshCurrentUser(): Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -100,6 +105,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAccessToken(null);
         setToken(null);
         setCurrentUser(null);
+      },
+      async refreshCurrentUser() {
+        const result = await usersApi.getMe();
+        if (!isMountedRef.current) return;
+        if (result.ok) {
+          logger.auth('User profile refreshed', { userId: result.data.id });
+          setCurrentUser(result.data);
+        } else {
+          logger.warn('Auth', 'Failed to refresh user profile', result.error);
+        }
       },
     }),
     [accessToken, currentUser],

@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/context/AuthContext';
 import { useTranslation } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { Avatar } from '../ui';
+import { Avatar, Icon } from '../ui';
 
 export interface UserMenuProps {
   className?: string;
@@ -83,9 +83,10 @@ export function UserMenu({ className = '' }: UserMenuProps) {
             </small>
           )}
         </div>
-        <span className="material-symbols-outlined text-icon-md text-text-secondary" aria-hidden="true">
-          {open ? 'expand_more' : 'expand_less'}
-        </span>
+        <Icon
+          name={open ? 'expand_more' : 'expand_less'}
+          className="text-icon-md text-text-secondary"
+        />
       </button>
 
       {open && (
@@ -100,9 +101,7 @@ export function UserMenu({ className = '' }: UserMenuProps) {
             onClick={openSettings}
             className="w-full flex items-center gap-3 px-3 py-2.5 text-body-sm text-text-primary hover:bg-surface-hover transition-colors"
           >
-            <span className="material-symbols-outlined text-icon-md text-text-secondary" aria-hidden="true">
-              settings
-            </span>
+            <Icon name="settings" className="text-icon-md text-text-secondary" />
             {t('usermenu.settings')}
           </button>
           <button
@@ -111,9 +110,7 @@ export function UserMenu({ className = '' }: UserMenuProps) {
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-3 py-2.5 text-body-sm text-text-primary hover:bg-error/10 hover:text-error transition-colors"
           >
-            <span className="material-symbols-outlined text-icon-md text-text-secondary" aria-hidden="true">
-              logout
-            </span>
+            <Icon name="logout" className="text-icon-md text-text-secondary" />
             {t('usermenu.logout')}
           </button>
         </div>

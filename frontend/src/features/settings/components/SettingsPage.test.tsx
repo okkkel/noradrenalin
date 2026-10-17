@@ -29,7 +29,7 @@ vi.mock('../../profile/api/profileService', () => ({
 const { logoutMock } = vi.hoisted(() => ({ logoutMock: vi.fn() }));
 
 vi.mock('../../../core/auth/context/AuthContext', () => ({
-  useAuth: () => ({ logout: logoutMock }),
+  useAuth: () => ({ logout: logoutMock, refreshCurrentUser: vi.fn() }),
 }));
 
 const settingsApi = vi.mocked(settingsService);
