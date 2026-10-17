@@ -77,6 +77,248 @@ a {
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
 
+/*
+ * ---------------------------------------------------------------------------
+ * Toggle switch — the single definition of track/knob geometry, colors and
+ * motion. Rendered exclusively by `core/ui/Toggle.tsx`; feature code only
+ * passes the checked state and an optional size variant.
+ * ---------------------------------------------------------------------------
+ */
+.toggle {
+  --toggle-width: 44px;
+  --toggle-height: 24px;
+  --toggle-knob-size: 18px;
+  /* Travel = content width − knob size. */
+  --toggle-travel: 20px;
+
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: var(--toggle-width);
+  height: var(--toggle-height);
+  padding: 2px;
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.surface-high');
+  cursor: pointer;
+  transition:
+    background-color theme('transitionDuration.fast') ease,
+    border-color theme('transitionDuration.fast') ease;
+}
+
+/* Small variant: geometry only, skin/hover/focus stay identical. */
+.toggle--sm {
+  --toggle-width: 34px;
+  --toggle-height: 20px;
+  --toggle-knob-size: 14px;
+  --toggle-travel: 14px;
+}
+
+.toggle__knob {
+  width: var(--toggle-knob-size);
+  height: var(--toggle-knob-size);
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.text-secondary');
+  transform: translateX(0);
+  transition:
+    transform theme('transitionDuration.normal') ease,
+    background-color theme('transitionDuration.fast') ease;
+}
+
+/* On state: sage track with a dark, high-contrast knob. */
+.toggle[data-state='on'] {
+  border-color: transparent;
+  background-color: theme('colors.primary');
+}
+
+.toggle[data-state='on'] .toggle__knob {
+  background-color: theme('colors.text-inverse');
+  transform: translateX(var(--toggle-travel));
+}
+
+.toggle:hover:not(:disabled) {
+  border-color: theme('colors.hairline-strong');
+  background-color: theme('colors.surface-active');
+}
+
+.toggle[data-state='on']:hover:not(:disabled) {
+  border-color: transparent;
+  background-color: theme('colors.primary-hover');
+}
+
+.toggle:focus-visible {
+  outline: theme('spacing[0.5]') solid theme('colors.primary');
+  outline-offset: theme('spacing[0.5]');
+}
+
+.toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/*
+ * ---------------------------------------------------------------------------
+ * Themed select (custom popover list) — trigger, menu and option styling for
+ * `core/ui/Select.tsx`. Keyboard state and open/close phase ride on
+ * `data-*`/`aria-*` attributes so the feature code stays declarative.
+ * ---------------------------------------------------------------------------
+ */
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: theme('spacing.2');
+  width: 100%;
+  min-height: 36px;
+  padding: theme('spacing.2') theme('spacing.3');
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.DEFAULT');
+  background-color: theme('colors.surface-raised');
+  color: theme('colors.text-primary');
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color theme('transitionDuration.fast') ease,
+    border-color theme('transitionDuration.fast') ease;
+}
+
+.select-trigger--sm {
+  min-height: 30px;
+  padding: theme('spacing.1') theme('spacing.2.5');
+}
+
+.select-trigger--lg {
+  min-height: 40px;
+  padding: theme('spacing.2.5') theme('spacing.4');
+}
+
+.select-trigger:hover:not(:disabled),
+.select-trigger[aria-expanded='true'] {
+  border-color: theme('colors.hairline-strong');
+  background-color: theme('colors.surface-hover');
+}
+
+.select-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.select-trigger--error {
+  border-color: theme('colors.error');
+}
+
+/* Typography of the three size variants (tokens from tailwind.config.js). */
+.select-trigger--sm .select-trigger__value { font-size: theme('fontSize.caption-lg[0]'); }
+.select-trigger--md .select-trigger__value { font-size: theme('fontSize.body-sm[0]'); }
+.select-trigger--lg .select-trigger__value { font-size: theme('fontSize.body-md[0]'); }
+
+.select-trigger__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-trigger__value[data-placeholder='true'] {
+  color: theme('colors.text-muted');
+}
+
+.select-trigger__chevron {
+  flex-shrink: 0;
+  color: theme('colors.text-muted');
+  transition: transform theme('transitionDuration.fast') ease;
+}
+
+.select-trigger[aria-expanded='true'] .select-trigger__chevron {
+  transform: rotate(180deg);
+}
+
+.select-menu {
+  position: absolute;
+  top: calc(100% + theme('spacing[1.5]'));
+  right: 0;
+  left: 0;
+  z-index: theme('zIndex.dropdown');
+  overflow: hidden;
+  padding: theme('spacing.1');
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.modal');
+  background-color: theme('colors.surface-raised');
+  box-shadow: theme('boxShadow.glass');
+}
+
+.select-menu[data-state='open'] {
+  animation: select-menu-in theme('transitionDuration.fast') ease-out;
+}
+
+.select-menu[data-state='closing'] {
+  animation: select-menu-out 120ms ease-in forwards;
+}
+
+@keyframes select-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes select-menu-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.select-option {
+  display: flex;
+  align-items: center;
+  gap: theme('spacing.2');
+  width: 100%;
+  padding: theme('spacing.2') theme('spacing.2.5');
+  border-radius: theme('borderRadius.DEFAULT');
+  color: theme('colors.text-primary');
+  font-size: theme('fontSize.body-sm[0]');
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color theme('transitionDuration.fast') ease,
+    color theme('transitionDuration.fast') ease;
+}
+
+/* Hover and keyboard-active share one visual state. */
+.select-option:hover:not([aria-disabled='true']),
+.select-option[data-active='true']:not([aria-disabled='true']) {
+  background-color: theme('colors.surface-hover');
+}
+
+.select-option[aria-selected='true'] {
+  background-color: theme('colors.primary-muted');
+  color: theme('colors.primary');
+}
+
+.select-option[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.select-option__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-option__check {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 /* Thin scrollbar for scrollable panels (webkit) */
 .custom-scroll::-webkit-scrollbar {
   width: theme('spacing[1.5]');
