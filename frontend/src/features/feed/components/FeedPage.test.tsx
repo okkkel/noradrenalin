@@ -16,6 +16,7 @@ afterEach(() => {
   cleanup();
   resetPlaybackSettingsCache();
   delete (document as { visibilityState?: unknown }).visibilityState;
+  vi.unstubAllGlobals();
 });
 
 // hls.js is mocked: jsdom has no MediaSource.
@@ -121,6 +122,23 @@ function mediaElements(container: HTMLElement): HTMLVideoElement[] {
   return Array.from(container.querySelectorAll('video'));
 }
 
+/**
+ * jsdom never loads images; this stub reports fixed natural dimensions so the
+ * thumbnail probe of `useVideoOrientation` resolves deterministically.
+ */
+function stubImageSize(width: number, height: number): void {
+  class MockImage {
+    naturalWidth = width;
+    naturalHeight = height;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    set src(_value: string) {
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  vi.stubGlobal('Image', MockImage);
+}
+
 const autoplayOnSettings = {
   privateAccount: false,
   dmPolicy: 'everyone' as const,
@@ -164,6 +182,33 @@ describe('FeedPage', () => {
     expect(scroller).toBeTruthy();
     expect(container.querySelectorAll('.feed-item')).toHaveLength(2);
     expect(mediaElements(container)).toHaveLength(2);
+  });
+
+  it('presents a landscape video on a wide stage with the poster as blurred backdrop', async () => {
+    stubImageSize(1920, 1080);
+    const { container } = renderFeed();
+
+    await waitFor(() => expect(container.querySelector('.feed-player--wide')).toBeTruthy());
+
+    const backdrop = container.querySelector<HTMLImageElement>('.feed-backdrop');
+    expect(backdrop?.getAttribute('src')).toBe(firstVideo.thumbnailUrl);
+
+    // The player itself stays mounted (contain, full stage) and keeps its dock.
+    expect(container.querySelector('.feed-player')).toBeTruthy();
+  });
+
+  it('keeps the 9:16 docking box for a portrait video — no wide stage, no backdrop', async () => {
+    stubImageSize(1080, 1920);
+    const { container } = renderFeed();
+
+    // Flush the probe's microtask before judging the layout.
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('.feed-player')).toBeTruthy();
+    expect(container.querySelector('.feed-player--wide')).toBeNull();
+    expect(container.querySelector('.feed-backdrop')).toBeNull();
   });
 
   it('links the creator handle to the profile and shows the caption', () => {

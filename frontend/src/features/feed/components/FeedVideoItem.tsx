@@ -7,6 +7,7 @@ import { Icon } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { formatDuration } from '../../../core/utils/format';
 import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
+import { useVideoOrientation } from '../hooks/useVideoOrientation';
 import {
   InteractionRail,
   type InteractionStats,
@@ -85,6 +86,8 @@ export function FeedVideoItem({
     setCurrentTime,
     setDuration,
   } = useVideoPlayer(true);
+  const { orientation, reportSize } = useVideoOrientation(video);
+  const wide = orientation === 'landscape';
 
   // Autoplay: start as soon as the item becomes engaged — but wait for the
   // real preference and never override an explicit user start.
@@ -124,6 +127,19 @@ export function FeedVideoItem({
   // blocked; mirror that in the UI so the play button shows up.
   const handleElementPlay = useCallback(() => setPaused(false), [setPaused]);
   const handleElementPause = useCallback(() => setPaused(true), [setPaused]);
+
+  // Metadata also feeds the orientation fallback for videos whose thumbnail
+  // probe could not measure (e.g. no thumbnail at all).
+  const handleLoadedMetadata = useCallback(
+    (seconds: number) => {
+      setDuration(seconds);
+      const element = playerRef.current?.getElement();
+      if (element) {
+        reportSize(element.videoWidth, element.videoHeight);
+      }
+    },
+    [setDuration, reportSize],
+  );
 
   const togglePlayback = useCallback(() => {
     const next = !paused;
@@ -209,7 +225,17 @@ export function FeedVideoItem({
       data-video-id={video.id}
     >
       <div className="feed-stage">
-        <div className="feed-player group">
+        {/* Landscape only: blurred poster plane behind the letterbox bars. */}
+        {wide && video.thumbnailUrl && (
+          <img
+            alt=""
+            aria-hidden="true"
+            className="feed-backdrop"
+            decoding="async"
+            src={video.thumbnailUrl}
+          />
+        )}
+        <div className={wide ? 'feed-player feed-player--wide group' : 'feed-player group'}>
           <VideoPlayer
             active={active}
             className="absolute inset-0"
@@ -221,7 +247,7 @@ export function FeedVideoItem({
             showLoading={active}
             status={video.status}
             video={video}
-            onLoadedMetadata={setDuration}
+            onLoadedMetadata={handleLoadedMetadata}
             onPause={handleElementPause}
             onPlay={handleElementPlay}
             onTimeUpdate={setCurrentTime}

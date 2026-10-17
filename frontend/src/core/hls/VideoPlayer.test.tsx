@@ -168,6 +168,23 @@ describe('VideoPlayer', () => {
     expect(hlsMock.instances.length).toBe(0);
   });
 
+  it('shows no spinner while inactive or before the first start — only once a source is wanted', () => {
+    const posterized = { ...video, thumbnailUrl: 'http://localhost/thumb.jpg' };
+    const { container, rerender } = render(
+      <VideoPlayer active={false} paused={false} video={posterized} />,
+    );
+    expect(container.querySelector('.animate-spin')).toBeNull();
+
+    // Paused before the first start (e.g. an unhovered profile tile): poster.
+    rerender(<VideoPlayer active paused video={posterized} />);
+    expect(container.querySelector('.animate-spin')).toBeNull();
+
+    // Playback wanted: the source attaches and the spinner may show.
+    rerender(<VideoPlayer active paused={false} video={posterized} />);
+    expect(container.querySelector('.animate-spin')).not.toBeNull();
+    expect(hlsMock.instances.length).toBe(1);
+  });
+
   it('attaches the source once playback is wanted', () => {
     const { rerender } = render(<VideoPlayer paused video={video} />);
     expect(hlsMock.instances.length).toBe(0);

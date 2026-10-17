@@ -7,6 +7,7 @@ import { FEED_PREFETCH_THRESHOLD } from '../../../constants/feed';
 import { useTranslation } from '../../../core/i18n';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
 import { formatDuration } from '../../../core/utils/format';
+import { useFinePointer } from '../../../core/utils/hooks/useFinePointer';
 import { CommentsDrawer } from '../../comments/components/CommentsDrawer';
 import { usePlaybackSettings } from '../hooks/usePlaybackSettings';
 import { FeedVideoItem } from './FeedVideoItem';
@@ -42,29 +43,8 @@ function FeedSkeleton() {
 }
 
 /**
- * True when the primary pointer is a fine pointer (mouse/trackpad). Matches
- * the `(hover: hover) and (pointer: fine)` media query; jsdom and touch-only
- * browsers resolve to `false` (the snapped item streams).
+ * True when the user asked the OS for reduced motion.
  */
-function useFinePointer(): boolean {
-  const [fine, setFine] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(hover: hover) and (pointer: fine)');
-    const update = () => setFine(query.matches);
-    update();
-    query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
-  }, []);
-
-  return fine;
-}
-
-/** True when the user asked the OS for reduced motion. */
 function prefersReducedMotion(): boolean {
   return (
     typeof window.matchMedia === 'function' &&

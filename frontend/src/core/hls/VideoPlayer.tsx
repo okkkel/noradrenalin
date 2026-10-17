@@ -158,6 +158,10 @@ function ErrorOverlay({ onRetry }: ErrorOverlayProps) {
  * the whole HLS instance (destroy + fresh init) instead of calling
  * `element.load()` on a dead pipeline. Log lines never contain stream URLs
  * (query strings could carry tokens).
+ *
+ * The loading spinner is tied to `sourceEnabled`: an inactive/paused player
+ * that is not streaming (poster-only, e.g. an unhovered profile/discover
+ * tile) never spins — it shows the poster or the status overlay instead.
  */
 export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
   {
@@ -513,7 +517,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         disableRemotePlayback
       />
       {canStream && !hasSource && <StatusOverlay status={status} />}
-      {streamEnabled && showLoading && isLoading && !hasError && <LoadingSpinner />}
+      {sourceEnabled && showLoading && isLoading && !hasError && <LoadingSpinner />}
       {streamEnabled && hasError && <ErrorOverlay onRetry={handleRetry} />}
     </div>
   );
