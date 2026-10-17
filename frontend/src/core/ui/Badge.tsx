@@ -1,5 +1,7 @@
 import { type ReactNode } from 'react';
 
+import { Icon } from './Icon';
+
 export interface BadgeProps {
   /** Badge variant */
   variant?: 'default' | 'primary' | 'success' | 'warning' | 'error' | 'outline';
@@ -16,7 +18,9 @@ export interface BadgeProps {
 }
 
 /**
- * Badge/Tag component for labels, status indicators, etc.
+ * Badge/Tag component for labels, status indicators, etc. (single source of
+ * truth). Variants/sizes and the remove button live in the `.badge*` classes
+ * of `src/index.css`.
  */
 export function Badge({
   variant = 'default',
@@ -26,40 +30,21 @@ export function Badge({
   children,
   className = '',
 }: BadgeProps) {
-  const variantClasses = {
-    default: 'bg-surface-high text-text-primary border border-border-default',
-    primary: 'bg-primary-muted text-primary border border-primary/30',
-    success: 'bg-success/15 text-success border border-success/30',
-    warning: 'bg-warning/15 text-warning border border-warning/30',
-    error: 'bg-error/15 text-error border border-error/30',
-    outline: 'bg-transparent text-text-secondary border border-border-default',
-  };
-
-  const sizeClasses = {
-    sm: 'px-2 py-0.5 text-caption-xs gap-1',
-    md: 'px-2.5 py-1 text-caption-sm gap-1.5',
-    lg: 'px-3 py-1.5 text-caption-md gap-2',
-  };
-
-  const removeButtonSize = {
-    sm: 'w-4 h-4',
-    md: 'w-5 h-5',
-    lg: 'w-6 h-6',
-  };
+  const classes = ['badge', `badge--${variant}`, `badge--${size}`, className]
+    .filter(Boolean)
+    .join(' ');
 
   return (
-    <span
-      className={`inline-flex items-center font-medium rounded-full border transition-colors ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
-    >
+    <span className={classes}>
       {children}
       {removable && (
         <button
           type="button"
           onClick={onRemove}
-          className={`flex-shrink-0 rounded-full hover:bg-black/10 transition-colors ${removeButtonSize[size]} flex items-center justify-center`}
+          className="badge__remove"
           aria-label="Remove"
         >
-          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+          <svg className="badge__remove-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18" />
             <line x1="6" y1="6" x2="18" y2="18" />
           </svg>
@@ -82,6 +67,8 @@ export interface ChipProps extends BadgeProps {
 
 /**
  * Chip component - interactive badge for filters, categories, etc.
+ * Selected state is exposed through `aria-pressed` and styled in the
+ * `.chip*` classes of `src/index.css`.
  */
 export function Chip({
   variant = 'outline',
@@ -96,36 +83,116 @@ export function Chip({
 }: ChipProps) {
   const isInteractive = typeof onClick === 'function';
 
-  const variantClasses = {
-    default: 'bg-surface-high text-text-primary border border-border-default',
-    primary: selected ? 'bg-primary text-text-inverse border-primary' : 'bg-primary-muted text-primary border-primary/30',
-    success: 'bg-success/15 text-success border-success/30',
-    warning: 'bg-warning/15 text-warning border-warning/30',
-    error: 'bg-error/15 text-error border-error/30',
-    outline: selected ? 'bg-primary text-text-inverse border-primary' : 'bg-transparent text-text-secondary border-border-default',
-  };
-
-  const sizeClasses = {
-    sm: 'px-2.5 py-1 text-caption-xs gap-1',
-    md: 'px-3 py-1.5 text-caption-sm gap-1.5',
-    lg: 'px-4 py-2 text-caption-md gap-2',
-  };
-
-  const interactiveClasses = isInteractive
-    ? 'cursor-pointer active:scale-98 transition-transform hover:bg-surface-hover'
-    : '';
+  const classes = [
+    'chip',
+    `chip--${variant}`,
+    `chip--${size}`,
+    isInteractive ? 'chip--interactive' : '',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex items-center font-medium rounded-full border transition-colors ${variantClasses[variant]} ${sizeClasses[size]} ${interactiveClasses} ${className}`}
+      className={classes}
       aria-pressed={selected}
       {...props}
     >
-      {leftIcon && <span className="flex-shrink-0" aria-hidden="true">{leftIcon}</span>}
+      {leftIcon && <span className="btn__icon" aria-hidden="true">{leftIcon}</span>}
       {children}
-      {rightIcon && <span className="flex-shrink-0" aria-hidden="true">{rightIcon}</span>}
+      {rightIcon && <span className="btn__icon" aria-hidden="true">{rightIcon}</span>}
     </button>
   );
+}
+
+export type OverlayBadgePosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+export interface OverlayBadgeProps {
+  /** Corner of the thumbnail (default `bottom-right`, e.g. duration). */
+  position?: OverlayBadgePosition;
+  /**
+   * `dark` (default) = 60% scrim (duration), `tag` = blurred 50% scrim
+   * (topic label), `live` = sage accent badge.
+   */
+  tone?: 'dark' | 'tag' | 'live';
+  /** Renders the pulsing sage pip before the label (live state). */
+  pip?: boolean;
+  children: ReactNode;
+  className?: string;
+}
+
+/**
+ * Overlay badge for media thumbnails (duration, topic tag, LIVE).
+ * Positions/tones live in the `.overlay-badge*` classes of `src/index.css`.
+ */
+export function OverlayBadge({
+  position = 'bottom-right',
+  tone = 'dark',
+  pip = false,
+  children,
+  className = '',
+}: OverlayBadgeProps) {
+  const classes = [
+    'overlay-badge',
+    `overlay-badge--${position}`,
+    tone === 'dark' ? '' : `overlay-badge--${tone}`,
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <span className={classes}>
+      {pip && <span className="overlay-badge__pip" aria-hidden="true" />}
+      {children}
+    </span>
+  );
+}
+
+export interface CountBadgeProps {
+  /** Material Symbols icon name (default `play_arrow`). */
+  icon?: string;
+  /** Renders as an absolute thumbnail overlay (bottom-left) instead of inline meta text. */
+  overlay?: boolean;
+  children: ReactNode;
+  className?: string;
+}
+
+/**
+ * View/counter badge with a leading icon — inline in card meta rows or as a
+ * bottom-left thumbnail overlay. Styling lives in the `.count-badge` /
+ * `.overlay-badge` classes of `src/index.css`.
+ */
+export function CountBadge({
+  icon = 'play_arrow',
+  overlay = false,
+  children,
+  className = '',
+}: CountBadgeProps) {
+  const classes = [overlay ? 'overlay-badge overlay-badge--bottom-left' : 'count-badge', className]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <span className={classes}>
+      <Icon name={icon} size={overlay ? 14 : 16} />
+      {children}
+    </span>
+  );
+}
+
+export interface TagProps {
+  children: ReactNode;
+  className?: string;
+}
+
+/**
+ * Small static hashtag/label chip (rounded rect, sage on muted sage).
+ * Styling lives in the `.tag` class of `src/index.css`.
+ */
+export function Tag({ children, className = '' }: TagProps) {
+  return <span className={['tag', className].filter(Boolean).join(' ')}>{children}</span>;
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Button } from '../../../core/ui';
+import { Avatar, Button, Tabs } from '../../../core/ui';
 import { FollowButton } from '../../friends/components/FollowButton';
 import { MessageButton } from '../../friends/components/MessageButton';
 import { profileService } from '../api/profileService';
@@ -39,7 +39,7 @@ function PaginatedVideoSection({
 
   if (list.status === 'error' && list.videos.length === 0) {
     return (
-      <div className="flex min-h-75 flex-col items-center justify-center gap-4 text-text-secondary">
+      <div className="empty-state">
         <p>{list.error}</p>
         <Button variant="secondary" onClick={() => void list.retry()}>
           {t('common.try_again')}
@@ -50,7 +50,7 @@ function PaginatedVideoSection({
 
   if (list.videos.length === 0) {
     return (
-      <div className="flex min-h-75 items-center justify-center text-text-secondary">
+      <div className="empty-state">
         <p>{emptyText}</p>
       </div>
     );
@@ -156,12 +156,12 @@ export function ProfilePage() {
   if (loading) {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-        <div className="flex items-center gap-4 mb-8 animate-pulse" aria-hidden="true">
-          <div className="w-28 h-28 md:w-32 md:h-32 rounded-full bg-surface-high" />
+        <div className="flex items-center gap-4 mb-8" aria-hidden="true">
+          <div className="skeleton skeleton--circle w-28 h-28 md:w-32 md:h-32" />
           <div className="flex flex-col gap-3 flex-1">
-            <div className="h-5 w-48 rounded bg-surface-high" />
-            <div className="h-4 w-32 rounded bg-surface-high" />
-            <div className="h-4 w-64 rounded bg-surface-high" />
+            <div className="skeleton h-5 w-48" />
+            <div className="skeleton h-4 w-32" />
+            <div className="skeleton h-4 w-64" />
           </div>
         </div>
         <VideoGridSkeleton />
@@ -172,7 +172,7 @@ export function ProfilePage() {
   if (error) {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-        <div className="flex min-h-75 flex-col items-center justify-center gap-4 text-text-secondary">
+        <div className="empty-state">
           <p>{error}</p>
           <Button variant="secondary" onClick={() => void refresh()}>
             {t('common.try_again')}
@@ -185,19 +185,12 @@ export function ProfilePage() {
   if (!profile) {
     return (
       <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-        <div className="flex min-h-75 items-center justify-center text-text-secondary">
+        <div className="empty-state">
           <p>{t('profile.error.not_found')}</p>
         </div>
       </div>
     );
   }
-
-  const tabClass = (active: boolean) =>
-    `px-4 py-2 text-body-sm rounded-xl border transition-colors ${
-      active
-        ? 'bg-primary text-text-inverse border-primary font-semibold'
-        : 'bg-surface-high text-text-secondary border-border-default hover:border-border-strong hover:text-text-primary'
-    }`;
 
   return (
     <div className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
@@ -283,25 +276,19 @@ export function ProfilePage() {
         <p className="mb-4 text-caption-md text-error" role="alert">{avatarError}</p>
       )}
 
-      <div className="flex gap-2 mb-6" role="tablist" aria-label={t('profile.tabs.aria')}>
-        {tabs.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === entry.id}
-            onClick={() => setTab(entry.id)}
-            className={tabClass(activeTab === entry.id)}
-          >
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={tabs}
+        value={activeTab}
+        onChange={(id) => setTab(id as ProfileTab)}
+        variant="pill"
+        ariaLabel={t('profile.tabs.aria')}
+        className="mb-6"
+      />
 
       {activeTab === 'videos' && (
         <section>
           {videos.length === 0 ? (
-            <div className="flex min-h-75 items-center justify-center text-text-secondary">
+            <div className="empty-state">
               <p>
                 {isOwnProfile
                   ? t('profile.empty.videos.own')

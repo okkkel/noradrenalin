@@ -4,7 +4,7 @@ import { contentApi, type TrendItem } from '../api/content';
 import type { Video } from '../../../core/types';
 import { VideoPlayer } from '../../../core/hls/VideoPlayer';
 import { useTranslation } from '../../../core/i18n';
-import { Icon } from '../../../core/ui';
+import { CountBadge, Icon, OverlayBadge, VideoCard } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { useDebounce } from '../../../core/utils/hooks/useDebounce';
 import { formatDuration, formatCount } from '../../../core/utils/format';
@@ -208,20 +208,17 @@ export function DiscoverPage() {
       {isLoading ? (
         <div aria-hidden="true" className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: SKELETON_CARDS }).map((_, index) => (
-            <div
-              className="animate-pulse overflow-hidden rounded-lg border border-hairline bg-surface-raised"
-              key={index}
-            >
-              <div className="aspect-card bg-surface-low" />
+            <div className="skeleton-card" key={index}>
+              <div className="skeleton skeleton--thumb" />
               <div className="space-y-2 p-3">
-                <div className="h-3 w-3/4 rounded-full bg-surface-low" />
-                <div className="h-3 w-1/2 rounded-full bg-surface-low" />
+                <div className="skeleton skeleton--text w-3/4" />
+                <div className="skeleton skeleton--text w-1/2" />
               </div>
             </div>
           ))}
         </div>
       ) : !error && videos.length === 0 ? (
-        <div className="flex min-h-75 items-center justify-center text-text-secondary">
+        <div className="empty-state">
           <p>
             {isSearching
               ? t('discover.empty.search', { term: searchTerm })
@@ -231,47 +228,38 @@ export function DiscoverPage() {
       ) : (
         <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {videos.map((video) => (
-            <button
-              className="group relative overflow-hidden rounded-lg border border-hairline bg-surface-raised transition-all duration-fast hover:border-hairline-strong hover:bg-surface-elevated"
+            <VideoCard
               key={video.id}
               onClick={() => handleCardClick(video)}
-              aria-label={t('discover.a11y.watch', { title: video.title })}
-              type="button"
-            >
-              <article className="relative">
-                <div className="relative aspect-card bg-surface-low overflow-hidden">
-                  <VideoPlayer className="w-full h-full" paused video={video} />
-                  <span className="absolute top-2 left-2 z-10 px-2 py-0.5 text-caption-xs font-medium text-text-primary bg-black/50 backdrop-blur-sm rounded-lg">
-                    {video.tags[0] ? `#${video.tags[0]}` : t('discover.trending')}
-                  </span>
-                  {video.status === 'live' && (
-                    <span className="absolute top-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 text-caption-xs font-medium text-primary bg-primary/20 border border-primary/30 rounded-lg">
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
-                      {t('nav.live')}
-                    </span>
-                  )}
-                  <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-caption-xs font-medium text-text-primary bg-black/60 rounded">
-                    {formatDuration(video.durationSeconds)}
-                  </span>
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                    <Icon name="play_circle" size={36} className="text-text-primary" />
-                  </div>
-                </div>
-                <div className="p-3 gap-1">
-                  <strong className="block truncate text-body-sm text-text-primary font-medium">{video.title}</strong>
-                  <span className="block truncate text-caption-sm text-text-secondary">@{video.author.username ?? video.author.displayName.toLowerCase().replace(/\s+/g, '.')}</span>
-                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-hairline">
-                    <span className="flex items-center gap-1 text-caption-xs text-text-secondary">
-                      <Icon name="play_arrow" size={16} />
-                      {video.viewsCount?.toLocaleString() ?? 0}
-                    </span>
-                    <span className="text-caption-xs font-medium text-primary">
-                      #{video.tags[0] ?? t('discover.tag_fallback')}
-                    </span>
-                  </div>
-                </div>
-              </article>
-            </button>
+              ariaLabel={t('discover.a11y.watch', { title: video.title })}
+              thumbnail={<VideoPlayer className="video-card__media" paused video={video} />}
+              badgeTopLeft={
+                <OverlayBadge position="top-left" tone="tag">
+                  {video.tags[0] ? `#${video.tags[0]}` : t('discover.trending')}
+                </OverlayBadge>
+              }
+              badgeTopRight={
+                video.status === 'live' ? (
+                  <OverlayBadge position="top-right" tone="live" pip>
+                    {t('nav.live')}
+                  </OverlayBadge>
+                ) : undefined
+              }
+              badgeBottomRight={
+                <OverlayBadge position="bottom-right">
+                  {formatDuration(video.durationSeconds)}
+                </OverlayBadge>
+              }
+              playOverlay
+              title={video.title}
+              handle={`@${video.author.username ?? video.author.displayName.toLowerCase().replace(/\s+/g, '.')}`}
+              views={<CountBadge>{video.viewsCount?.toLocaleString() ?? 0}</CountBadge>}
+              metaEnd={
+                <span className="video-card__tag">
+                  #{video.tags[0] ?? t('discover.tag_fallback')}
+                </span>
+              }
+            />
           ))}
         </div>
       )}
