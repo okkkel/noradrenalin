@@ -336,11 +336,6 @@ async function fetchLikedVideos(cursor?: string | null): Promise<VideoListPage> 
   return fetchVideoList('/api/users/me/liked', cursor);
 }
 
-/** Changes the password of a password-based account (`POST /api/users/me/password`). */
-async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
-  await postJson<void>('/api/users/me/password', { currentPassword, newPassword });
-}
-
 /**
  * Soft-deletes the account (`DELETE /api/users/me`).
  *
@@ -361,6 +356,5 @@ export const profileService = {
   uploadAvatar,
   fetchSavedVideos,
   fetchLikedVideos,
-  changePassword,
   deleteAccount,
 };

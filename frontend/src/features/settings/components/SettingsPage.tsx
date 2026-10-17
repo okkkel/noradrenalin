@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Button, Input, Modal, Select, Switch, Textarea } from '../../../core/ui';
+import { Avatar, Button, Input, Modal, Select, Textarea, Toggle } from '../../../core/ui';
 import {
   settingsService,
   type DmPolicy,
@@ -160,7 +160,6 @@ export function SettingsPage() {
     saveAccount,
     uploadAvatar,
     removeAvatar,
-    changePassword,
     reload,
   } = useSettings();
 
@@ -169,10 +168,6 @@ export function SettingsPage() {
   const [username, setUsername] = useState('');
   const [bio, setBio] = useState('');
   const [accountValidationError, setAccountValidationError] = useState<string | null>(null);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -227,24 +222,6 @@ export function SettingsPage() {
       patch.username = normalisedUsername;
     }
     await saveAccount(patch);
-  };
-
-  const handleChangePassword = async () => {
-    if (!newPassword || newPassword.length < 8) {
-      setPasswordError(t('settings.account.password.error.min'));
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError(t('settings.account.password.error.match'));
-      return;
-    }
-    setPasswordError(null);
-    const ok = await changePassword(currentPassword, newPassword);
-    if (ok) {
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-    }
   };
 
   const handleDeleteAccount = async () => {
@@ -406,49 +383,6 @@ export function SettingsPage() {
                 </Button>
               </div>
             </form>
-
-            {profile.hasPassword && (
-              <div className="pt-5 border-t border-border-subtle space-y-5">
-                <h3 className="text-body-md font-semibold text-text-primary">
-                  {t('settings.account.password.title')}
-                </h3>
-                <Input
-                  label={t('settings.account.password.current')}
-                  type="password"
-                  value={currentPassword}
-                  onChange={(event) => setCurrentPassword(event.target.value)}
-                  autoComplete="current-password"
-                />
-                <Input
-                  label={t('settings.account.password.new')}
-                  type="password"
-                  value={newPassword}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                  hint={t('settings.account.password.hint')}
-                  autoComplete="new-password"
-                />
-                <Input
-                  label={t('settings.account.password.confirm')}
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  autoComplete="new-password"
-                />
-                {passwordError && (
-                  <p className="text-caption-md text-error" role="alert">{passwordError}</p>
-                )}
-                <div className="flex justify-end">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => void handleChangePassword()}
-                    loading={status.account === 'saving'}
-                  >
-                    {t('settings.account.password.update')}
-                  </Button>
-                </div>
-              </div>
-            )}
           </SettingsSection>
 
           <SettingsSection
@@ -461,10 +395,10 @@ export function SettingsPage() {
               label={t('settings.privacy.private_account')}
               hint={t('settings.privacy.private_account.hint')}
             >
-              <Switch
+              <Toggle
                 checked={settings.privateAccount}
                 onChange={(checked) => void updateSettings('privacy', { privateAccount: checked })}
-                aria-label={t('settings.privacy.private_account')}
+                ariaLabel={t('settings.privacy.private_account')}
               />
             </SettingRow>
             <SettingRow label={t('settings.privacy.dm')} hint={t('settings.privacy.dm.hint')}>
@@ -477,7 +411,7 @@ export function SettingsPage() {
                 onChange={(value) =>
                   void updateSettings('privacy', { dmPolicy: value as DmPolicy })
                 }
-                aria-label={t('settings.privacy.dm')}
+                ariaLabel={t('settings.privacy.dm')}
                 className="w-48"
               />
             </SettingRow>
@@ -485,10 +419,10 @@ export function SettingsPage() {
               label={t('settings.privacy.downloads')}
               hint={t('settings.privacy.downloads.hint')}
             >
-              <Switch
+              <Toggle
                 checked={settings.allowDownloads}
                 onChange={(checked) => void updateSettings('privacy', { allowDownloads: checked })}
-                aria-label={t('settings.privacy.downloads.aria')}
+                ariaLabel={t('settings.privacy.downloads.aria')}
               />
             </SettingRow>
           </SettingsSection>
@@ -503,32 +437,32 @@ export function SettingsPage() {
               label={t('settings.notifications.push')}
               hint={t('settings.notifications.push.hint')}
             >
-              <Switch
+              <Toggle
                 checked={settings.notifyPush}
                 onChange={(checked) => void updateSettings('notifications', { notifyPush: checked })}
-                aria-label={t('settings.notifications.push')}
+                ariaLabel={t('settings.notifications.push')}
               />
             </SettingRow>
             <SettingRow
               label={t('settings.notifications.email')}
               hint={t('settings.notifications.email.hint')}
             >
-              <Switch
+              <Toggle
                 checked={settings.notifyEmail}
                 onChange={(checked) => void updateSettings('notifications', { notifyEmail: checked })}
-                aria-label={t('settings.notifications.email')}
+                ariaLabel={t('settings.notifications.email')}
               />
             </SettingRow>
             <SettingRow
               label={t('settings.notifications.mentions')}
               hint={t('settings.notifications.mentions.hint')}
             >
-              <Switch
+              <Toggle
                 checked={settings.notifyMentions}
                 onChange={(checked) =>
                   void updateSettings('notifications', { notifyMentions: checked })
                 }
-                aria-label={t('settings.notifications.mentions.aria')}
+                ariaLabel={t('settings.notifications.mentions.aria')}
               />
             </SettingRow>
           </SettingsSection>
@@ -543,10 +477,10 @@ export function SettingsPage() {
               label={t('settings.playback.muted')}
               hint={t('settings.playback.muted.hint')}
             >
-              <Switch
+              <Toggle
                 checked={settings.autoplayMuted}
                 onChange={(checked) => void updateSettings('playback', { autoplayMuted: checked })}
-                aria-label={t('settings.playback.muted')}
+                ariaLabel={t('settings.playback.muted')}
               />
             </SettingRow>
           </SettingsSection>
@@ -562,7 +496,7 @@ export function SettingsPage() {
                 value={language}
                 options={languages.map((entry) => ({ value: entry.code, label: entry.name }))}
                 onChange={setLanguage}
-                aria-label={t('settings.language.app')}
+                ariaLabel={t('settings.language.app')}
                 className="w-48"
               />
             </SettingRow>

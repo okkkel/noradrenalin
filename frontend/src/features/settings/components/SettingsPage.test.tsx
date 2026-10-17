@@ -13,7 +13,6 @@ vi.mock('../api/settingsService', () => ({
   settingsService: {
     fetchSettings: vi.fn(),
     updateSettings: vi.fn(),
-    changePassword: vi.fn(),
     deleteAccount: vi.fn(),
   },
 }));
@@ -95,15 +94,16 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Saved ✓')).toBeTruthy();
   });
 
-  it('persists the DM policy select', async () => {
+  it('persists the DM policy select through the themed popover', async () => {
     settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
     profileApi.fetchMyProfile.mockResolvedValue(profile);
     settingsApi.updateSettings.mockResolvedValue({ ...defaultSettings, dmPolicy: 'friends' });
 
     render(<SettingsPage />);
 
-    const select = await screen.findByRole('combobox', { name: 'Direct messages' });
-    fireEvent.change(select, { target: { value: 'friends' } });
+    const trigger = await screen.findByRole('combobox', { name: 'Direct messages' });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('option', { name: 'Friends only' }));
 
     await waitFor(() =>
       expect(settingsApi.updateSettings).toHaveBeenCalledWith({ dmPolicy: 'friends' }),
@@ -120,21 +120,16 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('combobox', { name: 'App language' })).toBeTruthy();
   });
 
-  it('renders the password section only for password-based accounts', async () => {
-    settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
-    profileApi.fetchMyProfile.mockResolvedValue({ ...profile, hasPassword: false });
-
-    render(<SettingsPage />);
-    await screen.findByRole('switch', { name: 'Private account' });
-    expect(screen.queryByText('Change password')).toBeNull();
-  });
-
-  it('shows the password section when the account has a password', async () => {
+  it('never renders the password section, even for password-based accounts', async () => {
     settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
     profileApi.fetchMyProfile.mockResolvedValue(profile);
 
     render(<SettingsPage />);
-    expect(await screen.findByText('Change password')).toBeTruthy();
+    await screen.findByRole('switch', { name: 'Private account' });
+
+    expect(screen.queryByText('Change password')).toBeNull();
+    expect(screen.queryByLabelText('Current password')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Update password' })).toBeNull();
   });
 
   it('deletes the account only after confirmation with the password', async () => {

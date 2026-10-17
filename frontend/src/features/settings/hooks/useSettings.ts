@@ -45,8 +45,6 @@ export interface UseSettingsReturn {
   uploadAvatar: (file: File) => Promise<boolean>;
   /** Clears the avatar. */
   removeAvatar: () => Promise<boolean>;
-  /** Changes the password (password-based accounts only). */
-  changePassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
   /** Re-loads profile and settings. */
   reload: () => Promise<void>;
 }
@@ -207,23 +205,6 @@ export function useSettings(): UseSettingsReturn {
     }
   }, [refreshCurrentUser, setSectionStatus, setSectionError]);
 
-  const changePassword = useCallback(
-    async (currentPassword: string, newPassword: string): Promise<boolean> => {
-      setSectionStatus('account', 'saving');
-      setSectionError('account', null);
-      try {
-        await settingsService.changePassword(currentPassword, newPassword);
-        setSectionStatus('account', 'saved');
-        return true;
-      } catch (err) {
-        setSectionStatus('account', 'error');
-        setSectionError('account', messageOf(err, tRef.current('settings.error.password')));
-        return false;
-      }
-    },
-    [setSectionStatus, setSectionError]
-  );
-
   return {
     profile,
     settings,
@@ -235,7 +216,6 @@ export function useSettings(): UseSettingsReturn {
     saveAccount,
     uploadAvatar,
     removeAvatar,
-    changePassword,
     reload,
   };
 }

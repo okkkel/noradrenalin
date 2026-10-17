@@ -125,18 +125,6 @@ export const settingsService = {
   },
 
   /**
-   * Changes the password (`POST /api/users/me/password`, 204).
-   *
-   * Only available for password-based accounts; all refresh tokens are
-   * revoked server-side after a successful change.
-   */
-  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    return unwrap(
-      await apiClient.post<void>('/api/users/me/password', { currentPassword, newPassword })
-    );
-  },
-
-  /**
    * Soft-deletes the account (`DELETE /api/users/me`, 204).
    *
    * Password-based accounts must pass their password; Google-only accounts
