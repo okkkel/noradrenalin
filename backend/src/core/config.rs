@@ -78,10 +78,6 @@ pub struct Config {
     /// Public frontend base URL used for share/deep links.
     pub public_app_url: Option<String>,
 
-    /// When true, landscape videos are accepted (default: portrait/reels only).
-    #[serde(default)]
-    pub allow_landscape: bool,
-
     /// Keep-alive interval for SSE streams (seconds).
     #[serde(default = "default_sse_keepalive_secs")]
     pub sse_keepalive_secs: u64,
@@ -177,7 +173,6 @@ impl Config {
             .set_default("feed_w_watch", 1.5)?
             .set_default("feed_w_share", 2.0)?
             .set_default("follow_boost", 0.75)?
-            .set_default("allow_landscape", false)?
             .set_default("sse_keepalive_secs", 15)?
             .add_source(config::Environment::default().try_parsing(true));
 

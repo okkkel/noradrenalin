@@ -97,9 +97,9 @@ Wave-1 features read further optional variables; `.env.example` lists them all w
 `FEED_W_LIKE`, `FEED_W_WATCH`, `FEED_W_SHARE`, `FOLLOW_BOOST` (feed scoring),
 `PUBLIC_APP_URL` (public share links), `LOCAL_MEDIA_BASE_URL` (base URL for
 local-fallback media, default `http://localhost:{PORT}/media`),
-`ALLOW_LANDSCAPE` (default `false`, portrait-only uploads),
 `SSE_KEEPALIVE_SECS`, and `TICKET_SECRET` (signing key for the short-lived SSE/WebSocket tickets,
-falls back to `JWT_SECRET` when unset).
+falls back to `JWT_SECRET` when unset). Landscape videos are supported (the old
+`ALLOW_LANDSCAPE` portrait-only switch was removed).
 
 ### 3. Configure the frontend
 

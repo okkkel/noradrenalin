@@ -136,9 +136,9 @@ impl ChatHub {
 ## 5. Config fields (wave-0 additions, `core/config.rs`)
 
 `feed_w_like` (1.0), `feed_w_watch` (1.5), `feed_w_share` (2.0),
-`follow_boost` (0.75), `public_app_url: Option<String>`, `allow_landscape`
-(false), `sse_keepalive_secs` (15), `ticket_secret: Option<String>` (fallback
-`config.ticket_secret()` → `jwt_secret`). Dev runs unchanged via defaults.
+`follow_boost` (0.75), `public_app_url: Option<String>`, `sse_keepalive_secs`
+(15), `ticket_secret: Option<String>` (fallback `config.ticket_secret()` →
+`jwt_secret`). Dev runs unchanged via defaults.
 
 ## 6. Ticket format (frozen)
 
