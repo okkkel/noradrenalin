@@ -15,6 +15,13 @@ pub const ALLOWED_AVATAR_CONTENT_TYPES: &[&str] = &["image/jpeg", "image/png", "
 /// Maximum accepted avatar size in bytes (5 MB).
 pub const MAX_AVATAR_BYTES: i64 = 5 * 1024 * 1024;
 
+/// Accepted banner (profile cover) MIME types — same set as the avatar.
+pub const ALLOWED_BANNER_CONTENT_TYPES: &[&str] = ALLOWED_AVATAR_CONTENT_TYPES;
+
+/// Maximum accepted banner size in bytes (8 MB: covers are wider/larger than
+/// avatars but stay bounded).
+pub const MAX_BANNER_BYTES: i64 = 8 * 1024 * 1024;
+
 /// Minimum length of a new password (`POST /api/users/me/password`).
 pub const MIN_PASSWORD_CHARS: usize = 8;
 
@@ -62,6 +69,8 @@ pub struct UserProfile {
     pub display_name: String,
     pub email: Option<String>,
     pub avatar_url: Option<String>,
+    /// Custom profile cover ("banner") URL; `null` for the default cover.
+    pub banner_url: Option<String>,
     /// Profile bio (`null` when unset **or** when the private account hides it).
     pub bio: Option<String>,
     pub created_at: String,
@@ -106,8 +115,8 @@ where
 
 /// Request shape of `PATCH /api/users/me`.
 ///
-/// Omitted fields stay unchanged; `bio: null` / `avatarUrl: null` clear the
-/// value explicitly.
+/// Omitted fields stay unchanged; `bio: null` / `avatarUrl: null` /
+/// `bannerUrl: null` clear the value explicitly.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProfileRequest {
@@ -121,6 +130,9 @@ pub struct UpdateProfileRequest {
     /// `null` clears the avatar; omitted keeps it.
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub avatar_url: Option<Option<String>>,
+    /// `null` clears the banner (custom cover); omitted keeps it.
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub banner_url: Option<Option<String>>,
 }
 
 /// Direct-message policy (`user_settings.dm_policy`).
@@ -201,10 +213,10 @@ pub struct UpdateSettingsRequest {
     pub r#loop: Option<bool>,
 }
 
-/// Upload mode of the avatar presign answer.
+/// Upload mode of an avatar/banner presign answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum AvatarUploadMode {
+pub enum MediaUploadMode {
     /// No R2 configured: `uploadUrl` is the local backend PUT route.
     Local,
     /// R2 configured: `uploadUrl` is a presigned S3 PUT URL.
@@ -227,7 +239,31 @@ pub struct AvatarPresignRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AvatarPresignResponse {
-    pub mode: AvatarUploadMode,
+    pub mode: MediaUploadMode,
+    /// Presigned S3 PUT URL (remote) or relative local backend path (local).
+    pub upload_url: Option<String>,
+    pub key: String,
+    pub public_url: String,
+}
+
+/// Request shape of `POST /api/users/me/banner/presign`.
+///
+/// Same contract as the avatar presign: declare content type + size first,
+/// then upload to `uploadUrl` and persist `publicUrl` through
+/// `PATCH /api/users/me { bannerUrl: publicUrl }`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BannerPresignRequest {
+    pub content_type: String,
+    /// Declared upload size in bytes (validated against the 8 MB limit).
+    pub file_size: i64,
+}
+
+/// Response shape of `POST /api/users/me/banner/presign`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BannerPresignResponse {
+    pub mode: MediaUploadMode,
     /// Presigned S3 PUT URL (remote) or relative local backend path (local).
     pub upload_url: Option<String>,
     pub key: String,
@@ -308,6 +344,7 @@ mod tests {
             display_name: "John Doe".to_string(),
             email: Some("john@example.com".to_string()),
             avatar_url: Some("https://example.com/avatar.jpg".to_string()),
+            banner_url: Some("https://example.com/banner.jpg".to_string()),
             bio: Some("hello".to_string()),
             created_at: "2024-01-01T00:00:00Z".to_string(),
             videos_count: 5,
@@ -326,6 +363,7 @@ mod tests {
         assert!(json.contains("\"displayName\":\"John Doe\""));
         assert!(json.contains("\"email\":\"john@example.com\""));
         assert!(json.contains("\"avatarUrl\":\"https://example.com/avatar.jpg\""));
+        assert!(json.contains("\"bannerUrl\":\"https://example.com/banner.jpg\""));
         assert!(json.contains("\"bio\":\"hello\""));
         assert!(json.contains("\"createdAt\":\"2024-01-01T00:00:00Z\""));
         assert!(json.contains("\"videosCount\":5"));
@@ -396,16 +434,42 @@ mod tests {
             "missing bio must keep the current value"
         );
         assert!(omitted.avatar_url.is_none());
+        assert!(omitted.banner_url.is_none());
 
         let cleared: UpdateProfileRequest =
-            serde_json::from_str(r#"{"bio":null,"avatarUrl":null}"#).unwrap();
+            serde_json::from_str(r#"{"bio":null,"avatarUrl":null,"bannerUrl":null}"#).unwrap();
         assert_eq!(cleared.bio, Some(None), "explicit null must clear the bio");
         assert_eq!(cleared.avatar_url, Some(None));
+        assert_eq!(
+            cleared.banner_url,
+            Some(None),
+            "explicit null must clear the banner"
+        );
 
         let set: UpdateProfileRequest =
             serde_json::from_str(r#"{"displayName":"New","bio":"hi"}"#).unwrap();
         assert_eq!(set.bio, Some(Some("hi".to_string())));
         assert_eq!(set.display_name.as_deref(), Some("New"));
+    }
+
+    #[test]
+    fn test_banner_presign_contract_serialization() {
+        // Same wire contract as the avatar presign (camelCase, lowercase mode).
+        let response = BannerPresignResponse {
+            mode: MediaUploadMode::Local,
+            upload_url: Some("/api/users/me/banner/local/banners/u/x.png".to_string()),
+            key: "banners/u/x.png".to_string(),
+            public_url: "http://localhost:8000/media/banners/u/x.png".to_string(),
+        };
+        let json = serde_json::to_string(&response).unwrap();
+        assert!(json.contains("\"mode\":\"local\""), "{json}");
+        assert!(json.contains("\"uploadUrl\":"), "{json}");
+        assert!(json.contains("\"publicUrl\":"), "{json}");
+
+        let request: BannerPresignRequest =
+            serde_json::from_str(r#"{"contentType":"image/png","fileSize":1024}"#).unwrap();
+        assert_eq!(request.content_type, "image/png");
+        assert_eq!(request.file_size, 1024);
     }
 
     #[test]

@@ -14,6 +14,7 @@ struct ProfileRow {
     email: String,
     bio: Option<String>,
     avatar_url: Option<String>,
+    banner_url: Option<String>,
     created_at: String,
     videos_count: i64,
     followers_count: i64,
@@ -49,6 +50,7 @@ impl ProfileRow {
             display_name: self.display_name,
             email: Some(self.email),
             avatar_url: self.avatar_url,
+            banner_url: self.banner_url,
             // Locked private accounts hide the bio; the rest of the mini profile
             // (name/@handle/avatar/counters) stays visible (TikTok/Instagram).
             bio: if can_view_content { self.bio } else { None },
@@ -89,6 +91,7 @@ async fn find_profile(
             u.email,
             u.bio,
             u.picture_url as avatar_url,
+            u.banner_url,
             u.created_at,
             COALESCE((
                 SELECT COUNT(*)
@@ -167,8 +170,8 @@ pub async fn find_user_profile_by_id_full(
 /// Applies a partial profile update.
 ///
 /// `display_name` / `username` use `COALESCE` semantics (omitted → keep);
-/// `bio` / `avatar_url` distinguish "omitted" (`None`) from "clear"
-/// (`Some(None)`) through an explicit provided-flag (`CASE WHEN ? THEN ?`).
+/// `bio` / `avatar_url` / `banner_url` distinguish "omitted" (`None`) from
+/// "clear" (`Some(None)`) through an explicit provided-flag (`CASE WHEN ? THEN ?`).
 /// Returns the number of affected rows (0 when the user is gone/deleted).
 pub async fn update_user_profile(
     pool: &SqlitePool,
@@ -177,6 +180,7 @@ pub async fn update_user_profile(
     username: Option<&str>,
     bio: Option<Option<&str>>,
     avatar_url: Option<Option<&str>>,
+    banner_url: Option<Option<&str>>,
 ) -> Result<u64, sqlx::Error> {
     debug!("Users repository: Updating user profile");
 
@@ -185,6 +189,10 @@ pub async fn update_user_profile(
         None => (false, None),
     };
     let (avatar_provided, avatar_value) = match avatar_url {
+        Some(value) => (true, value),
+        None => (false, None),
+    };
+    let (banner_provided, banner_value) = match banner_url {
         Some(value) => (true, value),
         None => (false, None),
     };
@@ -197,6 +205,7 @@ pub async fn update_user_profile(
             username = COALESCE(?, username),
             bio = CASE WHEN ? THEN ? ELSE bio END,
             picture_url = CASE WHEN ? THEN ? ELSE picture_url END,
+            banner_url = CASE WHEN ? THEN ? ELSE banner_url END,
             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
         WHERE id = ? AND deleted_at IS NULL
         "#,
@@ -206,6 +215,8 @@ pub async fn update_user_profile(
         bio_value,
         avatar_provided,
         avatar_value,
+        banner_provided,
+        banner_value,
         user_id
     )
     .execute(pool)

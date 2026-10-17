@@ -25,7 +25,8 @@ use utoipa::OpenApi;
         crate::features::users::handler::my_videos,
         crate::features::users::handler::user_videos,
         // Users: profile, settings, saved/liked (wave 2 by agent C2).
-        // `upload_local_avatar` stays out by convention (raw-body fallback).
+        // `upload_local_avatar`/`upload_local_banner` stay out by convention
+        // (raw-body fallbacks).
         crate::features::users::handler::update_profile,
         crate::features::users::handler::delete_me,
         crate::features::users::handler::get_settings,
@@ -33,6 +34,7 @@ use utoipa::OpenApi;
         crate::features::users::handler::saved_videos,
         crate::features::users::handler::liked_videos,
         crate::features::users::handler::presign_avatar,
+        crate::features::users::handler::presign_banner,
         crate::features::users::handler::change_password,
         // Interactions (wave 1 by agent B)
         crate::features::interactions::handler::like,
@@ -110,6 +112,8 @@ use utoipa::OpenApi;
             crate::features::users::types::UpdateSettingsRequest,
             crate::features::users::types::AvatarPresignRequest,
             crate::features::users::types::AvatarPresignResponse,
+            crate::features::users::types::BannerPresignRequest,
+            crate::features::users::types::BannerPresignResponse,
             crate::features::users::types::ChangePasswordRequest,
             crate::features::users::types::VideoListResponse,
             // Interactions (wave 1)

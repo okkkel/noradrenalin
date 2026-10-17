@@ -13,9 +13,9 @@ use crate::features::auth::{password, service as auth_service};
 use crate::features::interactions::tests::{seed_user, test_env};
 use crate::features::users::error::UsersError;
 use crate::features::users::types::{
-    AvatarPresignRequest, AvatarUploadMode, ChangePasswordRequest, DmPolicy, E2E_PUBLIC_KEY_ALG,
-    FollowStatus, MAX_PUBLIC_KEY_CHARS, PutPublicKeyRequest, UpdateProfileRequest,
-    UpdateSettingsRequest, VideoListQuery,
+    AvatarPresignRequest, BannerPresignRequest, ChangePasswordRequest, DmPolicy,
+    E2E_PUBLIC_KEY_ALG, FollowStatus, MAX_BANNER_BYTES, MAX_PUBLIC_KEY_CHARS, MediaUploadMode,
+    PutPublicKeyRequest, UpdateProfileRequest, UpdateSettingsRequest, VideoListQuery,
 };
 use crate::features::users::{repository, service};
 
@@ -232,7 +232,7 @@ async fn update_profile_rejects_invalid_fields_and_duplicate_usernames() {
 }
 
 #[tokio::test]
-async fn update_profile_clears_bio_and_avatar_with_explicit_null() {
+async fn update_profile_clears_bio_avatar_and_banner_with_explicit_null() {
     let (state, pool) = test_env().await;
     let user = seed_user(&pool, None).await;
     let user_uuid = Uuid::parse_str(&user).unwrap();
@@ -240,29 +240,36 @@ async fn update_profile_clears_bio_and_avatar_with_explicit_null() {
     let profile = service::update_profile(
         &state,
         user_uuid,
-        profile_request(r#"{"bio":"hello","avatarUrl":"https://cdn.example/a.png"}"#),
+        profile_request(
+            r#"{"bio":"hello","avatarUrl":"https://cdn.example/a.png","bannerUrl":"https://cdn.example/b.png"}"#,
+        ),
     )
     .await
-    .expect("set bio/avatar");
+    .expect("set bio/avatar/banner");
     assert_eq!(profile.bio.as_deref(), Some("hello"));
     assert_eq!(
         profile.avatar_url.as_deref(),
         Some("https://cdn.example/a.png")
+    );
+    assert_eq!(
+        profile.banner_url.as_deref(),
+        Some("https://cdn.example/b.png")
     );
 
     // Explicit null clears; the display name (omitted) stays untouched.
     let cleared = service::update_profile(
         &state,
         user_uuid,
-        profile_request(r#"{"bio":null,"avatarUrl":null}"#),
+        profile_request(r#"{"bio":null,"avatarUrl":null,"bannerUrl":null}"#),
     )
     .await
-    .expect("clear bio/avatar");
+    .expect("clear bio/avatar/banner");
     assert_eq!(cleared.bio, None);
     assert_eq!(cleared.avatar_url, None);
+    assert_eq!(cleared.banner_url, None, "explicit null clears the banner");
     assert_eq!(cleared.display_name, profile.display_name);
 
-    // Omitted fields keep the cleared state; invalid avatar URL → 422.
+    // Omitted fields keep the cleared state; invalid avatar/banner URLs → 422.
     let result = service::update_profile(
         &state,
         user_uuid,
@@ -272,6 +279,17 @@ async fn update_profile_clears_bio_and_avatar_with_explicit_null() {
     assert!(
         matches!(result, Err(UsersError::Validation(_))),
         "non-http avatar URL → 422"
+    );
+
+    let result = service::update_profile(
+        &state,
+        user_uuid,
+        profile_request(r#"{"bannerUrl":"javascript:alert(1)"}"#),
+    )
+    .await;
+    assert!(
+        matches!(result, Err(UsersError::Validation(_))),
+        "non-http banner URL → 422"
     );
 }
 
@@ -396,7 +414,7 @@ async fn avatar_presign_validates_type_and_size_and_scopes_keys() {
     .expect("presign ok");
 
     // No R2 credentials in tests → local mode with the local PUT route.
-    assert_eq!(response.mode, AvatarUploadMode::Local);
+    assert_eq!(response.mode, MediaUploadMode::Local);
     assert!(
         response.key.starts_with(&format!("avatars/{user}/")),
         "key must be scoped to the user: {}",
@@ -445,6 +463,194 @@ async fn avatar_local_upload_writes_into_the_storage_root() {
     // Empty payloads are rejected before they hit the disk.
     let result = service::store_local_avatar(&state, user_uuid, &presign.key, b"").await;
     assert!(matches!(result, Err(UsersError::BadRequest(_))));
+}
+
+#[tokio::test]
+async fn banner_presign_validates_type_and_size_and_scopes_keys() {
+    let (state, _pool) = test_env().await;
+    let user = Uuid::new_v4();
+
+    let invalid_type = service::presign_banner(
+        &state,
+        user,
+        BannerPresignRequest {
+            content_type: "application/pdf".to_string(),
+            file_size: 1024,
+        },
+    )
+    .await;
+    assert!(matches!(
+        invalid_type,
+        Err(UsersError::InvalidContentType(_))
+    ));
+
+    let zero_size = service::presign_banner(
+        &state,
+        user,
+        BannerPresignRequest {
+            content_type: "image/png".to_string(),
+            file_size: 0,
+        },
+    )
+    .await;
+    assert!(matches!(zero_size, Err(UsersError::FileTooLarge(_))));
+
+    // The banner limit (8 MB) is independent of the avatar limit (5 MB).
+    let too_large = service::presign_banner(
+        &state,
+        user,
+        BannerPresignRequest {
+            content_type: "image/jpeg".to_string(),
+            file_size: MAX_BANNER_BYTES + 1,
+        },
+    )
+    .await;
+    assert!(matches!(too_large, Err(UsersError::FileTooLarge(_))));
+
+    let response = service::presign_banner(
+        &state,
+        user,
+        BannerPresignRequest {
+            content_type: "image/webp; charset=binary".to_string(),
+            file_size: 4096,
+        },
+    )
+    .await
+    .expect("presign ok");
+
+    // No R2 credentials in tests → local mode with the local PUT route.
+    assert_eq!(response.mode, MediaUploadMode::Local);
+    assert!(
+        response.key.starts_with(&format!("banners/{user}/")),
+        "key must be scoped to the user: {}",
+        response.key
+    );
+    assert!(response.key.ends_with(".webp"));
+    assert_eq!(
+        response.upload_url.as_deref(),
+        Some(format!("/api/users/me/banner/local/{}", response.key).as_str())
+    );
+    assert!(response.public_url.contains(&response.key));
+    assert!(service::valid_banner_key(&response.key, user));
+    assert!(
+        !service::valid_banner_key(&response.key, Uuid::new_v4()),
+        "banners are scoped to their owner"
+    );
+    assert!(
+        !service::valid_avatar_key(&response.key, user),
+        "a banner key must never validate as an avatar key"
+    );
+}
+
+#[tokio::test]
+async fn banner_local_upload_writes_into_the_storage_root() {
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let user_uuid = Uuid::parse_str(&user).unwrap();
+
+    let presign = service::presign_banner(
+        &state,
+        user_uuid,
+        BannerPresignRequest {
+            content_type: "image/jpeg".to_string(),
+            file_size: 5,
+        },
+    )
+    .await
+    .expect("presign");
+
+    service::store_local_banner(&state, user_uuid, &presign.key, b"cover")
+        .await
+        .expect("local store");
+
+    let stored = state.r2_client.local_storage_root().join(&presign.key);
+    let bytes = tokio::fs::read(&stored).await.expect("banner file exists");
+    assert_eq!(bytes, b"cover");
+
+    // A key scoped to another user must be rejected.
+    let foreign_key = format!("banners/{}/own.png", Uuid::new_v4());
+    let result = service::store_local_banner(&state, user_uuid, &foreign_key, b"cover").await;
+    assert!(matches!(result, Err(UsersError::BadRequest(_))));
+
+    // An avatar key must never pass the banner prefix check.
+    let avatar_key = format!("avatars/{user_uuid}/own.png");
+    let result = service::store_local_banner(&state, user_uuid, &avatar_key, b"cover").await;
+    assert!(matches!(result, Err(UsersError::BadRequest(_))));
+
+    // Empty payloads are rejected before they hit the disk.
+    let result = service::store_local_banner(&state, user_uuid, &presign.key, b"").await;
+    assert!(matches!(result, Err(UsersError::BadRequest(_))));
+}
+
+/// Full local-mode flow: presign → upload → PATCH `bannerUrl` → profile shows
+/// the cover; the public URL resolves to the stored file (media mount target).
+#[tokio::test]
+async fn banner_presign_upload_patch_roundtrip() {
+    let (state, pool) = test_env().await;
+    let user = seed_user(&pool, None).await;
+    let user_uuid = Uuid::parse_str(&user).unwrap();
+
+    let presign = service::presign_banner(
+        &state,
+        user_uuid,
+        BannerPresignRequest {
+            content_type: "image/png".to_string(),
+            file_size: 11,
+        },
+    )
+    .await
+    .expect("presign");
+    service::store_local_banner(&state, user_uuid, &presign.key, b"cover-bytes")
+        .await
+        .expect("upload");
+
+    // The public URL points at the media mount and the object exists there.
+    assert_eq!(
+        presign.public_url,
+        format!("http://localhost:8000/media/{}", presign.key)
+    );
+    let stored = state.r2_client.local_storage_root().join(&presign.key);
+    assert_eq!(
+        tokio::fs::read(&stored).await.expect("banner file"),
+        b"cover-bytes"
+    );
+
+    // Persist the public URL; the fresh profile (and a re-read) return it.
+    let patched = service::update_profile(
+        &state,
+        user_uuid,
+        profile_request(&format!(r#"{{"bannerUrl":"{}"}}"#, presign.public_url)),
+    )
+    .await
+    .expect("patch banner");
+    assert_eq!(
+        patched.banner_url.as_deref(),
+        Some(presign.public_url.as_str())
+    );
+
+    let reread = service::get_my_profile(&state.db, &user)
+        .await
+        .expect("read")
+        .expect("profile exists");
+    assert_eq!(
+        reread.banner_url.as_deref(),
+        Some(presign.public_url.as_str())
+    );
+
+    // Omitted bannerUrl keeps the cover; explicit null clears it.
+    let kept = service::update_profile(&state, user_uuid, profile_request(r#"{"bio":"x"}"#))
+        .await
+        .expect("patch bio only");
+    assert_eq!(
+        kept.banner_url.as_deref(),
+        Some(presign.public_url.as_str())
+    );
+
+    let cleared =
+        service::update_profile(&state, user_uuid, profile_request(r#"{"bannerUrl":null}"#))
+            .await
+            .expect("clear banner");
+    assert_eq!(cleared.banner_url, None);
 }
 
 #[tokio::test]

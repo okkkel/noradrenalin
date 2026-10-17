@@ -11,9 +11,10 @@ use crate::core::error::AppError;
 use crate::features::users::error::UsersError;
 use crate::features::users::service;
 use crate::features::users::types::{
-    AvatarPresignRequest, AvatarPresignResponse, ChangePasswordRequest, DeleteAccountRequest,
-    PublicKeyResponse, PutPublicKeyRequest, UpdateProfileRequest, UpdateSettingsRequest,
-    UserProfile, UserSettingsDto, UserVideosResponse, VideoListQuery, VideoListResponse,
+    AvatarPresignRequest, AvatarPresignResponse, BannerPresignRequest, BannerPresignResponse,
+    ChangePasswordRequest, DeleteAccountRequest, PublicKeyResponse, PutPublicKeyRequest,
+    UpdateProfileRequest, UpdateSettingsRequest, UserProfile, UserSettingsDto, UserVideosResponse,
+    VideoListQuery, VideoListResponse,
 };
 
 #[utoipa::path(
@@ -42,8 +43,8 @@ pub async fn me(
 
 /// Partial profile update (`PATCH /api/users/me`).
 ///
-/// Omitted fields stay unchanged, `null` clears `bio`/`avatarUrl`. Returns the
-/// fresh profile so the client can reconcile its optimistic state.
+/// Omitted fields stay unchanged, `null` clears `bio`/`avatarUrl`/`bannerUrl`.
+/// Returns the fresh profile so the client can reconcile its optimistic state.
 #[utoipa::path(
     patch,
     path = "/api/users/me",
@@ -336,6 +337,51 @@ pub async fn upload_local_avatar(
     body: Bytes,
 ) -> Result<StatusCode, UsersError> {
     service::store_local_avatar(&state, user_id, &object_key, &body).await?;
+    Ok(StatusCode::OK)
+}
+
+/// Issues the banner upload target (`POST /api/users/me/banner/presign`).
+///
+/// Same contract as the avatar presign: the client PUTs the file to
+/// `uploadUrl` and then persists `publicUrl` through `PATCH /api/users/me`.
+#[utoipa::path(
+    post,
+    path = "/api/users/me/banner/presign",
+    request_body = BannerPresignRequest,
+    responses(
+        (status = 200, description = "Upload target issued", body = BannerPresignResponse),
+        (status = 400, description = "Unsupported content type"),
+        (status = 401, description = "Unauthorized"),
+        (status = 413, description = "Banner exceeds the size limit")
+    ),
+    security(
+        ("bearer_auth" = [])
+    ),
+    tag = "users"
+)]
+#[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
+pub async fn presign_banner(
+    State(state): State<AppState>,
+    Extension(user_id): Extension<Uuid>,
+    Json(request): Json<BannerPresignRequest>,
+) -> Result<Json<BannerPresignResponse>, UsersError> {
+    let response = service::presign_banner(&state, user_id, request).await?;
+    Ok(Json(response))
+}
+
+/// Local-mode banner upload (JWT required, raw body).
+///
+/// Deliberately not part of the OpenAPI document (same convention as the
+/// avatar/comment-image uploads): raw-body handlers are internal fallback
+/// plumbing.
+#[tracing::instrument(skip(state, body), fields(user_id = %user_id, key = %object_key, bytes = body.len()))]
+pub async fn upload_local_banner(
+    State(state): State<AppState>,
+    Extension(user_id): Extension<Uuid>,
+    Path(object_key): Path<String>,
+    body: Bytes,
+) -> Result<StatusCode, UsersError> {
+    service::store_local_banner(&state, user_id, &object_key, &body).await?;
     Ok(StatusCode::OK)
 }
 

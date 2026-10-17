@@ -6,12 +6,13 @@ use crate::features::content::repository as content_repository;
 use crate::features::users::error::UsersError;
 use crate::features::users::repository;
 use crate::features::users::types::{
-    ALLOWED_AVATAR_CONTENT_TYPES, AvatarPresignRequest, AvatarPresignResponse, AvatarUploadMode,
-    ChangePasswordRequest, DmPolicy, E2E_PUBLIC_KEY_ALG, MAX_AVATAR_BYTES, MAX_BIO_CHARS,
-    MAX_DISPLAY_NAME_CHARS, MAX_PUBLIC_KEY_CHARS, MIN_PASSWORD_CHARS, PublicKeyResponse,
-    PutPublicKeyRequest, UpdateProfileRequest, UpdateSettingsRequest, UserProfile, UserSettingsDto,
-    UserVideosResponse, VIDEO_LIST_PAGE_DEFAULT, VIDEO_LIST_PAGE_MAX, VideoListQuery,
-    VideoListResponse,
+    ALLOWED_AVATAR_CONTENT_TYPES, ALLOWED_BANNER_CONTENT_TYPES, AvatarPresignRequest,
+    AvatarPresignResponse, BannerPresignRequest, BannerPresignResponse, ChangePasswordRequest,
+    DmPolicy, E2E_PUBLIC_KEY_ALG, MAX_AVATAR_BYTES, MAX_BANNER_BYTES, MAX_BIO_CHARS,
+    MAX_DISPLAY_NAME_CHARS, MAX_PUBLIC_KEY_CHARS, MIN_PASSWORD_CHARS, MediaUploadMode,
+    PublicKeyResponse, PutPublicKeyRequest, UpdateProfileRequest, UpdateSettingsRequest,
+    UserProfile, UserSettingsDto, UserVideosResponse, VIDEO_LIST_PAGE_DEFAULT, VIDEO_LIST_PAGE_MAX,
+    VideoListQuery, VideoListResponse,
 };
 
 /// Retrieves a user's public profile by ID from the perspective of `viewer_id`.
@@ -79,8 +80,8 @@ pub async fn get_user_videos(
 /// * `bio`: ≤ 160 characters; `null`/empty clears it.
 /// * `username`: normalised to lowercase, `[a-z0-9._]{3,30}`, unique
 ///   case-insensitively → 409 on conflict.
-/// * `avatarUrl`: `http(s)://` or relative `/…` URL, ≤ 512 characters; `null`
-///   or empty clears it.
+/// * `avatarUrl` / `bannerUrl`: `http(s)://` or relative `/…` URL, ≤ 512
+///   characters; `null` or empty clears it.
 pub async fn update_profile(
     state: &AppState,
     user_id: Uuid,
@@ -137,22 +138,13 @@ pub async fn update_profile(
 
     let avatar_url = match request.avatar_url {
         Some(None) => Some(None),
-        Some(Some(raw)) => {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                Some(None)
-            } else if trimmed.len() > 512
-                || !(trimmed.starts_with("https://")
-                    || trimmed.starts_with("http://")
-                    || trimmed.starts_with('/'))
-            {
-                return Err(UsersError::Validation(
-                    "Avatar URL must be an absolute http(s) URL or a relative path".to_string(),
-                ));
-            } else {
-                Some(Some(trimmed.to_string()))
-            }
-        }
+        Some(Some(raw)) => Some(normalize_profile_media_url(&raw, "Avatar")?),
+        None => None,
+    };
+
+    let banner_url = match request.banner_url {
+        Some(None) => Some(None),
+        Some(Some(raw)) => Some(normalize_profile_media_url(&raw, "Banner")?),
         None => None,
     };
 
@@ -163,6 +155,7 @@ pub async fn update_profile(
         username.as_deref(),
         bio.as_ref().map(|value| value.as_deref()),
         avatar_url.as_ref().map(|value| value.as_deref()),
+        banner_url.as_ref().map(|value| value.as_deref()),
     )
     .await?;
 
@@ -173,6 +166,28 @@ pub async fn update_profile(
     get_my_profile(&state.db, &user_id)
         .await?
         .ok_or_else(|| UsersError::NotFound("User not found".to_string()))
+}
+
+/// Validates a user-supplied avatar/banner URL.
+///
+/// Accepted: absolute `http(s)://` URLs or relative `/…` paths, at most 512
+/// characters; an empty string clears the value (`None`). `label` is used in
+/// the error message ("Avatar"/"Banner").
+fn normalize_profile_media_url(raw: &str, label: &str) -> Result<Option<String>, UsersError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() > 512
+        || !(trimmed.starts_with("https://")
+            || trimmed.starts_with("http://")
+            || trimmed.starts_with('/'))
+    {
+        return Err(UsersError::Validation(format!(
+            "{label} URL must be an absolute http(s) URL or a relative path"
+        )));
+    }
+    Ok(Some(trimmed.to_string()))
 }
 
 /// `[a-z0-9._]{3,30}` — callers pass the already lowercased/trimmed value.
@@ -313,13 +328,14 @@ fn settings_to_dto(row: repository::SettingsRow) -> UserSettingsDto {
     }
 }
 
-/// Validates ownership and format of an avatar object key.
+/// Validates ownership and format of an avatar/banner object key.
 ///
-/// Keys are minted by [`presign_avatar`] as `avatars/{user_id}/{uuid}.{ext}`.
-/// The prefix check matters for security: a forged key must never let a user
-/// overwrite another user's (or another feature's) object.
-pub fn valid_avatar_key(object_key: &str, user_id: Uuid) -> bool {
-    let expected_prefix = format!("avatars/{user_id}/");
+/// Keys are minted by the presign flows as `{kind}/{user_id}/{uuid}.{ext}`
+/// where `kind` is `avatars` or `banners`. The prefix check matters for
+/// security: a forged key must never let a user overwrite another user's (or
+/// another feature's) object.
+fn valid_user_media_key(object_key: &str, user_id: Uuid, kind: &str) -> bool {
+    let expected_prefix = format!("{kind}/{user_id}/");
     if object_key.len() > 256 || !object_key.starts_with(&expected_prefix) {
         return false;
     }
@@ -332,28 +348,50 @@ pub fn valid_avatar_key(object_key: &str, user_id: Uuid) -> bool {
         })
 }
 
-/// Mints an avatar object key and returns the upload target (presigned S3 URL
-/// in remote mode, local backend PUT path otherwise) plus the public URL.
-pub async fn presign_avatar(
+/// Validates ownership and format of an avatar object key (`avatars/{user}/…`).
+pub fn valid_avatar_key(object_key: &str, user_id: Uuid) -> bool {
+    valid_user_media_key(object_key, user_id, "avatars")
+}
+
+/// Validates ownership and format of a banner object key (`banners/{user}/…`).
+pub fn valid_banner_key(object_key: &str, user_id: Uuid) -> bool {
+    valid_user_media_key(object_key, user_id, "banners")
+}
+
+/// Fields shared by the avatar/banner presign responses.
+struct PresignedUserMedia {
+    mode: MediaUploadMode,
+    upload_url: String,
+    key: String,
+    public_url: String,
+}
+
+/// Shared presign flow for avatar/banner uploads.
+///
+/// Validates the declared MIME type and size, mints `{kind}/{user_id}/{uuid}.{ext}`
+/// and returns the upload target (presigned S3 URL in remote mode, local
+/// backend PUT path otherwise) plus the public URL.
+async fn presign_user_media(
     state: &AppState,
     user_id: Uuid,
-    request: AvatarPresignRequest,
-) -> Result<AvatarPresignResponse, UsersError> {
-    let content_type = request
-        .content_type
+    kind: &str,
+    allowed_content_types: &[&str],
+    max_bytes: i64,
+    content_type_raw: &str,
+    file_size: i64,
+) -> Result<PresignedUserMedia, UsersError> {
+    let content_type = content_type_raw
         .split(';')
         .next()
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase();
 
-    if !ALLOWED_AVATAR_CONTENT_TYPES.contains(&content_type.as_str()) {
-        return Err(UsersError::InvalidContentType(request.content_type));
+    if !allowed_content_types.contains(&content_type.as_str()) {
+        return Err(UsersError::InvalidContentType(content_type_raw.to_string()));
     }
-    if request.file_size <= 0 || request.file_size > MAX_AVATAR_BYTES {
-        return Err(UsersError::FileTooLarge(
-            (MAX_AVATAR_BYTES / (1024 * 1024)) as u32,
-        ));
+    if file_size <= 0 || file_size > max_bytes {
+        return Err(UsersError::FileTooLarge((max_bytes / (1024 * 1024)) as u32));
     }
 
     let extension = match content_type.as_str() {
@@ -361,59 +399,111 @@ pub async fn presign_avatar(
         "image/webp" => "webp",
         _ => "jpg",
     };
-    let key = format!("avatars/{user_id}/{}.{extension}", Uuid::new_v4());
+    let key = format!("{kind}/{user_id}/{}.{extension}", Uuid::new_v4());
 
     let is_remote = state.r2_client.is_remote();
     let upload_url = match state
         .r2_client
         .presign_put_object(&key, &content_type)
         .await
-        .map_err(|err| UsersError::Internal(anyhow::anyhow!("avatar presign failed: {err}")))?
+        .map_err(|err| UsersError::Internal(anyhow::anyhow!("{kind} presign failed: {err}")))?
     {
         Some(url) => url,
-        None => format!("/api/users/me/avatar/local/{key}"),
+        None => format!("/api/users/me/{}/local/{key}", kind.trim_end_matches('s')),
     };
 
-    Ok(AvatarPresignResponse {
+    Ok(PresignedUserMedia {
         mode: if is_remote {
-            AvatarUploadMode::Remote
+            MediaUploadMode::Remote
         } else {
-            AvatarUploadMode::Local
+            MediaUploadMode::Local
         },
-        upload_url: Some(upload_url),
+        upload_url,
         key: key.clone(),
         public_url: state.r2_client.public_url(&key),
     })
 }
 
-/// Stores an avatar uploaded through the local-mode endpoint.
+/// Mints an avatar object key and returns the upload target plus public URL.
+pub async fn presign_avatar(
+    state: &AppState,
+    user_id: Uuid,
+    request: AvatarPresignRequest,
+) -> Result<AvatarPresignResponse, UsersError> {
+    let presigned = presign_user_media(
+        state,
+        user_id,
+        "avatars",
+        ALLOWED_AVATAR_CONTENT_TYPES,
+        MAX_AVATAR_BYTES,
+        &request.content_type,
+        request.file_size,
+    )
+    .await?;
+
+    Ok(AvatarPresignResponse {
+        mode: presigned.mode,
+        upload_url: Some(presigned.upload_url),
+        key: presigned.key,
+        public_url: presigned.public_url,
+    })
+}
+
+/// Mints a banner object key and returns the upload target plus public URL.
+pub async fn presign_banner(
+    state: &AppState,
+    user_id: Uuid,
+    request: BannerPresignRequest,
+) -> Result<BannerPresignResponse, UsersError> {
+    let presigned = presign_user_media(
+        state,
+        user_id,
+        "banners",
+        ALLOWED_BANNER_CONTENT_TYPES,
+        MAX_BANNER_BYTES,
+        &request.content_type,
+        request.file_size,
+    )
+    .await?;
+
+    Ok(BannerPresignResponse {
+        mode: presigned.mode,
+        upload_url: Some(presigned.upload_url),
+        key: presigned.key,
+        public_url: presigned.public_url,
+    })
+}
+
+/// Shared storage path of the local-mode avatar/banner uploads.
 ///
 /// Only reachable when R2 is not configured; writes into the same storage
 /// root the R2 client would use so `public_url`/`download_file` work
 /// unchanged (mirrors the comment-image flow).
-pub async fn store_local_avatar(
+async fn store_local_user_media(
     state: &AppState,
     user_id: Uuid,
+    kind: &str,
     object_key: &str,
     body: &[u8],
+    max_bytes: i64,
 ) -> Result<(), UsersError> {
+    let label = kind.trim_end_matches('s');
+
     if state.r2_client.is_remote() {
-        return Err(UsersError::BadRequest(
-            "local avatar upload is only available when R2 is not configured".to_string(),
-        ));
+        return Err(UsersError::BadRequest(format!(
+            "local {label} upload is only available when R2 is not configured"
+        )));
     }
-    if !valid_avatar_key(object_key, user_id) {
-        return Err(UsersError::BadRequest(
-            "invalid avatar object key".to_string(),
-        ));
+    if !valid_user_media_key(object_key, user_id, kind) {
+        return Err(UsersError::BadRequest(format!(
+            "invalid {label} object key"
+        )));
     }
     if body.is_empty() {
-        return Err(UsersError::BadRequest("empty avatar payload".to_string()));
+        return Err(UsersError::BadRequest(format!("empty {label} payload")));
     }
-    if body.len() as i64 > MAX_AVATAR_BYTES {
-        return Err(UsersError::FileTooLarge(
-            (MAX_AVATAR_BYTES / (1024 * 1024)) as u32,
-        ));
+    if body.len() as i64 > max_bytes {
+        return Err(UsersError::FileTooLarge((max_bytes / (1024 * 1024)) as u32));
     }
 
     let path = state.r2_client.local_storage_root().join(object_key);
@@ -422,9 +512,45 @@ pub async fn store_local_avatar(
     }
     tokio::fs::write(&path, body).await?;
 
-    tracing::info!(object_key = %object_key, bytes = body.len(), "avatar stored (local mode)");
+    tracing::info!(object_key = %object_key, bytes = body.len(), "{label} stored (local mode)");
 
     Ok(())
+}
+
+/// Stores an avatar uploaded through the local-mode endpoint.
+pub async fn store_local_avatar(
+    state: &AppState,
+    user_id: Uuid,
+    object_key: &str,
+    body: &[u8],
+) -> Result<(), UsersError> {
+    store_local_user_media(
+        state,
+        user_id,
+        "avatars",
+        object_key,
+        body,
+        MAX_AVATAR_BYTES,
+    )
+    .await
+}
+
+/// Stores a banner uploaded through the local-mode endpoint.
+pub async fn store_local_banner(
+    state: &AppState,
+    user_id: Uuid,
+    object_key: &str,
+    body: &[u8],
+) -> Result<(), UsersError> {
+    store_local_user_media(
+        state,
+        user_id,
+        "banners",
+        object_key,
+        body,
+        MAX_BANNER_BYTES,
+    )
+    .await
 }
 
 /// Changes the password of a password-based account.

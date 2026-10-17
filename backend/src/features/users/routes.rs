@@ -1,6 +1,6 @@
 use crate::core::config::AppState;
 use crate::features::users::handler;
-use crate::features::users::types::MAX_AVATAR_BYTES;
+use crate::features::users::types::{MAX_AVATAR_BYTES, MAX_BANNER_BYTES};
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post, put};
@@ -13,9 +13,9 @@ use axum::routing::{get, post, put};
 /// Topology notes:
 /// * `GET`/`PATCH`/`DELETE /me` share one `.route` registration — axum panics
 ///   on duplicate path registrations, only the union of methods is allowed.
-/// * The local avatar upload is the approved local-fallback extension
+/// * The local avatar/banner uploads are the approved local-fallback extension
 ///   (mirrors the comment-image flow): the body cap sits one kilobyte above
-///   the avatar limit so the service can answer a clean 413.
+///   the media limit so the service can answer a clean 413.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route(
@@ -35,6 +35,12 @@ pub fn router() -> Router<AppState> {
             "/me/avatar/local/{*key}",
             put(handler::upload_local_avatar)
                 .layer(DefaultBodyLimit::max(MAX_AVATAR_BYTES as usize + 1024)),
+        )
+        .route("/me/banner/presign", post(handler::presign_banner))
+        .route(
+            "/me/banner/local/{*key}",
+            put(handler::upload_local_banner)
+                .layer(DefaultBodyLimit::max(MAX_BANNER_BYTES as usize + 1024)),
         )
         .route("/me/password", post(handler::change_password))
         .route("/me/public-key", put(handler::put_public_key))
