@@ -68,7 +68,7 @@ export function ConversationList({
           <button
             type="button"
             onClick={onNewMessage}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+            className="icon-btn"
             aria-label={t('chat.list.new_message')}
             title={t('chat.list.new_message')}
           >
@@ -169,7 +169,7 @@ export function ConversationList({
                       </span>
                       {conversation.unreadCount > 0 && (
                         <span
-                          className="flex-shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-caption-xs font-semibold text-text-inverse"
+                          className="count-pill flex-shrink-0"
                           aria-label={tp('chat.list.unread', conversation.unreadCount)}
                         >
                           {conversation.unreadCount}

@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
+import { Button } from './Button';
+
 /** Close (X) icon used by the modal header. */
 function CloseIcon() {
   return (
@@ -35,7 +37,11 @@ export interface ModalProps {
 }
 
 /**
- * Modal dialog component with portal rendering
+ * Modal dialog component with portal rendering (single source of truth).
+ *
+ * Overlay, panel, sizes and header styling live in the `.modal*` classes of
+ * `src/index.css`; this file owns focus management, Escape/overlay closing
+ * and the portal.
  */
 export function Modal({
   open,
@@ -92,18 +98,10 @@ export function Modal({
 
   if (!open) return null;
 
-  const sizeClasses = {
-    sm: 'max-w-modal-sm',
-    md: 'max-w-modal-md',
-    lg: 'max-w-modal-lg',
-    xl: 'max-w-modal-xl',
-    full: 'max-w-screen-90',
-  };
-
   const modalContent = (
     <div
       ref={overlayRef}
-      className="fixed inset-0 z-modal flex items-center justify-center p-4 bg-overlay-modal backdrop-blur-sm animate-fade-in"
+      className="modal-overlay"
       onClick={handleOverlayClick}
       role="dialog"
       aria-modal="true"
@@ -112,12 +110,12 @@ export function Modal({
       <div
         ref={contentRef}
         tabIndex={-1}
-        className={`relative w-full ${sizeClasses[size]} bg-surface-low rounded-2xl border border-border-subtle shadow-glass-lg animate-slide-up ${className}`}
+        className={`modal modal--${size} ${className}`.trim()}
       >
         {(title || showCloseButton) && (
-          <div className="flex items-center justify-between px-5 py-4 border-b border-border-subtle">
+          <div className="modal__header">
             {title && (
-              <h2 id="modal-title" className="text-heading-md text-text-primary font-semibold">
+              <h2 id="modal-title" className="modal__title">
                 {title}
               </h2>
             )}
@@ -125,7 +123,7 @@ export function Modal({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors"
+                className="icon-btn icon-btn--sm icon-btn--muted"
                 aria-label={closeLabel}
               >
                 <CloseIcon />
@@ -133,7 +131,7 @@ export function Modal({
             )}
           </div>
         )}
-        <div className="p-5">{children}</div>
+        <div className="modal__body">{children}</div>
       </div>
     </div>
   );
@@ -168,7 +166,7 @@ export interface ConfirmDialogProps {
 }
 
 /**
- * Confirmation dialog component
+ * Confirmation dialog component (built on the shared `Button` primitive).
  */
 export function ConfirmDialog({
   open,
@@ -187,26 +185,16 @@ export function ConfirmDialog({
     <Modal open={open} onClose={onCancel} title={title} size="sm" showCloseButton={false}>
       <p className="text-body-md text-text-secondary mb-6">{message}</p>
       <div className="flex justify-end gap-3">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={loading}
-          className="px-4 py-2 text-body-sm font-medium text-text-primary bg-surface-high border border-border-default rounded-xl hover:bg-surface-active transition-colors disabled:opacity-50"
-        >
+        <Button variant="secondary" onClick={onCancel} disabled={loading}>
           {cancelText}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant={confirmVariant === 'danger' ? 'danger' : 'primary'}
           onClick={onConfirm}
           disabled={loading}
-          className={`px-4 py-2 text-body-sm font-medium text-text-inverse rounded-xl transition-colors disabled:opacity-50 ${
-            confirmVariant === 'danger'
-              ? 'bg-error hover:bg-error/90'
-              : 'bg-primary hover:bg-primary-hover'
-          }`}
         >
           {loading ? 'Please wait...' : confirmText}
-        </button>
+        </Button>
       </div>
     </Modal>
   );

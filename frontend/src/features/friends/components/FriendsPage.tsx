@@ -12,8 +12,7 @@ import { FollowButton } from './FollowButton';
 
 const MIN_SEARCH_LENGTH = 2;
 
-const rowClass =
-  'flex items-center gap-3 rounded-lg border border-hairline bg-surface-raised p-3 transition-colors hover:border-hairline-strong';
+const rowClass = 'card card--row';
 const primaryActionClass =
   'px-3 py-1.5 text-caption-md font-semibold rounded-lg bg-primary text-text-inverse hover:bg-primary-hover transition-colors disabled:opacity-60';
 const secondaryActionClass =
@@ -44,7 +43,7 @@ function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: bool
         type="button"
         onClick={() => void start(friend.id)}
         disabled={starting}
-        className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-hairline text-text-secondary transition-colors hover:border-hairline-strong hover:text-text-primary disabled:opacity-60"
+        className="icon-btn icon-btn--bordered"
         aria-label={t('friends.action.message_aria', { name: friend.displayName })}
         title={t('friends.action.message')}
       >

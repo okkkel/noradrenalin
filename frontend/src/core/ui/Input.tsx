@@ -16,7 +16,11 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 }
 
 /**
- * Primitive Input component
+ * Primitive Input component (single source of truth).
+ *
+ * Label/hint/counter typography and the control skin (sizes, hover, focus,
+ * error, disabled) live in the `.field*` / `.input*` classes of
+ * `src/index.css`; this file owns ids, ARIA wiring and the icon slots.
  */
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, hint, error = false, leftIcon, rightIcon, size = 'md', className = '', id, ...props }, ref) => {
@@ -24,49 +28,43 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     const hintId = hint ? `${inputId}-hint` : undefined;
     const errorId = error ? `${inputId}-error` : undefined;
 
-    const baseClasses =
-      'w-full bg-surface-high text-text-primary border transition-colors duration-fast placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed';
-
-    const sizeClasses = {
-      sm: 'px-3 py-2 text-caption-md rounded-lg',
-      md: 'px-4 py-2.5 text-body-sm rounded-xl',
-      lg: 'px-4 py-3 text-body-md rounded-xl',
-    };
-
-    const stateClasses = error
-      ? 'border-error/50 focus:ring-error/50'
-      : 'border-border-default hover:border-border-strong focus:border-transparent';
-
-    const iconClasses = 'absolute inset-y-0 flex items-center text-text-muted pointer-events-none';
-    const leftIconClass = leftIcon ? 'pl-10' : '';
-    const rightIconClass = rightIcon ? 'pr-10' : '';
+    const inputClasses = [
+      'input',
+      `input--${size}`,
+      error ? 'input--error' : '',
+      leftIcon ? 'input--with-left-icon' : '',
+      rightIcon ? 'input--with-right-icon' : '',
+      className,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     return (
-      <div className="w-full">
+      <div className="field">
         {label && (
-          <label htmlFor={inputId} className="block text-caption-lg text-text-secondary mb-1.5 font-medium">
+          <label htmlFor={inputId} className="field__label">
             {label}
           </label>
         )}
-        <div className="relative">
-          {leftIcon && <span className={`${iconClasses} left-3`} aria-hidden="true">{leftIcon}</span>}
+        <div className="input-wrap">
+          {leftIcon && <span className="input__icon input__icon--left" aria-hidden="true">{leftIcon}</span>}
           <input
             ref={ref}
             id={inputId}
-            className={`${baseClasses} ${sizeClasses[size]} ${stateClasses} ${leftIconClass} ${rightIconClass} ${className}`}
+            className={inputClasses}
             aria-describedby={hintId || errorId}
             aria-invalid={error}
             {...props}
           />
-          {rightIcon && <span className={`${iconClasses} right-3`} aria-hidden="true">{rightIcon}</span>}
+          {rightIcon && <span className="input__icon input__icon--right" aria-hidden="true">{rightIcon}</span>}
         </div>
         {error && (
-          <p id={errorId} className="mt-1.5 text-caption-sm text-error" role="alert">
+          <p id={errorId} className="field__error" role="alert">
             {hint}
           </p>
         )}
         {!error && hint && (
-          <p id={hintId} className="mt-1.5 text-caption-sm text-text-muted">
+          <p id={hintId} className="field__hint">
             {hint}
           </p>
         )}
@@ -91,7 +89,10 @@ export interface TextareaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaE
 }
 
 /**
- * Primitive Textarea component
+ * Primitive Textarea component (single source of truth).
+ *
+ * Shares the `.input*` skin with `Input` and adds the `.textarea`
+ * (no resize) behaviour plus the `.field__counter` element.
  */
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
   ({ label, hint, error = false, size = 'md', maxLength, className = '', id, ...props }, ref) => {
@@ -100,49 +101,46 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
     const errorId = error ? `${textareaId}-error` : undefined;
     const counterId = maxLength ? `${textareaId}-counter` : undefined;
 
-    const baseClasses =
-      'w-full bg-surface-high text-text-primary border transition-colors duration-fast placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed resize-none';
-
-    const sizeClasses = {
-      sm: 'px-3 py-2 text-caption-md rounded-lg',
-      md: 'px-4 py-2.5 text-body-sm rounded-xl',
-      lg: 'px-4 py-3 text-body-md rounded-xl',
-    };
-
-    const stateClasses = error
-      ? 'border-error/50 focus:ring-error/50'
-      : 'border-border-default hover:border-border-strong focus:border-transparent';
+    const textareaClasses = [
+      'input',
+      'textarea',
+      `input--${size}`,
+      error ? 'input--error' : '',
+      className,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     return (
-      <div className="w-full">
+      <div className="field">
         {label && (
-          <label htmlFor={textareaId} className="block text-caption-lg text-text-secondary mb-1.5 font-medium">
+          <label htmlFor={textareaId} className="field__label">
             {label}
           </label>
         )}
-        <div className="relative">
+        <div className="input-wrap">
           <textarea
             ref={ref}
             id={textareaId}
-            className={`${baseClasses} ${sizeClasses[size]} ${stateClasses} ${className}`}
+            className={textareaClasses}
             aria-describedby={`${hintId ?? ''} ${errorId ?? ''} ${counterId ?? ''}`.trim() || undefined}
             aria-invalid={error}
             maxLength={maxLength}
             {...props}
           />
           {maxLength && (
-            <div id={counterId} className="absolute bottom-2 right-2 text-caption-xs text-text-muted pointer-events-none">
+            <div id={counterId} className="field__counter">
               {(props.value as string)?.length ?? 0} / {maxLength}
             </div>
           )}
         </div>
         {error && (
-          <p id={errorId} className="mt-1.5 text-caption-sm text-error" role="alert">
+          <p id={errorId} className="field__error" role="alert">
             {hint}
           </p>
         )}
         {!error && hint && !maxLength && (
-          <p id={hintId} className="mt-1.5 text-caption-sm text-text-muted">
+          <p id={hintId} className="field__hint">
             {hint}
           </p>
         )}

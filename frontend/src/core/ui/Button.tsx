@@ -16,8 +16,12 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 /**
- * Primitive Button component
- * Supports multiple variants, sizes, and states
+ * Primitive Button component (single source of truth).
+ *
+ * All variants, sizes, hover/focus/disabled states live in the `.btn*`
+ * classes of `src/index.css`; this file only renders the markup, the loading
+ * spinner and the icon slots. Feature code passes layout utilities
+ * (margins/width) only and must not restyle the button itself.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   (
@@ -38,38 +42,28 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ) => {
     const isDisabled = disabled || loading;
 
-    const baseClasses =
-      'inline-flex items-center justify-center font-medium transition-all duration-fast active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
-
-    const variantClasses = {
-      primary: 'bg-primary text-text-inverse hover:bg-primary-hover shadow-sm shadow-primary/20',
-      secondary: 'bg-surface-high text-text-primary border border-border-default hover:bg-surface-active hover:border-border-strong',
-      ghost: 'bg-transparent text-text-primary hover:bg-surface-hover',
-      danger: 'bg-error text-text-inverse hover:bg-error/90 shadow-sm shadow-error/20',
-      outline: 'bg-transparent text-text-primary border border-border-default hover:bg-surface-hover hover:border-border-strong',
-    };
-
-    const sizeClasses = {
-      sm: 'px-3 py-1.5 text-caption-lg gap-1.5 rounded-lg',
-      md: 'px-4 py-2 text-body-sm gap-2 rounded-xl',
-      lg: 'px-6 py-3 text-body-md gap-2 rounded-xl',
-      icon: 'p-2 text-icon-lg rounded-xl',
-    };
-
-    const widthClass = fullWidth ? 'w-full' : '';
+    const classes = [
+      'btn',
+      `btn--${variant}`,
+      `btn--${size}`,
+      fullWidth ? 'btn--full' : '',
+      className,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     return (
       <button
         ref={ref}
         type={type}
         disabled={isDisabled}
-        className={`${baseClasses} ${variantClasses[variant]} ${sizeClasses[size]} ${widthClass} ${className}`}
+        className={classes}
         aria-busy={loading}
         {...props}
       >
         {loading ? (
           <svg
-            className="animate-spin h-4 w-4"
+            className="btn__spinner"
             xmlns="http://www.w3.org/2000/svg"
             fill="none"
             viewBox="0 0 24 24"
@@ -91,9 +85,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           </svg>
         ) : (
           <>
-            {leftIcon && <span className="flex-shrink-0" aria-hidden="true">{leftIcon}</span>}
+            {leftIcon && <span className="btn__icon" aria-hidden="true">{leftIcon}</span>}
             {children}
-            {rightIcon && <span className="flex-shrink-0" aria-hidden="true">{rightIcon}</span>}
+            {rightIcon && <span className="btn__icon" aria-hidden="true">{rightIcon}</span>}
           </>
         )}
       </button>

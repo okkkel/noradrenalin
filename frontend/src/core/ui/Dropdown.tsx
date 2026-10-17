@@ -4,12 +4,13 @@ import { useRef, useEffect, useState, cloneElement, type ReactNode, type ReactEl
 function ChevronDownIcon({ open }: { open: boolean }) {
   return (
     <svg
-      className={`w-4 h-4 text-text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+      className="dropdown__chevron"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
       aria-hidden="true"
+      data-open={open || undefined}
     >
       <polyline points="6 9 12 15 18 9" />
     </svg>
@@ -19,7 +20,7 @@ function ChevronDownIcon({ open }: { open: boolean }) {
 /** Checkmark icon for the selected dropdown item. */
 function CheckIcon() {
   return (
-    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+    <svg className="dropdown__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
       <polyline points="20 6 9 17 4 12" />
     </svg>
   );
@@ -64,7 +65,11 @@ export interface DropdownProps {
 }
 
 /**
- * Dropdown menu component
+ * Dropdown menu component (single source of truth).
+ *
+ * Trigger (default variant), menu surface/animation and item states live in
+ * the `.dropdown*` classes of `src/index.css`; this file owns open/close
+ * behaviour and ARIA wiring.
  */
 export function Dropdown({
   trigger,
@@ -122,7 +127,7 @@ export function Dropdown({
   const widthStyle = typeof width === 'number' ? { width } : width === 'trigger' ? {} : { minWidth: '200px' };
 
   return (
-    <div className={`relative inline-block ${className}`}>
+    <div className={`dropdown ${className}`.trim()}>
       <div ref={triggerRef} onClick={handleTriggerClick}>
         {trigger ? (
           cloneElement(trigger as ReactElement<Record<string, unknown>>, {
@@ -133,7 +138,7 @@ export function Dropdown({
         ) : (
           <button
             type="button"
-            className="inline-flex items-center gap-2 px-4 py-2 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-xl hover:border-border-strong hover:bg-surface-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="dropdown__trigger"
             aria-haspopup="listbox"
             aria-expanded={open}
             aria-controls="dropdown-menu"
@@ -151,10 +156,10 @@ export function Dropdown({
           id="dropdown-menu"
           role="listbox"
           aria-label={placeholder || 'Dropdown menu'}
-          className="absolute top-full left-0 z-dropdown mt-1.5 bg-surface-low border border-border-subtle rounded-xl shadow-glass-lg overflow-hidden animate-slide-down"
+          className="dropdown__menu"
           style={widthStyle as React.CSSProperties}
         >
-          <div className="py-1.5 max-h-menu overflow-auto">
+          <div className="dropdown__list">
             {items.map((item) => (
               <button
                 key={item.value}
@@ -164,14 +169,10 @@ export function Dropdown({
                 aria-disabled={item.disabled}
                 disabled={item.disabled}
                 onClick={() => !item.disabled && handleItemClick(item.value)}
-                className={`w-full px-4 py-2.5 text-left text-body-sm transition-colors flex items-center gap-3 ${
-                  item.disabled
-                    ? 'opacity-50 cursor-not-allowed'
-                    : 'hover:bg-surface-hover'
-                } ${value === item.value ? 'bg-primary-muted text-primary' : 'text-text-primary'} ${item.danger ? 'text-error' : ''}`}
+                className={`dropdown__item ${item.danger ? 'dropdown__item--danger' : ''}`.trim()}
               >
-                {item.icon && <span className="w-5 h-5 flex-shrink-0" aria-hidden="true">{item.icon}</span>}
-                <span className="flex-1">{item.label}</span>
+                {item.icon && <span className="dropdown__item-icon" aria-hidden="true">{item.icon}</span>}
+                <span className="dropdown__item-label">{item.label}</span>
                 {value === item.value && <CheckIcon />}
               </button>
             ))}
@@ -198,7 +199,8 @@ export interface ActionMenuProps {
 }
 
 /**
- * Action menu (for "more options" type menus)
+ * Action menu (for "more options" type menus) — shares the dropdown menu
+ * classes from `src/index.css`.
  */
 export function ActionMenu({ trigger, items, className = '' }: ActionMenuProps) {
   const [open, setOpen] = useState(false);
@@ -224,7 +226,7 @@ export function ActionMenu({ trigger, items, className = '' }: ActionMenuProps) 
   };
 
   return (
-    <div className={`relative inline-block ${className}`}>
+    <div className={`dropdown ${className}`.trim()}>
       <div ref={triggerRef} onClick={() => setOpen(!open)}>
         {trigger
           ? cloneElement(trigger as ReactElement<Record<string, unknown>>, {
@@ -235,7 +237,7 @@ export function ActionMenu({ trigger, items, className = '' }: ActionMenuProps) 
           : (
             <button
               type="button"
-              className="p-2 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors"
+              className="icon-btn icon-btn--muted"
               aria-haspopup="menu"
               aria-expanded={open}
               aria-controls="action-menu"
@@ -251,25 +253,24 @@ export function ActionMenu({ trigger, items, className = '' }: ActionMenuProps) 
           ref={menuRef}
           id="action-menu"
           role="menu"
-          className="absolute right-0 top-full z-dropdown mt-1.5 w-48 bg-surface-low border border-border-subtle rounded-xl shadow-glass-lg overflow-hidden animate-slide-down py-1.5"
+          className="dropdown__menu dropdown__menu--right w-48"
         >
-          {items.map((item, index) => (
-            <button
-              key={index}
-              type="button"
-              role="menuitem"
-              disabled={item.disabled}
-              onClick={() => !item.disabled && handleItemClick(item.onClick)}
-              className={`w-full px-4 py-2.5 text-left text-body-sm transition-colors flex items-center gap-3 ${
-                item.disabled
-                  ? 'opacity-50 cursor-not-allowed'
-                  : 'hover:bg-surface-hover'
-              } ${item.danger ? 'text-error' : 'text-text-primary'}`}
-            >
-              {item.icon && <span className="w-5 h-5 flex-shrink-0" aria-hidden="true">{item.icon}</span>}
-              {item.label}
-            </button>
-          ))}
+          <div className="dropdown__list">
+            {items.map((item, index) => (
+              <button
+                key={index}
+                type="button"
+                role="menuitem"
+                aria-disabled={item.disabled}
+                disabled={item.disabled}
+                onClick={() => !item.disabled && handleItemClick(item.onClick)}
+                className={`dropdown__item ${item.danger ? 'dropdown__item--danger' : ''}`.trim()}
+              >
+                {item.icon && <span className="dropdown__item-icon" aria-hidden="true">{item.icon}</span>}
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

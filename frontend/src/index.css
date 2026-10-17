@@ -184,12 +184,12 @@ a {
 
 .select-trigger--sm {
   min-height: 30px;
-  padding: theme('spacing.1') theme('spacing.2.5');
+  padding: theme('spacing.1') theme('spacing[2.5]');
 }
 
 .select-trigger--lg {
   min-height: 40px;
-  padding: theme('spacing.2.5') theme('spacing.4');
+  padding: theme('spacing[2.5]') theme('spacing.4');
 }
 
 .select-trigger:hover:not(:disabled),
@@ -281,7 +281,7 @@ a {
   align-items: center;
   gap: theme('spacing.2');
   width: 100%;
-  padding: theme('spacing.2') theme('spacing.2.5');
+  padding: theme('spacing.2') theme('spacing[2.5]');
   border-radius: theme('borderRadius.DEFAULT');
   color: theme('colors.text-primary');
   font-size: theme('fontSize.body-sm[0]');
@@ -317,6 +317,1337 @@ a {
 .select-option__check {
   flex-shrink: 0;
   margin-left: auto;
+}
+
+/*
+ * ===========================================================================
+ * DESIGN-SYSTEM COMPONENT CLASSES (single source of truth)
+ *
+ * Every `core/ui` component renders only these semantic classes; feature code
+ * composes them (plus layout utilities) and must not re-style internals. All
+ * values come from tailwind.config.js via theme(). Sections in order:
+ *   buttons · icon buttons · fields/inputs · modal · avatar · badge/chip/tag
+ *   overlay badges · count pill · dropdown · tabs · video card · profile
+ *   header · skeleton / empty state
+ * ===========================================================================
+ */
+
+/* ---------------------------------------------------------------------------
+ * Buttons — `core/ui/Button.tsx`.
+ * Variants: --primary (sage, default) · --secondary · --ghost · --danger ·
+ * --outline. Sizes: --sm · --md · --lg · --icon.
+ * ---------------------------------------------------------------------------
+ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 500;
+  transition: all theme('transitionDuration.fast') ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px theme('colors.surface'), 0 0 0 4px theme('colors.primary');
+}
+
+.btn--primary {
+  border: none;
+  background-color: theme('colors.primary');
+  color: theme('colors.text-inverse');
+  box-shadow: 0 1px 2px 0 color-mix(in srgb, theme('colors.primary') 20%, transparent);
+}
+
+.btn--primary:hover:not(:disabled) {
+  background-color: theme('colors.primary-hover');
+}
+
+.btn--secondary {
+  border: 1px solid theme('colors.border-default');
+  background-color: theme('colors.surface-high');
+  color: theme('colors.text-primary');
+}
+
+.btn--secondary:hover:not(:disabled) {
+  border-color: theme('colors.border-strong');
+  background-color: theme('colors.surface-active');
+}
+
+.btn--ghost {
+  border: none;
+  background-color: transparent;
+  color: theme('colors.text-primary');
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background-color: theme('colors.surface-hover');
+}
+
+.btn--danger {
+  border: none;
+  background-color: theme('colors.error');
+  color: theme('colors.text-inverse');
+  box-shadow: 0 1px 2px 0 color-mix(in srgb, theme('colors.error') 20%, transparent);
+}
+
+.btn--danger:hover:not(:disabled) {
+  background-color: color-mix(in srgb, theme('colors.error') 90%, transparent);
+}
+
+.btn--outline {
+  border: 1px solid theme('colors.border-default');
+  background-color: transparent;
+  color: theme('colors.text-primary');
+}
+
+.btn--outline:hover:not(:disabled) {
+  border-color: theme('colors.border-strong');
+  background-color: theme('colors.surface-hover');
+}
+
+.btn--sm {
+  gap: theme('spacing[1.5]');
+  padding: theme('spacing[1.5]') theme('spacing.3');
+  border-radius: theme('borderRadius.lg');
+  font-size: theme('fontSize.caption-lg[0]');
+  line-height: theme('fontSize.caption-lg[1].lineHeight');
+}
+
+.btn--md {
+  gap: theme('spacing.2');
+  padding: theme('spacing.2') theme('spacing.4');
+  border-radius: theme('borderRadius.xl');
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+}
+
+.btn--lg {
+  gap: theme('spacing.2');
+  padding: theme('spacing.3') theme('spacing.6');
+  border-radius: theme('borderRadius.xl');
+  font-size: theme('fontSize.body-md[0]');
+  line-height: theme('fontSize.body-md[1].lineHeight');
+}
+
+.btn--icon {
+  padding: theme('spacing.2');
+  border-radius: theme('borderRadius.xl');
+  font-size: theme('fontSize.icon-lg');
+}
+
+.btn--full {
+  width: 100%;
+}
+
+.btn__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+@keyframes ds-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.btn__spinner {
+  width: theme('spacing.4');
+  height: theme('spacing.4');
+  animation: ds-spin 1s linear infinite;
+}
+
+/* ---------------------------------------------------------------------------
+ * Cards — generic raised surfaces. `.card--row` is the list-row variant
+ * (friend rows, picker tiles) with a hairline that brightens on hover.
+ * ---------------------------------------------------------------------------
+ */
+.card {
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-raised');
+}
+
+.card--row {
+  display: flex;
+  align-items: center;
+  gap: theme('spacing.3');
+  padding: theme('spacing.3');
+  border-radius: theme('borderRadius.lg');
+  transition: border-color theme('transitionDuration.fast') ease;
+}
+
+.card--row:hover {
+  border-color: theme('colors.hairline-strong');
+}
+
+/* ---------------------------------------------------------------------------
+ * Icon buttons — square, quiet actions (close, like, chat, …). Rendered
+ * directly by features/`Modal`/`Dropdown`/`PlaybackControls`; use
+ * `Button` with `size="icon"` for a labelled sage/dynamic action instead.
+ * Modifiers: --xs (28px) · --sm (32px) · --md (40px) · --primary ·
+ * --muted · --bordered.
+ * ---------------------------------------------------------------------------
+ */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: none;
+  border-radius: theme('borderRadius.lg');
+  background-color: transparent;
+  color: theme('colors.text-secondary');
+  transition:
+    background-color theme('transitionDuration.fast') ease,
+    border-color theme('transitionDuration.fast') ease,
+    color theme('transitionDuration.fast') ease;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background-color: theme('colors.surface-hover');
+  color: theme('colors.text-primary');
+}
+
+.icon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.icon-btn--xs {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.icon-btn--sm {
+  width: 2rem;
+  height: 2rem;
+}
+
+.icon-btn--md {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.icon-btn--primary {
+  background-color: theme('colors.primary');
+  color: theme('colors.text-inverse');
+}
+
+.icon-btn--primary:hover:not(:disabled) {
+  background-color: theme('colors.primary-hover');
+  color: theme('colors.text-inverse');
+}
+
+.icon-btn--muted {
+  color: theme('colors.text-muted');
+}
+
+.icon-btn--bordered {
+  border: 1px solid theme('colors.hairline');
+}
+
+.icon-btn--bordered:hover:not(:disabled) {
+  border-color: theme('colors.hairline-strong');
+}
+
+/* ---------------------------------------------------------------------------
+ * Fields, inputs and textareas — `core/ui/Input.tsx` (Input + Textarea).
+ * `.field*` wraps label/hint/counter; `.input*` is the control itself
+ * (Textarea adds `.textarea` on top for the resize behaviour).
+ * ---------------------------------------------------------------------------
+ */
+.field {
+  width: 100%;
+}
+
+.field__label {
+  display: block;
+  margin-bottom: theme('spacing[1.5]');
+  font-size: theme('fontSize.caption-lg[0]');
+  line-height: theme('fontSize.caption-lg[1].lineHeight');
+  font-weight: 500;
+  color: theme('colors.text-secondary');
+}
+
+.field__hint {
+  margin: theme('spacing[1.5]') 0 0;
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+  color: theme('colors.text-muted');
+}
+
+.field__error {
+  margin: theme('spacing[1.5]') 0 0;
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+  color: theme('colors.error');
+}
+
+.field__counter {
+  position: absolute;
+  right: theme('spacing.2');
+  bottom: theme('spacing.2');
+  pointer-events: none;
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  color: theme('colors.text-muted');
+}
+
+.input-wrap {
+  position: relative;
+}
+
+.input {
+  width: 100%;
+  border: 1px solid theme('colors.border-default');
+  background-color: theme('colors.surface-high');
+  color: theme('colors.text-primary');
+  transition:
+    border-color theme('transitionDuration.fast') ease,
+    box-shadow theme('transitionDuration.fast') ease;
+}
+
+.input::placeholder {
+  color: theme('colors.text-muted');
+}
+
+.input:hover:not(:disabled) {
+  border-color: theme('colors.border-strong');
+}
+
+.input:focus {
+  outline: none;
+  border-color: transparent;
+  box-shadow: 0 0 0 2px theme('colors.primary');
+}
+
+.input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.input--error,
+.input--error:hover:not(:disabled) {
+  border-color: color-mix(in srgb, theme('colors.error') 50%, transparent);
+}
+
+.input--error:focus {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px color-mix(in srgb, theme('colors.error') 50%, transparent);
+}
+
+.input--sm {
+  padding: theme('spacing.2') theme('spacing.3');
+  border-radius: theme('borderRadius.lg');
+  font-size: theme('fontSize.caption-md[0]');
+  line-height: theme('fontSize.caption-md[1].lineHeight');
+}
+
+.input--md {
+  padding: theme('spacing[2.5]') theme('spacing.4');
+  border-radius: theme('borderRadius.xl');
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+}
+
+.input--lg {
+  padding: theme('spacing.3') theme('spacing.4');
+  border-radius: theme('borderRadius.xl');
+  font-size: theme('fontSize.body-md[0]');
+  line-height: theme('fontSize.body-md[1].lineHeight');
+}
+
+.input--with-left-icon {
+  padding-left: theme('spacing.10');
+}
+
+.input--with-right-icon {
+  padding-right: theme('spacing.10');
+}
+
+.textarea {
+  resize: none;
+}
+
+.input__icon {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  color: theme('colors.text-muted');
+}
+
+.input__icon--left {
+  left: theme('spacing.3');
+}
+
+.input__icon--right {
+  right: theme('spacing.3');
+}
+
+/* ---------------------------------------------------------------------------
+ * Modal — `core/ui/Modal.tsx` (+ ConfirmDialog).
+ * Sizes: --sm · --md · --lg · --xl · --full.
+ * ---------------------------------------------------------------------------
+ */
+@keyframes modal-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-panel-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: theme('zIndex.modal');
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: theme('spacing.4');
+  background-color: theme('colors.overlay-modal');
+  backdrop-filter: blur(theme('backdropBlur.sm'));
+  animation: modal-overlay-in theme('transitionDuration.fast') ease-out;
+}
+
+.modal {
+  position: relative;
+  width: 100%;
+  border: 1px solid theme('colors.border-subtle');
+  border-radius: theme('borderRadius.2xl');
+  background-color: theme('colors.surface-low');
+  box-shadow: theme('boxShadow.glass-lg');
+  animation: modal-panel-in theme('transitionDuration.normal') ease-out;
+}
+
+.modal--sm { max-width: theme('maxWidth.modal-sm'); }
+.modal--md { max-width: theme('maxWidth.modal-md'); }
+.modal--lg { max-width: theme('maxWidth.modal-lg'); }
+.modal--xl { max-width: theme('maxWidth.modal-xl'); }
+.modal--full { max-width: theme('maxWidth.screen-90'); }
+
+.modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: theme('spacing.4') theme('spacing.5');
+  border-bottom: 1px solid theme('colors.border-subtle');
+}
+
+.modal__title {
+  margin: 0;
+  font-size: theme('fontSize.heading-md[0]');
+  line-height: theme('fontSize.heading-md[1].lineHeight');
+  font-weight: 600;
+  color: theme('colors.text-primary');
+}
+
+.modal__body {
+  padding: theme('spacing.5');
+}
+
+/* ---------------------------------------------------------------------------
+ * Avatar — `core/ui/Avatar.tsx` (Avatar + AvatarGroup).
+ * Sizes: --xs · --sm · --md · --lg · --xl · --2xl. Shapes: --circle (default)
+ * · --rounded · --square. Status dot: `.avatar__status--<status>`.
+ * ---------------------------------------------------------------------------
+ */
+.avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-weight: 500;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.avatar--xs {
+  width: theme('spacing.6');
+  height: theme('spacing.6');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+}
+
+.avatar--sm {
+  width: theme('spacing.8');
+  height: theme('spacing.8');
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+}
+
+.avatar--md {
+  width: theme('spacing.10');
+  height: theme('spacing.10');
+  font-size: theme('fontSize.caption-md[0]');
+  line-height: theme('fontSize.caption-md[1].lineHeight');
+}
+
+.avatar--lg {
+  width: theme('spacing.12');
+  height: theme('spacing.12');
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+}
+
+.avatar--xl {
+  width: theme('spacing.16');
+  height: theme('spacing.16');
+  font-size: theme('fontSize.body-md[0]');
+  line-height: theme('fontSize.body-md[1].lineHeight');
+}
+
+.avatar--2xl {
+  width: theme('spacing.24');
+  height: theme('spacing.24');
+  font-size: theme('fontSize.heading-md[0]');
+  line-height: theme('fontSize.heading-md[1].lineHeight');
+}
+
+.avatar--circle { border-radius: theme('borderRadius.pill'); }
+.avatar--rounded { border-radius: theme('borderRadius.2xl'); }
+.avatar--square { border-radius: 0; }
+
+/* Thin hairline frame (e.g. profile avatar on a cover). */
+.avatar--hairline {
+  box-shadow: inset 0 0 0 1px theme('colors.hairline');
+}
+
+.avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar__status {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  border: 2px solid theme('colors.surface');
+  border-radius: theme('borderRadius.pill');
+}
+
+.avatar__status--xs { width: theme('spacing[1.5]'); height: theme('spacing[1.5]'); }
+.avatar__status--sm { width: theme('spacing.2'); height: theme('spacing.2'); }
+.avatar__status--md { width: theme('spacing[2.5]'); height: theme('spacing[2.5]'); }
+.avatar__status--lg { width: theme('spacing.3'); height: theme('spacing.3'); }
+.avatar__status--xl { width: theme('spacing[3.5]'); height: theme('spacing[3.5]'); }
+.avatar__status--2xl { width: theme('spacing.4'); height: theme('spacing.4'); }
+
+.avatar__status--online { background-color: theme('colors.success'); }
+.avatar__status--offline { background-color: theme('colors.text-muted'); }
+.avatar__status--busy { background-color: theme('colors.error'); }
+
+@keyframes ds-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.avatar__status--live {
+  background-color: theme('colors.brand-red');
+  animation: ds-pulse 1.5s ease-in-out infinite;
+}
+
+.avatar-group {
+  display: flex;
+}
+
+/* Stack overlap per size (negative space between avatars). */
+.avatar-group--xs > * + * { margin-left: calc(-1 * theme('spacing.1')); }
+.avatar-group--sm > * + * { margin-left: calc(-1 * theme('spacing[1.5]')); }
+.avatar-group--md > * + * { margin-left: calc(-1 * theme('spacing.2')); }
+.avatar-group--lg > * + * { margin-left: calc(-1 * theme('spacing[2.5]')); }
+.avatar-group--xl > * + * { margin-left: calc(-1 * theme('spacing.3')); }
+.avatar-group--2xl > * + * { margin-left: calc(-1 * theme('spacing.4')); }
+
+.avatar-group__item {
+  box-shadow: 0 0 0 2px theme('colors.surface');
+}
+
+.avatar-group__more {
+  border: 2px solid theme('colors.surface');
+  background-color: theme('colors.surface-high');
+  color: theme('colors.text-secondary');
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------------------
+ * Badges, chips, tags — `core/ui/Badge.tsx` (Badge + Chip + Tag) and the new
+ * overlay/count badges. Badge sizes: --sm · --md · --lg (Chip uses its own
+ * paddings). `Tag` is the small rounded hashtag/label chip.
+ * ---------------------------------------------------------------------------
+ */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: theme('borderRadius.pill');
+  font-weight: 500;
+  transition: color theme('transitionDuration.fast') ease,
+    background-color theme('transitionDuration.fast') ease,
+    border-color theme('transitionDuration.fast') ease;
+}
+
+.badge--sm {
+  gap: theme('spacing.1');
+  padding: theme('spacing[0.5]') theme('spacing.2');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+}
+
+.badge--md {
+  gap: theme('spacing[1.5]');
+  padding: theme('spacing.1') theme('spacing[2.5]');
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+}
+
+.badge--lg {
+  gap: theme('spacing.2');
+  padding: theme('spacing[1.5]') theme('spacing.3');
+  font-size: theme('fontSize.caption-md[0]');
+  line-height: theme('fontSize.caption-md[1].lineHeight');
+}
+
+.badge--default {
+  border-color: theme('colors.border-default');
+  background-color: theme('colors.surface-high');
+  color: theme('colors.text-primary');
+}
+
+.badge--primary {
+  border-color: color-mix(in srgb, theme('colors.primary') 30%, transparent);
+  background-color: theme('colors.primary-muted');
+  color: theme('colors.primary');
+}
+
+.badge--success {
+  border-color: color-mix(in srgb, theme('colors.success') 30%, transparent);
+  background-color: color-mix(in srgb, theme('colors.success') 15%, transparent);
+  color: theme('colors.success');
+}
+
+.badge--warning {
+  border-color: color-mix(in srgb, theme('colors.warning') 30%, transparent);
+  background-color: color-mix(in srgb, theme('colors.warning') 15%, transparent);
+  color: theme('colors.warning');
+}
+
+.badge--error {
+  border-color: color-mix(in srgb, theme('colors.error') 30%, transparent);
+  background-color: color-mix(in srgb, theme('colors.error') 15%, transparent);
+  color: theme('colors.error');
+}
+
+.badge--outline {
+  border-color: theme('colors.border-default');
+  background-color: transparent;
+  color: theme('colors.text-secondary');
+}
+
+.badge__remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: none;
+  border-radius: theme('borderRadius.pill');
+  background-color: transparent;
+  cursor: pointer;
+  transition: background-color theme('transitionDuration.fast') ease;
+}
+
+.badge__remove:hover {
+  background-color: color-mix(in srgb, black 10%, transparent);
+}
+
+.badge--sm .badge__remove { width: theme('spacing.4'); height: theme('spacing.4'); }
+.badge--md .badge__remove { width: theme('spacing.5'); height: theme('spacing.5'); }
+.badge--lg .badge__remove { width: theme('spacing.6'); height: theme('spacing.6'); }
+
+.badge__remove-icon {
+  width: theme('spacing.3');
+  height: theme('spacing.3');
+}
+
+/* Chip — interactive Badge (filters/categories). Selected state rides on
+   `aria-pressed='true'`; hover intentionally follows the original utilities
+   (it wins over the selected background, matching the pre-refactor look). */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: theme('borderRadius.pill');
+  font-weight: 500;
+}
+
+.chip--sm {
+  gap: theme('spacing.1');
+  padding: theme('spacing.1') theme('spacing[2.5]');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+}
+
+.chip--md {
+  gap: theme('spacing[1.5]');
+  padding: theme('spacing[1.5]') theme('spacing.3');
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+}
+
+.chip--lg {
+  gap: theme('spacing.2');
+  padding: theme('spacing.2') theme('spacing.4');
+  font-size: theme('fontSize.caption-md[0]');
+  line-height: theme('fontSize.caption-md[1].lineHeight');
+}
+
+.chip--default {
+  border: 1px solid theme('colors.border-default');
+  background-color: theme('colors.surface-high');
+  color: theme('colors.text-primary');
+}
+
+.chip--primary {
+  border: 1px solid color-mix(in srgb, theme('colors.primary') 30%, transparent);
+  background-color: theme('colors.primary-muted');
+  color: theme('colors.primary');
+}
+
+.chip--success {
+  border: 1px solid color-mix(in srgb, theme('colors.success') 30%, transparent);
+  background-color: color-mix(in srgb, theme('colors.success') 15%, transparent);
+  color: theme('colors.success');
+}
+
+.chip--warning {
+  border: 1px solid color-mix(in srgb, theme('colors.warning') 30%, transparent);
+  background-color: color-mix(in srgb, theme('colors.warning') 15%, transparent);
+  color: theme('colors.warning');
+}
+
+.chip--error {
+  border: 1px solid color-mix(in srgb, theme('colors.error') 30%, transparent);
+  background-color: color-mix(in srgb, theme('colors.error') 15%, transparent);
+  color: theme('colors.error');
+}
+
+.chip--outline {
+  border: 1px solid theme('colors.border-default');
+  background-color: transparent;
+  color: theme('colors.text-secondary');
+}
+
+/* Selected sage fill for the two selectable variants. */
+.chip--primary[aria-pressed='true'],
+.chip--outline[aria-pressed='true'] {
+  border-color: theme('colors.primary');
+  background-color: theme('colors.primary');
+  color: theme('colors.text-inverse');
+}
+
+.chip--interactive {
+  cursor: pointer;
+  transition:
+    transform theme('transitionDuration.fast') ease,
+    background-color theme('transitionDuration.fast') ease,
+    border-color theme('transitionDuration.fast') ease,
+    color theme('transitionDuration.fast') ease;
+}
+
+.chip--interactive:active {
+  transform: scale(0.98);
+}
+
+/* Kept after the selected rules on purpose (matches the old utility order). */
+.chip--interactive:hover {
+  background-color: theme('colors.surface-hover');
+}
+
+/* Tag — static small label/hashtag chip (rounded rect, not a pill). */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: theme('spacing.1');
+  padding: theme('spacing[0.5]') theme('spacing.2');
+  border-radius: theme('borderRadius.lg');
+  background-color: theme('colors.primary-muted');
+  color: theme('colors.primary');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------------------
+ * Overlay badges (thumbnails) — dark scrim over media; `--tag` adds blur,
+ * `--live` uses the sage accent (with `.overlay-badge__pip`), positions are
+ * absolute (8px inset). `--dark` (default) uses the 60% scrim.
+ * ---------------------------------------------------------------------------
+ */
+.overlay-badge {
+  position: absolute;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: theme('spacing.1');
+  padding: theme('spacing[0.5]') theme('spacing[1.5]');
+  border-radius: theme('borderRadius.lg');
+  background-color: theme('colors.overlay-heavy');
+  color: theme('colors.text-primary');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  font-weight: 500;
+}
+
+.overlay-badge--top-left {
+  top: theme('spacing.2');
+  left: theme('spacing.2');
+}
+
+.overlay-badge--top-right {
+  top: theme('spacing.2');
+  right: theme('spacing.2');
+}
+
+.overlay-badge--bottom-left {
+  bottom: theme('spacing.2');
+  left: theme('spacing.2');
+}
+
+.overlay-badge--bottom-right {
+  bottom: theme('spacing.2');
+  right: theme('spacing.2');
+}
+
+.overlay-badge--tag {
+  background-color: theme('colors.overlay-medium');
+  backdrop-filter: blur(theme('backdropBlur.sm'));
+}
+
+.overlay-badge--live {
+  border: 1px solid color-mix(in srgb, theme('colors.primary') 30%, transparent);
+  background-color: color-mix(in srgb, theme('colors.primary') 20%, transparent);
+  color: theme('colors.primary');
+}
+
+.overlay-badge__pip {
+  width: theme('spacing[1.5]');
+  height: theme('spacing[1.5]');
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.primary');
+  animation: ds-pulse 1.5s ease-in-out infinite;
+}
+
+/* Inline view counter (meta rows under a card). */
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: theme('spacing.1');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  color: theme('colors.text-secondary');
+}
+
+/* Unread counter pill — `features/chat/components/NavBadge.tsx` and the
+   conversation list. */
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: theme('spacing[0.5]') theme('spacing[1.5]');
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.primary');
+  color: theme('colors.text-inverse');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------
+ * Dropdown / action menu — `core/ui/Dropdown.tsx`.
+ * The default trigger uses `.dropdown__trigger`; custom triggers are cloned
+ * and keep their own styling.
+ * ---------------------------------------------------------------------------
+ */
+@keyframes dropdown-in {
+  from {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.dropdown__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: theme('spacing.2');
+  padding: theme('spacing.2') theme('spacing.4');
+  border: 1px solid theme('colors.border-default');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-high');
+  color: theme('colors.text-primary');
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+  transition:
+    border-color theme('transitionDuration.fast') ease,
+    background-color theme('transitionDuration.fast') ease;
+}
+
+.dropdown__trigger:hover:not(:disabled) {
+  border-color: theme('colors.border-strong');
+  background-color: theme('colors.surface-hover');
+}
+
+.dropdown__trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dropdown__chevron {
+  width: theme('spacing.4');
+  height: theme('spacing.4');
+  color: theme('colors.text-muted');
+  transition: transform theme('transitionDuration.fast') ease;
+}
+
+.dropdown__trigger[aria-expanded='true'] .dropdown__chevron {
+  transform: rotate(180deg);
+}
+
+.dropdown__menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: theme('zIndex.dropdown');
+  margin-top: theme('spacing[1.5]');
+  overflow: hidden;
+  border: 1px solid theme('colors.border-subtle');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-low');
+  box-shadow: theme('boxShadow.glass-lg');
+  animation: dropdown-in theme('transitionDuration.normal') ease-out;
+}
+
+.dropdown__menu--right {
+  right: 0;
+  left: auto;
+}
+
+.dropdown__list {
+  max-height: theme('maxHeight.menu');
+  overflow: auto;
+  padding: theme('spacing[1.5]') 0;
+}
+
+.dropdown__item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: theme('spacing.3');
+  padding: theme('spacing[2.5]') theme('spacing.4');
+  border: none;
+  background-color: transparent;
+  color: theme('colors.text-primary');
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+  text-align: left;
+  transition: background-color theme('transitionDuration.fast') ease,
+    color theme('transitionDuration.fast') ease;
+}
+
+.dropdown__item:hover:not(:disabled):not([aria-disabled='true']) {
+  background-color: theme('colors.surface-hover');
+}
+
+.dropdown__item[aria-selected='true'] {
+  background-color: theme('colors.primary-muted');
+  color: theme('colors.primary');
+}
+
+.dropdown__item--danger {
+  color: theme('colors.error');
+}
+
+.dropdown__item:disabled,
+.dropdown__item[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dropdown__item-icon {
+  width: theme('spacing.5');
+  height: theme('spacing.5');
+  flex-shrink: 0;
+}
+
+.dropdown__item-label {
+  flex: 1;
+}
+
+.dropdown__check {
+  width: theme('spacing.4');
+  height: theme('spacing.4');
+}
+
+/* ---------------------------------------------------------------------------
+ * Tabs — `core/ui/Tabs.tsx`.
+ * Looks: `--underline` (text tabs with a sage active underline, e.g. profile)
+ * · `--pill` (segmented buttons, e.g. feed/profile filters). Active state
+ * rides on `aria-selected='true'`.
+ * ---------------------------------------------------------------------------
+ */
+.tabs {
+  display: flex;
+  align-items: center;
+}
+
+.tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: theme('spacing.1');
+  border: none;
+  background-color: transparent;
+  color: theme('colors.text-secondary');
+  cursor: pointer;
+  transition:
+    color theme('transitionDuration.fast') ease,
+    background-color theme('transitionDuration.fast') ease,
+    border-color theme('transitionDuration.fast') ease;
+}
+
+.tabs__tab:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tabs--underline {
+  gap: theme('spacing.6');
+  border-bottom: 1px solid theme('colors.hairline');
+}
+
+.tabs--underline .tabs__tab {
+  position: relative;
+  padding: theme('spacing.2') theme('spacing.1');
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+  font-weight: 500;
+}
+
+.tabs--underline .tabs__tab::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: theme('borderRadius.pill');
+  background-color: transparent;
+  transition: background-color theme('transitionDuration.fast') ease;
+}
+
+.tabs--underline .tabs__tab:hover:not(:disabled):not([aria-selected='true']) {
+  color: theme('colors.text-primary');
+}
+
+.tabs--underline .tabs__tab[aria-selected='true'] {
+  color: theme('colors.text-primary');
+}
+
+.tabs--underline .tabs__tab[aria-selected='true']::after {
+  background-color: theme('colors.primary');
+}
+
+.tabs--pill {
+  gap: theme('spacing.2');
+}
+
+.tabs--pill .tabs__tab {
+  padding: theme('spacing.2') theme('spacing.4');
+  border: 1px solid theme('colors.border-default');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-high');
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+}
+
+.tabs--pill .tabs__tab:hover:not(:disabled):not([aria-selected='true']) {
+  border-color: theme('colors.border-strong');
+  color: theme('colors.text-primary');
+}
+
+.tabs--pill .tabs__tab[aria-selected='true'] {
+  border-color: theme('colors.primary');
+  background-color: theme('colors.primary');
+  color: theme('colors.text-inverse');
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------
+ * Video card — `core/ui/VideoCard.tsx` (profile/discover grid tile).
+ * Thumb aspect: `--video` (9:16, default) · `--card` (3:4, legacy grid).
+ * Overlays are `.overlay-badge` children; `.video-card--lift` keeps the
+ * legacy hover raise.
+ * ---------------------------------------------------------------------------
+ */
+.video-card {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-raised');
+  text-align: left;
+  transition:
+    border-color theme('transitionDuration.fast') ease,
+    background-color theme('transitionDuration.fast') ease,
+    transform theme('transitionDuration.fast') ease;
+}
+
+.video-card--interactive {
+  cursor: pointer;
+}
+
+.video-card--interactive:hover {
+  border-color: theme('colors.hairline-strong');
+  background-color: theme('colors.surface-elevated');
+}
+
+.video-card--lift:hover {
+  transform: translateY(-2px);
+}
+
+.video-card__thumb {
+  position: relative;
+  overflow: hidden;
+  background-color: theme('colors.surface-low');
+}
+
+.video-card__thumb--video {
+  aspect-ratio: theme('aspectRatio.video');
+}
+
+.video-card__thumb--card {
+  aspect-ratio: theme('aspectRatio.card');
+}
+
+.video-card__media {
+  width: 100%;
+  height: 100%;
+}
+
+.video-card__overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: theme('colors.overlay-meta');
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity theme('transitionDuration.fast') ease;
+}
+
+.video-card:hover .video-card__overlay,
+.video-card:focus-visible .video-card__overlay {
+  opacity: 1;
+}
+
+.video-card__body {
+  padding: theme('spacing.3');
+}
+
+.video-card__title {
+  display: block;
+  overflow: hidden;
+  font-size: theme('fontSize.body-sm[0]');
+  line-height: theme('fontSize.body-sm[1].lineHeight');
+  font-weight: 500;
+  color: theme('colors.text-primary');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-card__handle {
+  display: block;
+  overflow: hidden;
+  font-size: theme('fontSize.caption-sm[0]');
+  line-height: theme('fontSize.caption-sm[1].lineHeight');
+  color: theme('colors.text-secondary');
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: theme('spacing.2');
+  margin-top: theme('spacing.2');
+  padding-top: theme('spacing.2');
+  border-top: 1px solid theme('colors.hairline');
+}
+
+.video-card__views {
+  display: inline-flex;
+  align-items: center;
+  gap: theme('spacing.1');
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  color: theme('colors.text-secondary');
+}
+
+.video-card__tag {
+  font-size: theme('fontSize.caption-xs[0]');
+  line-height: theme('fontSize.caption-xs[1].lineHeight');
+  font-weight: 500;
+  color: theme('colors.primary');
+}
+
+/* ---------------------------------------------------------------------------
+ * Profile header basics — generic building blocks for the profile screen.
+ * `.profile-cover` is the decorative banner placeholder (no upload field
+ * exists yet); `.profile-avatar` overlaps it with a surface ring.
+ * ---------------------------------------------------------------------------
+ */
+.profile-cover {
+  display: block;
+  width: 100%;
+  height: theme('spacing.40');
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-image: linear-gradient(
+    135deg,
+    theme('colors.surface-high') 0%,
+    theme('colors.surface-low') 55%,
+    theme('colors.surface-raised') 100%
+  );
+}
+
+.profile-cover--sm { height: theme('spacing.24'); }
+.profile-cover--lg { height: theme('spacing.56'); }
+
+.profile-avatar {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  margin-top: calc(-1 * theme('spacing.12'));
+  border: 3px solid theme('colors.surface');
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.surface');
+  box-shadow: 0 0 0 1px theme('colors.hairline');
+}
+
+.profile-avatar__action {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: theme('spacing[1.5]');
+  border: none;
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.primary');
+  color: theme('colors.text-inverse');
+  box-shadow: 0 0 0 2px theme('colors.surface');
+  cursor: pointer;
+  transition: background-color theme('transitionDuration.fast') ease;
+}
+
+.profile-avatar__action:hover:not(:disabled) {
+  background-color: theme('colors.primary-hover');
+}
+
+.profile-avatar__action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------
+ * Skeleton & empty states.
+ * ---------------------------------------------------------------------------
+ */
+.skeleton {
+  border-radius: theme('borderRadius.DEFAULT');
+  background-color: theme('colors.surface-high');
+  animation: ds-pulse 1.5s ease-in-out infinite;
+}
+
+.skeleton--text {
+  width: 100%;
+  height: theme('spacing.3');
+  border-radius: theme('borderRadius.pill');
+}
+
+.skeleton--circle {
+  aspect-ratio: 1 / 1;
+  border-radius: theme('borderRadius.pill');
+}
+
+.skeleton--thumb {
+  width: 100%;
+  aspect-ratio: theme('aspectRatio.card');
+}
+
+.skeleton--thumb-video {
+  width: 100%;
+  aspect-ratio: theme('aspectRatio.video');
+}
+
+.skeleton-card {
+  overflow: hidden;
+  border: 1px solid theme('colors.hairline');
+  border-radius: theme('borderRadius.xl');
+  background-color: theme('colors.surface-raised');
+  animation: ds-pulse 1.5s ease-in-out infinite;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: theme('spacing.4');
+  min-height: theme('minHeight.75');
+  color: theme('colors.text-secondary');
+  text-align: center;
 }
 
 /* Thin scrollbar for scrollable panels (webkit) */

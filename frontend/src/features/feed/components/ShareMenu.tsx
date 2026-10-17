@@ -174,7 +174,7 @@ export function ShareMenu({ url, title, videoId, onClose, onShared }: ShareMenuP
           <strong className="text-body-md text-text-primary">{t('share.title')}</strong>
           <button
             aria-label={t('share.a11y.close')}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text-primary"
+            className="icon-btn"
             onClick={onClose}
             type="button"
           >

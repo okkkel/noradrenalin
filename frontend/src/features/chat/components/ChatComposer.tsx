@@ -74,7 +74,7 @@ export function ChatComposer({
           type="button"
           onClick={onOpenVideoPicker}
           disabled={disabled}
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary disabled:opacity-50"
+          className="icon-btn icon-btn--md"
           aria-label={t('chat.composer.send_video')}
           title={t('chat.composer.send_video')}
         >
@@ -93,7 +93,7 @@ export function ChatComposer({
         <button
           type="submit"
           disabled={disabled || value.trim().length === 0}
-          className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-text-inverse transition-colors hover:bg-primary-hover disabled:opacity-50"
+          className="icon-btn icon-btn--md icon-btn--primary"
           aria-label={t('chat.composer.send')}
           title={t('chat.composer.send')}
         >

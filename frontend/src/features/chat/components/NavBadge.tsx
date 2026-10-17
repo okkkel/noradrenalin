@@ -74,7 +74,7 @@ export function NavBadge({ className = '' }: NavBadgeProps) {
 
   return (
     <span
-      className={`px-1.5 py-0.5 text-caption-xs font-semibold text-text-inverse bg-primary rounded-full ${className}`}
+      className={`count-pill ${className}`.trim()}
       aria-label={t('chat.badge.unread')}
     >
       {label}

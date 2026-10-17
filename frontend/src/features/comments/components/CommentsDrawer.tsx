@@ -297,7 +297,7 @@ export function CommentsDrawer({ videoId, open, onClose, commentCount }: Comment
         <button
           type="button"
           onClick={onClose}
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
+          className="icon-btn"
           aria-label={t('comments.a11y.close')}
         >
           <Icon name="close" />
