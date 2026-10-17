@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT COALESCE(\n            (SELECT private_account FROM user_settings WHERE user_id = ?), 0\n        ) as \"private!: bool\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "private!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "124d1cf6c20d2d0ec2bc57704a30038413884e3a9f87bc62b5eacbc611bbbed5"
+}

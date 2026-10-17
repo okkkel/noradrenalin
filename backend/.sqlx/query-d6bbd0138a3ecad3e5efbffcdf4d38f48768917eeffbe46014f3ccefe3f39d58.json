@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE follow_requests\n        SET status = 'accepted', updated_at = CAST(strftime('%s','now') AS INTEGER)\n        WHERE requester_id = ? AND target_id = ?\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d6bbd0138a3ecad3e5efbffcdf4d38f48768917eeffbe46014f3ccefe3f39d58"
+}

@@ -707,3 +707,100 @@ async fn comment_creation_does_not_touch_legacy_counters() {
             .expect("comment count");
     assert_eq!(comment_count, 1);
 }
+
+/// Top-5 private accounts: comments of a locked video 404 for non-followers on
+/// both list and create; the owner and approved followers keep full access.
+#[tokio::test]
+async fn comments_are_locked_for_private_account_videos() {
+    let (state, pool) = test_env().await;
+    let creator = seed_user(&pool, Some("private.creator")).await;
+    let creator_uuid = Uuid::parse_str(&creator).unwrap();
+    let video = seed_video(&pool, &creator).await;
+    sqlx::query(
+        "INSERT INTO user_settings (user_id, private_account, updated_at) VALUES (?, 1, 0)",
+    )
+    .bind(&creator)
+    .execute(&pool)
+    .await
+    .expect("enable private account");
+    let stranger = seed_user(&pool, None).await;
+    let stranger_uuid = Uuid::parse_str(&stranger).unwrap();
+
+    // A stranger cannot list or create comments on the locked video.
+    let locked_list = service::list_comments(
+        &state,
+        stranger_uuid,
+        &video,
+        ListCommentsQuery {
+            sort: None,
+            cursor: None,
+            limit: None,
+        },
+    )
+    .await;
+    assert!(matches!(locked_list, Err(AppError::NotFound(_))));
+
+    let locked_create = service::create_comment(
+        &state,
+        stranger_uuid,
+        &video,
+        CreateCommentRequest {
+            body: "let me in".to_string(),
+            parent_id: None,
+            image_object_key: None,
+        },
+    )
+    .await;
+    assert!(matches!(
+        locked_create,
+        Err(CommentError::Api(AppError::NotFound(_)))
+    ));
+
+    // The owner can comment and list.
+    service::create_comment(
+        &state,
+        creator_uuid,
+        &video,
+        CreateCommentRequest {
+            body: "owner here".to_string(),
+            parent_id: None,
+            image_object_key: None,
+        },
+    )
+    .await
+    .expect("owner comment");
+    let owner_list = service::list_comments(
+        &state,
+        creator_uuid,
+        &video,
+        ListCommentsQuery {
+            sort: None,
+            cursor: None,
+            limit: None,
+        },
+    )
+    .await
+    .expect("owner list");
+    assert_eq!(owner_list.comments.len(), 1);
+
+    // An approved follower gets access as well.
+    sqlx::query("INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, 0)")
+        .bind(&stranger)
+        .bind(&creator)
+        .execute(&pool)
+        .await
+        .expect("follow edge");
+    let follower_list = service::list_comments(
+        &state,
+        stranger_uuid,
+        &video,
+        ListCommentsQuery {
+            sort: None,
+            cursor: None,
+            limit: None,
+        },
+    )
+    .await
+    .expect("follower list");
+    assert_eq!(follower_list.comments.len(), 1);
+}

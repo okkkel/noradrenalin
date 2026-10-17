@@ -31,11 +31,29 @@ pub const E2E_PUBLIC_KEY_ALG: &str = "ecdh-p256";
 pub const VIDEO_LIST_PAGE_DEFAULT: i64 = 20;
 pub const VIDEO_LIST_PAGE_MAX: i64 = 50;
 
+/// Relationship between the requesting viewer and a profile's owner.
+///
+/// `none` — no edge; `following` — the viewer is an approved follower;
+/// `requested` — the viewer has a pending follow request (private account);
+/// `incoming` — the owner has a pending follow request towards the viewer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FollowStatus {
+    None,
+    Following,
+    Requested,
+    Incoming,
+}
+
 /// Public user profile information.
 ///
 /// Wave 2 additions (see `CONTRACTS.md` addendum): `bio` and `hasPassword`
 /// (meaningful on `/me` only — `false` for other viewers) plus the P1
 /// `likesCount` stat (sum of `video_stats.like_count` over the user's videos).
+///
+/// Top-5 additions (private account): `followStatus` and `canViewContent`.
+/// When a private account is not visible to the viewer, `bio` answers `null`
+/// (name/@handle/avatar/counters stay visible — TikTok/Instagram style).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfile {
@@ -44,7 +62,7 @@ pub struct UserProfile {
     pub display_name: String,
     pub email: Option<String>,
     pub avatar_url: Option<String>,
-    /// Profile bio (`null` when unset).
+    /// Profile bio (`null` when unset **or** when the private account hides it).
     pub bio: Option<String>,
     pub created_at: String,
     pub videos_count: i64,
@@ -56,14 +74,24 @@ pub struct UserProfile {
     pub is_following: bool,
     /// Whether a password-based login exists for this user (admin_users row).
     pub has_password: bool,
+    /// Viewer-relative follow state (`none` | `following` | `requested` | `incoming`).
+    pub follow_status: FollowStatus,
+    /// Whether the viewer may see the account's content (bio/videos). Always
+    /// `true` for public accounts, the owner, and approved followers.
+    pub can_view_content: bool,
 }
 
 /// Response for user's videos (includes all statuses for authenticated user).
+///
+/// `canViewContent` mirrors the profile flag: when a private account is locked
+/// for the viewer the list is empty **and** the flag is `false` (chosen over a
+/// 403 so the client can render the profile gate uniformly from one shape).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UserVideosResponse {
     pub videos: Vec<FeedVideo>,
     pub total: usize,
+    pub can_view_content: bool,
 }
 
 /// Deserializes a nullable patch field: missing → `None`, `null` → `Some(None)`,
@@ -127,6 +155,9 @@ impl DmPolicy {
 }
 
 /// Response shape of `GET/PUT /api/users/me/settings`.
+///
+/// Top-5 playback additions: `autoplay` and `loop` (both default on) are the
+/// persisted playback toggles; `autoplayMuted` remains "start muted".
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UserSettingsDto {
@@ -137,9 +168,16 @@ pub struct UserSettingsDto {
     pub notify_email: bool,
     pub notify_mentions: bool,
     pub autoplay_muted: bool,
+    /// Autoplay videos in feeds (default `true`, TikTok-style).
+    pub autoplay: bool,
+    /// Loop the current video (default `true`).
+    pub r#loop: bool,
 }
 
 /// Partial update of `PUT /api/users/me/settings` (omitted fields unchanged).
+///
+/// Additive: old payloads without `autoplay`/`loop` keep working (both stay
+/// untouched); unknown/new fields are ignored by older servers.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateSettingsRequest {
@@ -157,6 +195,10 @@ pub struct UpdateSettingsRequest {
     pub notify_mentions: Option<bool>,
     #[serde(default)]
     pub autoplay_muted: Option<bool>,
+    #[serde(default)]
+    pub autoplay: Option<bool>,
+    #[serde(default)]
+    pub r#loop: Option<bool>,
 }
 
 /// Upload mode of the avatar presign answer.
@@ -274,6 +316,8 @@ mod tests {
             likes_count: 42,
             is_following: true,
             has_password: true,
+            follow_status: FollowStatus::Following,
+            can_view_content: true,
         };
 
         let json = serde_json::to_string(&profile).unwrap();
@@ -290,6 +334,58 @@ mod tests {
         assert!(json.contains("\"likesCount\":42"));
         assert!(json.contains("\"isFollowing\":true"));
         assert!(json.contains("\"hasPassword\":true"));
+        assert!(json.contains("\"followStatus\":\"following\""));
+        assert!(json.contains("\"canViewContent\":true"));
+    }
+
+    #[test]
+    fn test_follow_status_serialization() {
+        assert_eq!(
+            serde_json::to_string(&FollowStatus::None).unwrap(),
+            "\"none\""
+        );
+        assert_eq!(
+            serde_json::to_string(&FollowStatus::Requested).unwrap(),
+            "\"requested\""
+        );
+        let parsed: FollowStatus = serde_json::from_str("\"incoming\"").unwrap();
+        assert_eq!(parsed, FollowStatus::Incoming);
+        assert!(serde_json::from_str::<FollowStatus>("\"pending\"").is_err());
+        assert_eq!(
+            serde_json::to_string(&FollowStatus::Following).unwrap(),
+            "\"following\""
+        );
+    }
+
+    #[test]
+    fn test_settings_serialization_is_additive() {
+        // Old payloads (without autoplay/loop) still parse and leave the fields
+        // untouched; new payloads use the camelCase keys.
+        let old: UpdateSettingsRequest =
+            serde_json::from_str(r#"{"autoplayMuted":false,"dmPolicy":"friends"}"#).unwrap();
+        assert_eq!(old.autoplay, None);
+        assert_eq!(old.r#loop, None);
+
+        let new: UpdateSettingsRequest =
+            serde_json::from_str(r#"{"autoplay":false,"loop":false}"#).unwrap();
+        assert_eq!(new.autoplay, Some(false));
+        assert_eq!(new.r#loop, Some(false));
+
+        let dto = UserSettingsDto {
+            private_account: false,
+            dm_policy: DmPolicy::Everyone,
+            allow_downloads: true,
+            notify_push: true,
+            notify_email: false,
+            notify_mentions: true,
+            autoplay_muted: true,
+            autoplay: true,
+            r#loop: true,
+        };
+        let json = serde_json::to_string(&dto).unwrap();
+        assert!(json.contains("\"autoplay\":true"), "{json}");
+        assert!(json.contains("\"loop\":true"), "{json}");
+        assert!(json.contains("\"autoplayMuted\":true"), "{json}");
     }
 
     #[test]

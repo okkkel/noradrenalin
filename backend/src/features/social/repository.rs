@@ -2,7 +2,8 @@ use sqlx::SqlitePool;
 use tracing::{debug, instrument};
 
 use crate::features::content::types::VideoAuthor;
-use crate::features::social::types::{FriendRequestItem, UserSearchItem};
+use crate::features::social::types::{FollowRequestItem, FriendRequestItem, UserSearchItem};
+use crate::features::users::types::FollowStatus;
 
 /// One entry of the followers/following list: the profile mini plus the
 /// keyset column (`follows.created_at`) needed to build the page cursor.
@@ -35,11 +36,12 @@ pub struct FriendshipRow {
     pub requested_by: String,
 }
 
-/// Returns whether a user row exists.
+/// Returns whether an **active** user row exists (soft-deleted rows answer
+/// `false`, matching the 404 semantics of `GET /api/users/{id}`).
 #[instrument(skip(pool))]
 pub async fn user_exists(pool: &SqlitePool, user_id: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT EXISTS(SELECT 1 FROM users WHERE id = ?) as "exists!: bool""#,
+        r#"SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL) as "exists!: bool""#,
         user_id
     )
     .fetch_one(pool)
@@ -47,6 +49,9 @@ pub async fn user_exists(pool: &SqlitePool, user_id: &str) -> Result<bool, sqlx:
 }
 
 /// Creates a follow edge; a no-op when it already exists (idempotent).
+///
+/// Top-5: a pending follow request for the same direction is resolved to
+/// `accepted` (direct follow wins when the target is public / became public).
 #[instrument(skip(pool))]
 pub async fn follow(pool: &SqlitePool, follower_id: &str, following_id: &str) -> Result<(), sqlx::Error> {
     sqlx::query!(
@@ -59,6 +64,19 @@ pub async fn follow(pool: &SqlitePool, follower_id: &str, following_id: &str) ->
     )
     .execute(pool)
     .await?;
+
+    sqlx::query!(
+        r#"
+        UPDATE follow_requests
+        SET status = 'accepted', updated_at = CAST(strftime('%s','now') AS INTEGER)
+        WHERE requester_id = ? AND target_id = ? AND status = 'pending'
+        "#,
+        follower_id,
+        following_id
+    )
+    .execute(pool)
+    .await?;
+
     Ok(())
 }
 
@@ -88,6 +106,278 @@ pub async fn count_followers(pool: &SqlitePool, user_id: &str) -> Result<i64, sq
     )
     .fetch_one(pool)
     .await
+}
+
+/// Whether `follower_id` has an approved follow edge towards `following_id`.
+#[instrument(skip(pool))]
+pub async fn is_following(
+    pool: &SqlitePool,
+    follower_id: &str,
+    following_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS(
+            SELECT 1 FROM follows WHERE follower_id = ? AND following_id = ?
+        ) as "exists!: bool"
+        "#,
+        follower_id,
+        following_id
+    )
+    .fetch_one(pool)
+    .await
+}
+
+/// Whether the target account has `private_account` enabled (default `false`
+/// when the user never opened the settings row).
+#[instrument(skip(pool))]
+pub async fn private_account_enabled(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT COALESCE(
+            (SELECT private_account FROM user_settings WHERE user_id = ?), 0
+        ) as "private!: bool"
+        "#,
+        user_id
+    )
+    .fetch_one(pool)
+    .await
+}
+
+/// Viewer-relative follow state of `target_id`, one query for all three edges.
+#[instrument(skip(pool))]
+pub async fn follow_status(
+    pool: &SqlitePool,
+    viewer_id: &str,
+    target_id: &str,
+) -> Result<FollowStatus, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT
+            EXISTS(
+                SELECT 1 FROM follows
+                WHERE follower_id = ? AND following_id = ?
+            ) as "following!: bool",
+            EXISTS(
+                SELECT 1 FROM follow_requests
+                WHERE requester_id = ? AND target_id = ? AND status = 'pending'
+            ) as "requested!: bool",
+            EXISTS(
+                SELECT 1 FROM follow_requests
+                WHERE requester_id = ? AND target_id = ? AND status = 'pending'
+            ) as "incoming!: bool"
+        "#,
+        viewer_id,
+        target_id,
+        viewer_id,
+        target_id,
+        target_id,
+        viewer_id
+    )
+    .fetch_one(pool)
+    .await?;
+
+    Ok(if row.following {
+        FollowStatus::Following
+    } else if row.requested {
+        FollowStatus::Requested
+    } else if row.incoming {
+        FollowStatus::Incoming
+    } else {
+        FollowStatus::None
+    })
+}
+
+/// Stored state of a directed follow request.
+#[derive(Debug)]
+pub struct FollowRequestRow {
+    pub status: String,
+}
+
+/// Loads the follow request row for a directed pair, if any.
+#[instrument(skip(pool))]
+pub async fn find_follow_request(
+    pool: &SqlitePool,
+    requester_id: &str,
+    target_id: &str,
+) -> Result<Option<FollowRequestRow>, sqlx::Error> {
+    let row = sqlx::query!(
+        "SELECT status FROM follow_requests WHERE requester_id = ? AND target_id = ?",
+        requester_id,
+        target_id
+    )
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|row| FollowRequestRow { status: row.status }))
+}
+
+/// Opens (or re-opens) a pending follow request.
+///
+/// Idempotent via the `(requester_id, target_id)` primary key: a pending row
+/// stays pending (timestamp kept); a declined row is re-opened (the requester
+/// may ask again). The upsert also makes concurrent duplicate requests
+/// harmless — the second call cannot violate the unique constraint.
+#[instrument(skip(pool))]
+pub async fn open_follow_request(
+    pool: &SqlitePool,
+    requester_id: &str,
+    target_id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO follow_requests (requester_id, target_id, status, created_at, updated_at)
+        VALUES (?, ?, 'pending', CAST(strftime('%s','now') AS INTEGER), CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(requester_id, target_id) DO UPDATE SET
+            status = 'pending',
+            updated_at = excluded.updated_at
+        "#,
+        requester_id,
+        target_id
+    )
+    .execute(pool)
+    .await?;
+
+    debug!(requester_id = %requester_id, target_id = %target_id, "Social repository: follow request opened");
+    Ok(())
+}
+
+/// Removes the follow request row of a directed pair (cancel/unfollow).
+///
+/// Deletes pending **and** historical (accepted/declined) rows: after an
+/// explicit unfollow a re-follow must start from scratch (fresh request for
+/// private accounts), Instagram-style.
+#[instrument(skip(pool))]
+pub async fn cancel_follow_request(
+    pool: &SqlitePool,
+    requester_id: &str,
+    target_id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM follow_requests WHERE requester_id = ? AND target_id = ?",
+        requester_id,
+        target_id
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Sets the status of an existing follow request row (accept/decline).
+#[instrument(skip(pool))]
+pub async fn set_follow_request_status(
+    pool: &SqlitePool,
+    requester_id: &str,
+    target_id: &str,
+    status: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        UPDATE follow_requests
+        SET status = ?, updated_at = CAST(strftime('%s','now') AS INTEGER)
+        WHERE requester_id = ? AND target_id = ?
+        "#,
+        status,
+        requester_id,
+        target_id
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Accepts a pending follow request: materialises the `follows` edge and marks
+/// the request `accepted` — both writes in one transaction so an accepted
+/// request can never exist without its follow edge (and vice versa a crash
+/// cannot create an edge without an accepted request).
+#[instrument(skip(pool))]
+pub async fn accept_follow_request(
+    pool: &SqlitePool,
+    requester_id: &str,
+    target_id: &str,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+
+    sqlx::query!(
+        r#"
+        INSERT OR IGNORE INTO follows (follower_id, following_id, created_at)
+        VALUES (?, ?, CAST(strftime('%s','now') AS INTEGER))
+        "#,
+        requester_id,
+        target_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query!(
+        r#"
+        UPDATE follow_requests
+        SET status = 'accepted', updated_at = CAST(strftime('%s','now') AS INTEGER)
+        WHERE requester_id = ? AND target_id = ?
+        "#,
+        requester_id,
+        target_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Lists incoming pending follow requests for `target_id` (newest first).
+///
+/// Banned and soft-deleted requesters are filtered out — their requests can no
+/// longer be accepted meaningfully.
+#[instrument(skip(pool))]
+pub async fn list_incoming_follow_requests(
+    pool: &SqlitePool,
+    target_id: &str,
+) -> Result<Vec<FollowRequestItem>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT
+            u.id,
+            u.username,
+            u.name AS display_name,
+            u.picture_url AS avatar_url,
+            EXISTS(
+                SELECT 1 FROM follows me
+                WHERE me.follower_id = ? AND me.following_id = u.id
+            ) AS "is_following!: bool",
+            fr.created_at
+        FROM follow_requests fr
+        JOIN users u ON u.id = fr.requester_id
+        WHERE fr.target_id = ?
+          AND fr.status = 'pending'
+          AND u.is_banned = 0
+          AND u.deleted_at IS NULL
+        ORDER BY fr.created_at DESC, u.id ASC
+        "#,
+        target_id,
+        target_id
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| FollowRequestItem {
+            user: VideoAuthor {
+                id: row.id,
+                username: row.username,
+                display_name: row.display_name,
+                avatar_url: row.avatar_url,
+                is_following: Some(row.is_following),
+            },
+            created_at: chrono::DateTime::from_timestamp(row.created_at, 0)
+                .map(|dt| dt.to_rfc3339())
+                .unwrap_or_else(|| row.created_at.to_string()),
+        })
+        .collect())
 }
 
 /// Lists a page of followers of `user_id` (users that follow them).

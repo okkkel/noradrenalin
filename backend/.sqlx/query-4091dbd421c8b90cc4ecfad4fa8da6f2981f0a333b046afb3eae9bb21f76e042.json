@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE user_settings SET\n            private_account = CASE WHEN ? THEN ? ELSE private_account END,\n            dm_policy = CASE WHEN ? THEN ? ELSE dm_policy END,\n            allow_downloads = CASE WHEN ? THEN ? ELSE allow_downloads END,\n            notify_push = CASE WHEN ? THEN ? ELSE notify_push END,\n            notify_email = CASE WHEN ? THEN ? ELSE notify_email END,\n            notify_mentions = CASE WHEN ? THEN ? ELSE notify_mentions END,\n            autoplay_muted = CASE WHEN ? THEN ? ELSE autoplay_muted END,\n            autoplay = CASE WHEN ? THEN ? ELSE autoplay END,\n            \"loop\" = CASE WHEN ? THEN ? ELSE \"loop\" END,\n            updated_at = ?\n        WHERE user_id = ?\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 20
+    },
+    "nullable": []
+  },
+  "hash": "4091dbd421c8b90cc4ecfad4fa8da6f2981f0a333b046afb3eae9bb21f76e042"
+}

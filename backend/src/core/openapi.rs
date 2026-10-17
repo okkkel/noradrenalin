@@ -59,6 +59,10 @@ use utoipa::OpenApi;
         crate::features::social::handler::list_followers,
         crate::features::social::handler::list_following,
         crate::features::social::handler::search_users,
+        // Follow requests / private accounts (top-5 follow-up)
+        crate::features::social::handler::list_follow_requests,
+        crate::features::social::handler::accept_follow_request,
+        crate::features::social::handler::decline_follow_request,
         crate::features::social::handler::list_friends,
         crate::features::social::handler::list_friend_requests,
         crate::features::social::handler::send_friend_request,
@@ -126,6 +130,10 @@ use utoipa::OpenApi;
             crate::features::comments::types::ImagePresignResponse,
             // Social graph / friends (wave 1)
             crate::features::social::types::FollowResponse,
+            crate::features::social::types::FollowRequestItem,
+            crate::features::social::types::FollowRequestsResponse,
+            crate::features::social::types::FollowRequestStatusResponse,
+            crate::features::users::types::FollowStatus,
             crate::features::social::types::UserListResponse,
             crate::features::social::types::UserSearchItem,
             crate::features::social::types::FriendRequestItem,

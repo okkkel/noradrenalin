@@ -104,6 +104,8 @@ pub struct ScoredFeedVideo {
 /// - `interest_match` sums the viewer's `user_interests` weights for the
 ///   video's normalised tags.
 /// - `following_only` restricts to creators the viewer follows (F3-2).
+/// - Top-5 private accounts: videos of `private_account = 1` creators are only
+///   included for the creator itself and approved followers.
 /// - Tags come from `video_tags` (never JSON1); counters from `video_stats`.
 #[instrument(skip(pool, weights, cursor))]
 pub async fn get_ranked_feed(
@@ -176,6 +178,17 @@ pub async fn get_ranked_feed(
               AND (? IS NULL OR v.creator_id IN (
                   SELECT following_id FROM follows WHERE follower_id = ?
               ))
+              AND (
+                  COALESCE((
+                      SELECT us.private_account FROM user_settings us
+                      WHERE us.user_id = u.id
+                  ), 0) = 0
+                  OR u.id = ?
+                  OR EXISTS (
+                      SELECT 1 FROM follows pf
+                      WHERE pf.follower_id = ? AND pf.following_id = u.id
+                  )
+              )
         ),
         ranked AS (
             SELECT
@@ -218,6 +231,8 @@ pub async fn get_ranked_feed(
         ref_ts,
         following_filter,
         viewer_id,
+        viewer_id,
+        viewer_id,
         RECENCY_WEIGHT,
         weights.like,
         weights.watch,
@@ -256,6 +271,9 @@ pub async fn get_ranked_feed(
 ///
 /// Keyset pagination on `(created_at, id)` DESC; `pattern` must already be an
 /// escaped `%…%` LIKE pattern (the service builds it).
+///
+/// Top-5 private accounts: hits from `private_account = 1` creators are only
+/// returned to the creator itself and approved followers.
 #[instrument(skip(pool, pattern))]
 pub async fn search_videos(
     pool: &SqlitePool,
@@ -314,6 +332,17 @@ pub async fn search_videos(
                 WHERE vt3.video_id = v.id AND vt3.tag LIKE ? ESCAPE '\'
             )
           )
+          AND (
+            COALESCE((
+                SELECT us.private_account FROM user_settings us
+                WHERE us.user_id = u.id
+            ), 0) = 0
+            OR u.id = ?
+            OR EXISTS (
+                SELECT 1 FROM follows pf
+                WHERE pf.follower_id = ? AND pf.following_id = u.id
+            )
+          )
           AND (? IS NULL OR v.created_at < ? OR (v.created_at = ? AND v.id < ?))
         ORDER BY v.created_at DESC, v.id DESC
         LIMIT ?
@@ -322,6 +351,8 @@ pub async fn search_videos(
         pattern,
         pattern,
         pattern,
+        viewer_id,
+        viewer_id,
         cursor_ts,
         cursor_ts,
         cursor_ts,
@@ -407,7 +438,9 @@ impl ListedRow {
 /// Keyset pagination on `(saved_videos.created_at, video_id)` DESC (the feed's
 /// `(created_at, id)` pattern, aged by the *save* timestamp). Video visibility
 /// rules mirror the feed: ready + public, active (unbanned, not deleted)
-/// creators; counters come from `video_stats`, tags from `video_tags`.
+/// creators, private-account videos only when the list owner is the creator or
+/// an approved follower; counters come from `video_stats`, tags from
+/// `video_tags`.
 #[instrument(skip(pool, cursor))]
 pub async fn list_saved_videos(
     pool: &SqlitePool,
@@ -456,10 +489,23 @@ pub async fn list_saved_videos(
           AND v.visibility = 'public'
           AND u.is_banned = 0
           AND u.deleted_at IS NULL
+          AND (
+            COALESCE((
+                SELECT us.private_account FROM user_settings us
+                WHERE us.user_id = u.id
+            ), 0) = 0
+            OR u.id = ?
+            OR EXISTS (
+                SELECT 1 FROM follows pf
+                WHERE pf.follower_id = ? AND pf.following_id = u.id
+            )
+          )
           AND (? IS NULL OR sv.created_at < ? OR (sv.created_at = ? AND v.id < ?))
         ORDER BY sv.created_at DESC, v.id DESC
         LIMIT ?
         "#,
+        user_id,
+        user_id,
         user_id,
         cursor_ts,
         cursor_ts,
@@ -527,10 +573,23 @@ pub async fn list_liked_videos(
           AND v.visibility = 'public'
           AND u.is_banned = 0
           AND u.deleted_at IS NULL
+          AND (
+            COALESCE((
+                SELECT us.private_account FROM user_settings us
+                WHERE us.user_id = u.id
+            ), 0) = 0
+            OR u.id = ?
+            OR EXISTS (
+                SELECT 1 FROM follows pf
+                WHERE pf.follower_id = ? AND pf.following_id = u.id
+            )
+          )
           AND (? IS NULL OR l.created_at < ? OR (l.created_at = ? AND v.id < ?))
         ORDER BY l.created_at DESC, v.id DESC
         LIMIT ?
         "#,
+        user_id,
+        user_id,
         user_id,
         cursor_ts,
         cursor_ts,
@@ -551,6 +610,9 @@ pub async fn list_liked_videos(
 ///
 /// Each row: tag, number of videos carrying it, summed views of those videos.
 /// Ordered by views (then video count, then tag) — stable across ties.
+///
+/// Top-5 private accounts: trends have no viewer context, so videos from
+/// `private_account = 1` creators are excluded entirely.
 #[instrument(skip(pool))]
 pub async fn get_trending_tags(
     pool: &SqlitePool,
@@ -569,6 +631,10 @@ pub async fn get_trending_tags(
         WHERE v.status = 'ready'
           AND v.visibility = 'public'
           AND v.created_at >= ?
+          AND COALESCE((
+              SELECT us.private_account FROM user_settings us
+              WHERE us.user_id = v.creator_id
+          ), 0) = 0
         GROUP BY vt.tag
         ORDER BY view_count DESC, video_count DESC, vt.tag ASC
         LIMIT ?
@@ -800,6 +866,47 @@ mod tests {
         .execute(pool)
         .await
         .expect("seed follow");
+    }
+
+    /// Enables the private-account flag for `user_id` (`user_settings` upsert).
+    async fn seed_private(pool: &SqlitePool, user_id: &str) {
+        sqlx::query!(
+            r#"
+            INSERT INTO user_settings (user_id, private_account, updated_at)
+            VALUES (?, 1, 0)
+            ON CONFLICT(user_id) DO UPDATE SET private_account = 1
+            "#,
+            user_id
+        )
+        .execute(pool)
+        .await
+        .expect("enable private account");
+    }
+
+    /// Inserts a `saved_videos` membership row.
+    async fn seed_saved(pool: &SqlitePool, user_id: &str, video_id: &str, created_at: i64) {
+        sqlx::query!(
+            "INSERT INTO saved_videos (user_id, video_id, created_at) VALUES (?, ?, ?)",
+            user_id,
+            video_id,
+            created_at
+        )
+        .execute(pool)
+        .await
+        .expect("seed saved");
+    }
+
+    /// Inserts a `likes` membership row.
+    async fn seed_like(pool: &SqlitePool, user_id: &str, video_id: &str, created_at: i64) {
+        sqlx::query!(
+            "INSERT INTO likes (video_id, user_id, created_at) VALUES (?, ?, ?)",
+            video_id,
+            user_id,
+            created_at
+        )
+        .execute(pool)
+        .await
+        .expect("seed like");
     }
 
     async fn seed_watch_time(pool: &SqlitePool, user_id: &str, video_id: &str, ms: i64) {
@@ -1193,5 +1300,152 @@ mod tests {
             .collect();
         ids.sort();
         assert_eq!(ids, vec!["v1", "v2"], "both matches, no duplicates");
+    }
+
+    /// Top-5 private accounts: the ranked feed hides a private creator's videos
+    /// from strangers, but keeps them for the owner and approved followers.
+    #[sqlx::test]
+    async fn test_ranked_feed_filters_private_accounts(pool: SqlitePool) {
+        seed_user(&pool, "viewer").await;
+        seed_user(&pool, "creator").await;
+        seed_video(&pool, "v-private", "creator", REF_TS - 100, 10).await;
+        seed_private(&pool, "creator").await;
+
+        let stranger_feed = get_ranked_feed(
+            &pool,
+            "viewer",
+            false,
+            FeedWeights::default(),
+            REF_TS,
+            None,
+            "http://test",
+            10,
+        )
+        .await
+        .expect("stranger feed");
+        assert!(
+            stranger_feed
+                .iter()
+                .all(|entry| entry.video.id != "v-private"),
+            "strangers must not see private-account videos in the feed"
+        );
+
+        seed_follow(&pool, "viewer", "creator", REF_TS - 500).await;
+        let follower_feed = get_ranked_feed(
+            &pool,
+            "viewer",
+            false,
+            FeedWeights::default(),
+            REF_TS,
+            None,
+            "http://test",
+            10,
+        )
+        .await
+        .expect("follower feed");
+        assert!(
+            follower_feed
+                .iter()
+                .any(|entry| entry.video.id == "v-private"),
+            "approved followers must see the private video"
+        );
+
+        let owner_feed = get_ranked_feed(
+            &pool,
+            "creator",
+            false,
+            FeedWeights::default(),
+            REF_TS,
+            None,
+            "http://test",
+            10,
+        )
+        .await
+        .expect("owner feed");
+        assert!(
+            owner_feed.iter().any(|entry| entry.video.id == "v-private"),
+            "the owner always sees their own videos"
+        );
+    }
+
+    /// Search hides private-account hits from strangers; followers get them.
+    #[sqlx::test]
+    async fn test_search_filters_private_accounts(pool: SqlitePool) {
+        seed_user(&pool, "viewer").await;
+        seed_user(&pool, "creator").await;
+        seed_video(&pool, "v-private", "creator", REF_TS - 100, 10).await;
+        seed_private(&pool, "creator").await;
+
+        let pattern = "%Video%";
+        let stranger_hits = search_videos(&pool, "viewer", pattern, None, "http://test", 10)
+            .await
+            .expect("stranger search");
+        assert!(
+            stranger_hits.is_empty(),
+            "private-account videos must not surface in search"
+        );
+
+        seed_follow(&pool, "viewer", "creator", REF_TS - 500).await;
+        let follower_hits = search_videos(&pool, "viewer", pattern, None, "http://test", 10)
+            .await
+            .expect("follower search");
+        assert_eq!(follower_hits.len(), 1);
+        assert_eq!(follower_hits[0].id, "v-private");
+    }
+
+    /// Saved/liked lists apply the same private-account gate as the feed.
+    #[sqlx::test]
+    async fn test_saved_and_liked_lists_filter_private_creators(pool: SqlitePool) {
+        seed_user(&pool, "viewer").await;
+        seed_user(&pool, "creator").await;
+        seed_video(&pool, "v-private", "creator", REF_TS - 100, 10).await;
+        seed_private(&pool, "creator").await;
+        seed_saved(&pool, "viewer", "v-private", 100).await;
+        seed_like(&pool, "viewer", "v-private", 100).await;
+
+        let saved = list_saved_videos(&pool, "viewer", None, "http://test", 10)
+            .await
+            .expect("saved");
+        assert!(
+            saved.is_empty(),
+            "locked private videos leave the saved list"
+        );
+        let liked = list_liked_videos(&pool, "viewer", None, "http://test", 10)
+            .await
+            .expect("liked");
+        assert!(
+            liked.is_empty(),
+            "locked private videos leave the liked list"
+        );
+
+        seed_follow(&pool, "viewer", "creator", REF_TS - 500).await;
+        let saved = list_saved_videos(&pool, "viewer", None, "http://test", 10)
+            .await
+            .expect("saved as follower");
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].video.id, "v-private");
+        let liked = list_liked_videos(&pool, "viewer", None, "http://test", 10)
+            .await
+            .expect("liked as follower");
+        assert_eq!(liked.len(), 1);
+        assert_eq!(liked[0].video.id, "v-private");
+    }
+
+    /// Trends have no viewer context: private-account videos are excluded
+    /// entirely.
+    #[sqlx::test]
+    async fn test_trending_tags_exclude_private_accounts(pool: SqlitePool) {
+        seed_user(&pool, "creator").await;
+        seed_video(&pool, "v-private", "creator", REF_TS - 100, 10).await;
+        seed_tag(&pool, "v-private", "secret").await;
+        seed_private(&pool, "creator").await;
+
+        let trends = get_trending_tags(&pool, REF_TS - 1000, 10)
+            .await
+            .expect("trends");
+        assert!(
+            trends.is_empty(),
+            "private-account tags must not trend: {trends:?}"
+        );
     }
 }

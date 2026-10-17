@@ -387,7 +387,7 @@ async fn reactions_and_views_for_unknown_video_return_not_found() {
         Err(crate::core::error::AppError::NotFound(_))
     ));
     assert!(matches!(
-        service::video_detail(&state, missing).await,
+        service::video_detail(&state, missing, None).await,
         Err(crate::core::error::AppError::NotFound(_))
     ));
 }
@@ -417,7 +417,9 @@ async fn video_detail_returns_the_feed_shape_with_tags_and_counters() {
     .await
     .expect("like");
 
-    let detail = service::video_detail(&state, &video).await.expect("detail");
+    let detail = service::video_detail(&state, &video, None)
+        .await
+        .expect("detail");
     assert_eq!(detail.id, video);
     assert_eq!(detail.title, "Test video");
     assert_eq!(detail.tags, vec!["cats".to_string(), "kittens".to_string()]);
@@ -655,4 +657,111 @@ async fn saving_an_unknown_video_maps_to_not_found() {
         service::save_video(&state, Uuid::new_v4(), missing, false).await,
         Err(crate::core::error::AppError::NotFound(_))
     ));
+}
+
+// --- Top-5: private-account gating ------------------------------------------
+
+/// The public deep-link detail hides private-account videos from everyone but
+/// the owner and approved followers (404, so the stream URL never leaks).
+#[tokio::test]
+async fn video_detail_gates_private_account_videos() {
+    let (state, pool) = test_env().await;
+    let creator = seed_user(&pool, Some("private.creator")).await;
+    let video = seed_video(&pool, &creator).await;
+    sqlx::query(
+        "INSERT INTO user_settings (user_id, private_account, updated_at) VALUES (?, 1, 0)",
+    )
+    .bind(&creator)
+    .execute(&pool)
+    .await
+    .expect("enable private account");
+    let stranger = seed_user(&pool, None).await;
+
+    // Anonymous or logged-in strangers see a 404 (identical to unknown ids).
+    assert!(matches!(
+        service::video_detail(&state, &video, None).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service::video_detail(&state, &video, Some(&stranger)).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+
+    // A pending follow request is not an approval.
+    sqlx::query(
+        "INSERT INTO follow_requests (requester_id, target_id, status, created_at, updated_at)
+         VALUES (?, ?, 'pending', 0, 0)",
+    )
+    .bind(&stranger)
+    .bind(&creator)
+    .execute(&pool)
+    .await
+    .expect("pending request");
+    assert!(matches!(
+        service::video_detail(&state, &video, Some(&stranger)).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+
+    // The owner and approved followers get the payload.
+    let owner_detail = service::video_detail(&state, &video, Some(&creator))
+        .await
+        .expect("owner sees own video");
+    assert_eq!(owner_detail.id, video);
+
+    sqlx::query("INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, 0)")
+        .bind(&stranger)
+        .bind(&creator)
+        .execute(&pool)
+        .await
+        .expect("follow edge");
+    let follower_detail = service::video_detail(&state, &video, Some(&stranger))
+        .await
+        .expect("follower sees the video");
+    assert_eq!(follower_detail.id, video);
+}
+
+/// `is_active_viewer` accepts only real, unbanned, non-deleted accounts — the
+/// handler resolves the optional bearer viewer through it.
+#[tokio::test]
+async fn active_viewer_rejects_banned_and_deleted_accounts() {
+    let pool = test_pool().await;
+
+    let active = seed_user(&pool, None).await;
+    assert!(
+        repository::is_active_viewer(&pool, &active)
+            .await
+            .expect("lookup")
+    );
+    assert!(
+        !repository::is_active_viewer(&pool, "no-such-user")
+            .await
+            .expect("lookup"),
+        "unknown users are never viewers"
+    );
+
+    let banned = seed_user(&pool, None).await;
+    sqlx::query("UPDATE users SET is_banned = 1 WHERE id = ?")
+        .bind(&banned)
+        .execute(&pool)
+        .await
+        .expect("ban");
+    assert!(
+        !repository::is_active_viewer(&pool, &banned)
+            .await
+            .expect("lookup"),
+        "banned users must not unlock private content"
+    );
+
+    let deleted = seed_user(&pool, None).await;
+    sqlx::query("UPDATE users SET deleted_at = 999 WHERE id = ?")
+        .bind(&deleted)
+        .execute(&pool)
+        .await
+        .expect("soft delete");
+    assert!(
+        !repository::is_active_viewer(&pool, &deleted)
+            .await
+            .expect("lookup"),
+        "soft-deleted users must not unlock private content"
+    );
 }

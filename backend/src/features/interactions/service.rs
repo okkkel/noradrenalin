@@ -126,8 +126,18 @@ pub async fn video_stats(
 }
 
 /// Public video metadata for deep links (share target of `/video/{id}`).
-pub async fn video_detail(state: &AppState, video_id: &str) -> Result<FeedVideo, AppError> {
-    let mut video = repository::get_video_detail(&state.db, video_id)
+///
+/// Top-5 private accounts: the route stays public, but `viewer_id` (best-effort
+/// from the `Authorization` header, resolved by the handler) decides whether a
+/// private-account video is visible.  Without a viewer — or for a viewer who is
+/// neither the creator nor an approved follower — the repository returns `None`
+/// and the response is a 404 so the stream URL never leaks.
+pub async fn video_detail(
+    state: &AppState,
+    video_id: &str,
+    viewer_id: Option<&str>,
+) -> Result<FeedVideo, AppError> {
+    let mut video = repository::get_video_detail(&state.db, video_id, viewer_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
 

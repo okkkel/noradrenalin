@@ -70,17 +70,43 @@ pub struct CommentMeta {
     pub status: String,
 }
 
-/// Returns whether the given video row exists.
-pub async fn video_exists(pool: &SqlitePool, video_id: &str) -> Result<bool, sqlx::Error> {
-    let exists = sqlx::query!(
-        r#"SELECT EXISTS(SELECT 1 FROM videos WHERE id = ?) as "exists!: bool""#,
-        video_id
+/// Whether `video_id` exists and is visible to `viewer_id`.
+///
+/// Top-5 private accounts: a video of a `private_account = 1` creator is only
+/// visible to the creator itself and approved followers. Unknown videos and
+/// locked private videos both resolve to `false`, so the comment endpoints can
+/// answer 404 uniformly and never leak comment content of locked videos.
+pub async fn video_visible_to(
+    pool: &SqlitePool,
+    video_id: &str,
+    viewer_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let visible = sqlx::query_scalar!(
+        r#"SELECT EXISTS(
+            SELECT 1
+            FROM videos v
+            JOIN users u ON u.id = v.creator_id
+            WHERE v.id = ?
+              AND (
+                COALESCE((
+                    SELECT us.private_account FROM user_settings us
+                    WHERE us.user_id = u.id
+                ), 0) = 0
+                OR u.id = ?
+                OR EXISTS (
+                    SELECT 1 FROM follows f
+                    WHERE f.follower_id = ? AND f.following_id = u.id
+                )
+              )
+        ) as "exists!: bool""#,
+        video_id,
+        viewer_id,
+        viewer_id
     )
     .fetch_one(pool)
-    .await?
-    .exists;
+    .await?;
 
-    Ok(exists)
+    Ok(visible)
 }
 
 /// Loads ownership/video/status metadata for one comment.

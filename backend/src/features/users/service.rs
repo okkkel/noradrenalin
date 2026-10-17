@@ -32,23 +32,44 @@ pub async fn get_my_profile(
 }
 
 /// Retrieves all videos for a user.
-/// If `is_owner` is true, includes all video statuses. Otherwise, only public/ready videos
-/// of active users (404 otherwise).
+///
+/// `viewer_id == Some(user_id)` is the owner: all statuses, always visible.
+/// For foreign viewers the profile's private-account gate applies: when the
+/// viewer is not an approved follower the response is an **empty list with
+/// `canViewContent: false`** (chosen over a 403 so the client can render the
+/// profile gate uniformly from one shape; the profile endpoint answers the
+/// same flag on 200). Unknown/soft-deleted users answer 404.
 /// `public_app_url` is used to build absolute share links (with dev fallback).
 pub async fn get_user_videos(
     pool: &sqlx::SqlitePool,
     user_id: &str,
-    is_owner: bool,
+    viewer_id: Option<&str>,
     public_app_url: Option<&str>,
 ) -> Result<UserVideosResponse, UsersError> {
-    if !is_owner && !repository::active_user_exists(pool, user_id).await? {
-        return Err(UsersError::NotFound("User not found".to_string()));
+    let is_owner = viewer_id == Some(user_id);
+
+    if !is_owner {
+        match repository::user_content_visibility(pool, user_id, viewer_id).await? {
+            None => return Err(UsersError::NotFound("User not found".to_string())),
+            Some(false) => {
+                return Ok(UserVideosResponse {
+                    videos: Vec::new(),
+                    total: 0,
+                    can_view_content: false,
+                });
+            }
+            Some(true) => {}
+        }
     }
 
     let share_base = content_repository::resolve_public_base_url(public_app_url);
     let videos = repository::get_user_videos(pool, user_id, is_owner, &share_base).await?;
     let total = videos.len();
-    Ok(UserVideosResponse { videos, total })
+    Ok(UserVideosResponse {
+        videos,
+        total,
+        can_view_content: true,
+    })
 }
 
 /// Validates and applies a partial profile update, returning the fresh profile.
@@ -269,6 +290,8 @@ pub async fn update_settings(
         notify_email: request.notify_email,
         notify_mentions: request.notify_mentions,
         autoplay_muted: request.autoplay_muted,
+        autoplay: request.autoplay,
+        r#loop: request.r#loop,
     };
     repository::update_settings(&state.db, &user_id_string, &patch, now).await?;
 
@@ -285,6 +308,8 @@ fn settings_to_dto(row: repository::SettingsRow) -> UserSettingsDto {
         notify_email: row.notify_email,
         notify_mentions: row.notify_mentions,
         autoplay_muted: row.autoplay_muted,
+        autoplay: row.autoplay,
+        r#loop: row.r#loop,
     }
 }
 

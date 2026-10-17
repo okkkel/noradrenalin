@@ -3,7 +3,7 @@ use tracing::{debug, instrument};
 
 use crate::features::content::repository::build_share_url;
 use crate::features::content::types::{FeedVideo, VideoAuthor};
-use crate::features::users::types::UserProfile;
+use crate::features::users::types::{FollowStatus, UserProfile};
 
 /// Row of the frozen profile query shared by the public and the full endpoint.
 #[derive(Debug)]
@@ -21,17 +21,37 @@ struct ProfileRow {
     likes_count: i64,
     is_following: bool,
     has_password: bool,
+    /// Top-5: the owner's `user_settings.private_account` flag.
+    private_account: bool,
+    /// Top-5: viewer has a pending follow request towards the owner.
+    requested: bool,
+    /// Top-5: owner has a pending follow request towards the viewer.
+    incoming: bool,
 }
 
 impl ProfileRow {
-    fn into_profile(self) -> UserProfile {
+    fn into_profile(self, viewer_id: Option<&str>) -> UserProfile {
+        let is_self = viewer_id == Some(self.id.as_str());
+        let can_view_content = !self.private_account || self.is_following || is_self;
+        let follow_status = if self.is_following {
+            FollowStatus::Following
+        } else if self.requested {
+            FollowStatus::Requested
+        } else if self.incoming {
+            FollowStatus::Incoming
+        } else {
+            FollowStatus::None
+        };
+
         UserProfile {
             id: self.id,
             username: self.username,
             display_name: self.display_name,
             email: Some(self.email),
             avatar_url: self.avatar_url,
-            bio: self.bio,
+            // Locked private accounts hide the bio; the rest of the mini profile
+            // (name/@handle/avatar/counters) stays visible (TikTok/Instagram).
+            bio: if can_view_content { self.bio } else { None },
             created_at: parse_created_at(&self.created_at),
             videos_count: self.videos_count,
             followers_count: self.followers_count,
@@ -39,12 +59,19 @@ impl ProfileRow {
             likes_count: self.likes_count,
             is_following: self.is_following,
             has_password: self.has_password,
+            follow_status,
+            can_view_content,
         }
     }
 }
 
 /// Shared profile projection: bio, soft-delete filter, `has_password` and the
 /// P1 `likesCount` stat (sum over `video_stats`, the counter source of truth).
+///
+/// Top-5: also projects the owner's `private_account` flag and the follow
+/// request state in both directions, so one query answers the whole
+/// `followStatus`/`canViewContent` contract. Bind order follows the SQL text:
+/// viewer (is_following), viewer (requested), viewer (incoming), user id.
 async fn find_profile(
     pool: &SqlitePool,
     user_id: &str,
@@ -88,18 +115,31 @@ async fn find_profile(
             ) as "is_following!: bool",
             EXISTS(
                 SELECT 1 FROM admin_users a WHERE a.user_id = u.id
-            ) as "has_password!: bool"
+            ) as "has_password!: bool",
+            COALESCE((
+                SELECT us.private_account FROM user_settings us WHERE us.user_id = u.id
+            ), 0) as "private_account!: bool",
+            EXISTS(
+                SELECT 1 FROM follow_requests fr
+                WHERE fr.requester_id = ? AND fr.target_id = u.id AND fr.status = 'pending'
+            ) as "requested!: bool",
+            EXISTS(
+                SELECT 1 FROM follow_requests fr
+                WHERE fr.requester_id = u.id AND fr.target_id = ? AND fr.status = 'pending'
+            ) as "incoming!: bool"
         FROM users u
         WHERE u.id = ? AND u.deleted_at IS NULL
         "#,
-        // Placeholder order follows the SQL text: viewer first, then user id.
+        // Placeholder order follows the SQL text: viewer three times, then id.
+        viewer_id,
+        viewer_id,
         viewer_id,
         user_id
     )
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.map(ProfileRow::into_profile))
+    Ok(row.map(|row| row.into_profile(viewer_id)))
 }
 
 /// Finds a user by ID and returns their public profile (404 semantics for
@@ -211,6 +251,42 @@ pub async fn active_user_exists(pool: &SqlitePool, user_id: &str) -> Result<bool
     Ok(row.exists)
 }
 
+/// Content visibility of `user_id` for `viewer_id` (Top-5 private accounts).
+///
+/// Returns `None` when no active user row exists (404 semantics), otherwise
+/// `Some(can_view)` where `can_view` is true for public accounts, the account
+/// owner, and approved followers. No admin bypass: `users.role = 'admin'` only
+/// gates the i18n admin endpoints, it is not a content superuser.
+pub async fn user_content_visibility(
+    pool: &SqlitePool,
+    user_id: &str,
+    viewer_id: Option<&str>,
+) -> Result<Option<bool>, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT (
+            COALESCE((
+                SELECT us.private_account FROM user_settings us WHERE us.user_id = u.id
+            ), 0) = 0
+            OR u.id = ?
+            OR EXISTS(
+                SELECT 1 FROM follows f
+                WHERE f.follower_id = ? AND f.following_id = u.id
+            )
+        ) as "can_view!: bool"
+        FROM users u
+        WHERE u.id = ? AND u.deleted_at IS NULL
+        "#,
+        viewer_id,
+        viewer_id,
+        user_id
+    )
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|row| row.can_view))
+}
+
 /// Stored identity public key material of a user (wave 3, E2E).
 ///
 /// All fields are `None` for users that never published a key.
@@ -294,6 +370,10 @@ pub struct SettingsRow {
     pub notify_email: bool,
     pub notify_mentions: bool,
     pub autoplay_muted: bool,
+    /// Top-5 playback: autoplay feeds (default on).
+    pub autoplay: bool,
+    /// Top-5 playback: loop the current video (default on).
+    pub r#loop: bool,
 }
 
 /// Loads the user's settings, lazily inserting the default row on first access
@@ -323,7 +403,9 @@ pub async fn get_or_create_settings(
             notify_push as "notify_push!: bool",
             notify_email as "notify_email!: bool",
             notify_mentions as "notify_mentions!: bool",
-            autoplay_muted as "autoplay_muted!: bool"
+            autoplay_muted as "autoplay_muted!: bool",
+            autoplay as "autoplay!: bool",
+            "loop" as "loop!: bool"
         FROM user_settings
         WHERE user_id = ?
         "#,
@@ -340,6 +422,8 @@ pub async fn get_or_create_settings(
         notify_email: row.notify_email,
         notify_mentions: row.notify_mentions,
         autoplay_muted: row.autoplay_muted,
+        autoplay: row.autoplay,
+        r#loop: row.r#loop,
     })
 }
 
@@ -353,6 +437,8 @@ pub struct SettingsPatch {
     pub notify_email: Option<bool>,
     pub notify_mentions: Option<bool>,
     pub autoplay_muted: Option<bool>,
+    pub autoplay: Option<bool>,
+    pub r#loop: Option<bool>,
 }
 
 /// Applies a partial settings update with per-field provided-flags, so
@@ -373,6 +459,8 @@ pub async fn update_settings(
             notify_email = CASE WHEN ? THEN ? ELSE notify_email END,
             notify_mentions = CASE WHEN ? THEN ? ELSE notify_mentions END,
             autoplay_muted = CASE WHEN ? THEN ? ELSE autoplay_muted END,
+            autoplay = CASE WHEN ? THEN ? ELSE autoplay END,
+            "loop" = CASE WHEN ? THEN ? ELSE "loop" END,
             updated_at = ?
         WHERE user_id = ?
         "#,
@@ -390,6 +478,10 @@ pub async fn update_settings(
         patch.notify_mentions.unwrap_or(false),
         patch.autoplay_muted.is_some(),
         patch.autoplay_muted.unwrap_or(false),
+        patch.autoplay.is_some(),
+        patch.autoplay.unwrap_or(false),
+        patch.r#loop.is_some(),
+        patch.r#loop.unwrap_or(false),
         now,
         user_id
     )
