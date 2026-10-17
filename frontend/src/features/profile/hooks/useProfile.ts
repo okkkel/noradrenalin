@@ -26,6 +26,11 @@ export interface UseProfileReturn {
 /**
  * Hook for fetching and managing profile data.
  *
+ * The own profile is detected by **id**, not by the route: `/profile` (no
+ * param) and `/profile/{ownId}` both resolve to the current user and load
+ * through `/api/users/me`, so the page can offer "Edit profile" instead of
+ * Message/Follow in either case.
+ *
  * Videos are normalized from the `{ videos, total }` payload of
  * `/api/users/{id}/videos`. Follow state is rendered by the shared
  * `FollowButton` (friends feature); the hook itself no longer manages the
@@ -48,7 +53,7 @@ export function useProfile(
     tRef.current = t;
   }, [t]);
 
-  const isOwnProfile = !userId;
+  const isOwnProfile = !userId || (currentUser !== undefined && currentUser !== null && userId === currentUser.id);
   const targetUserId = userId ?? currentUser?.id;
 
   const fetchProfile = useCallback(async () => {

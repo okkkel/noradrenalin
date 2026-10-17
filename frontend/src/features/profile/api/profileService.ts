@@ -2,13 +2,15 @@ import { apiClient, getAccessToken, setAccessToken } from '../../../core/api-cli
 import { logger } from '../../../core/logger';
 import type { ApiResult, Video } from '../../../core/types';
 import type { UserProfile } from '../../../core/auth/types/auth.types';
+import type { FollowStatus } from '../../friends/api/friends';
 
 /**
  * Profile view model used by {@link useProfile} and the profile page.
  *
  * `likesCount`, `hasPassword` and `isFollowing` are wave-2 additions of the
- * backend `UserProfile` DTO; `core/auth/types/auth.types.ts` (frozen) does not
- * know them yet, so {@link toProfileData} reads them through a cast.
+ * backend `UserProfile` DTO; `followStatus` and `canViewContent` are the
+ * top-5 private-account additions. `core/auth/types/auth.types.ts` (frozen)
+ * does not know them yet, so {@link toProfileData} reads them through a cast.
  */
 export interface ProfileData {
   id: string;
@@ -26,6 +28,10 @@ export interface ProfileData {
   likesCount: number;
   /** Whether the current viewer follows this user. */
   isFollowing: boolean;
+  /** Viewer-relative follow state (`none` | `following` | `requested` | `incoming`). */
+  followStatus: FollowStatus;
+  /** `false` when a private account hides bio/videos from the viewer. */
+  canViewContent: boolean;
   /** Whether a password login exists (meaningful on the own profile only). */
   hasPassword: boolean;
 }
@@ -81,6 +87,9 @@ type UserProfileWithWave2 = UserProfile & {
   hasPassword?: boolean;
   /** Custom cover (wave "banner"); absent on older frozen payloads. */
   bannerUrl?: string | null;
+  /** Private-account additions (top-5); absent on older payloads. */
+  followStatus?: FollowStatus;
+  canViewContent?: boolean;
 };
 
 /** Maps the backend `UserProfile` payload onto the view model. */
@@ -98,6 +107,8 @@ function toProfileData(source: UserProfileWithWave2): ProfileData {
     followingCount: source.followingCount ?? 0,
     likesCount: source.likesCount ?? 0,
     isFollowing: source.isFollowing ?? false,
+    followStatus: source.followStatus ?? (source.isFollowing ? 'following' : 'none'),
+    canViewContent: source.canViewContent ?? true,
     hasPassword: source.hasPassword ?? false,
   };
 }

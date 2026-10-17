@@ -292,6 +292,7 @@ export function FeedVideoItem({
                 @{video.author.username ?? video.author.displayName}
               </Link>
               <FollowButton
+                displayName={video.author.displayName}
                 initialIsFollowing={video.author.isFollowing ?? false}
                 size="sm"
                 userId={video.author.id}

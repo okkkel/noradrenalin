@@ -148,6 +148,7 @@ export default {
       zIndex: {
         'dropdown': '50',
         'modal': '60',
+        'toast': '70',
       },
 
       boxShadow: {

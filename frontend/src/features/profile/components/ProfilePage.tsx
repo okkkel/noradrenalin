@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Button, Icon, ImageCropModal, Tabs } from '../../../core/ui';
+import { Avatar, Button, Icon, ImageCropModal, Tabs, useToast } from '../../../core/ui';
+import type { FollowResponse, FollowStatus } from '../../friends/api/friends';
 import { FollowButton } from '../../friends/components/FollowButton';
 import { MessageButton } from '../../friends/components/MessageButton';
 import { profileService } from '../api/profileService';
@@ -14,9 +15,6 @@ import { EditProfileModal } from './EditProfileModal';
 import { VideoGrid, VideoGridSkeleton } from './VideoGrid';
 
 type ProfileTab = 'videos' | 'liked' | 'saved';
-
-/** Status of the "copy own profile link" share action. */
-type ShareStatus = 'idle' | 'copied' | 'error';
 
 /** One profile stat: value and label on a shared baseline (`.profile-stat*`). */
 function Stat({ label, value }: { label: string; value: number }) {
@@ -89,11 +87,13 @@ function PaginatedVideoSection({
  * gradient), avatar overlapping into it, name/@handle/bio/stats block,
  * actions on the right, underline tabs and a 9:16 video grid.
  *
- * Own profile: avatar and banner go through the shared crop dialog and the
- * compressed upload pipeline (`useMediaUpload`), "Edit profile" opens the
- * modal, the share icon copies the profile link, Liked/Saved render the
- * wave-2 lists. Foreign profile: "Message" (friends feature) and the shared
- * `FollowButton`; no lists.
+ * Own profile (reached via `/profile` **or** `/profile/{ownId}`): avatar and
+ * banner go through the shared crop dialog and the compressed upload pipeline
+ * (`useMediaUpload`), "Edit profile" opens the modal, the share icon copies the
+ * profile link, Liked/Saved render the wave-2 lists. Foreign profile:
+ * "Message" (friends feature) and the shared `FollowButton` with all
+ * private-account states; a locked account (`canViewContent === false`) swaps
+ * the grid for the `.lock-state` panel instead of showing an empty list.
  */
 export function ProfilePage() {
   const { userId } = useParams<{ userId: string }>();
@@ -104,9 +104,9 @@ export function ProfilePage() {
   const [editOpen, setEditOpen] = useState(false);
   const [bannerRemoving, setBannerRemoving] = useState(false);
   const [bannerRemoveError, setBannerRemoveError] = useState<unknown>(null);
-  const [shareStatus, setShareStatus] = useState<ShareStatus>('idle');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
 
   const { profile, videos, loading, error, isOwnProfile, refresh, applyProfile } = useProfile(
     userId,
@@ -151,15 +151,13 @@ export function ProfilePage() {
     : [{ id: 'videos', label: t('profile.tab.videos') }];
   const activeTab = tabs.some((entry) => entry.id === tab) ? tab : 'videos';
 
-  const handleFollowSettled = (confirmed: boolean) => {
-    applyProfile((previous) => {
-      if (previous.isFollowing === confirmed) return previous;
-      return {
-        ...previous,
-        isFollowing: confirmed,
-        followersCount: Math.max(0, previous.followersCount + (confirmed ? 1 : -1)),
-      };
-    });
+  const handleFollowSettled = (status: FollowStatus, response: FollowResponse) => {
+    applyProfile((previous) => ({
+      ...previous,
+      followStatus: status,
+      isFollowing: response.isFollowing,
+      followersCount: response.followersCount,
+    }));
   };
 
   const handleBannerRemove = async () => {
@@ -179,9 +177,9 @@ export function ProfilePage() {
   const handleShareProfile = async () => {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/profile`);
-      setShareStatus('copied');
+      toast.success(t('share.copied'));
     } catch {
-      setShareStatus('error');
+      toast.error(t('share.error.copy'));
     }
   };
 
@@ -329,24 +327,14 @@ export function ProfilePage() {
                 <MessageButton userId={profile.id} />
                 <FollowButton
                   userId={profile.id}
-                  initialIsFollowing={profile.isFollowing}
+                  displayName={profile.displayName}
+                  initialStatus={profile.followStatus}
                   onSettled={handleFollowSettled}
                 />
               </>
             )}
           </div>
         </div>
-
-        {shareStatus !== 'idle' && (
-          <p
-            className={`mt-2 text-caption-sm md:text-right ${
-              shareStatus === 'copied' ? 'text-primary' : 'text-error'
-            }`}
-            role={shareStatus === 'copied' ? 'status' : 'alert'}
-          >
-            {shareStatus === 'copied' ? t('share.copied') : t('share.error.copy')}
-          </p>
-        )}
 
         {isOwnProfile && (
           <>
@@ -400,7 +388,19 @@ export function ProfilePage() {
 
       {activeTab === 'videos' && (
         <section>
-          {videos.length === 0 ? (
+          {!profile.canViewContent ? (
+            <div className="lock-state">
+              <span className="lock-state__icon">
+                <Icon name="lock" size={28} ariaLabel={t('profile.private.title')} />
+              </span>
+              <p className="lock-state__title">{t('profile.private.title')}</p>
+              <p className="lock-state__hint">
+                {profile.followStatus === 'requested'
+                  ? t('profile.private.requested')
+                  : t('profile.private.hint')}
+              </p>
+            </div>
+          ) : videos.length === 0 ? (
             <div className="empty-state">
               <p>
                 {isOwnProfile

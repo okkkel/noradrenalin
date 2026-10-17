@@ -61,6 +61,8 @@ const profile: ProfileData = {
   followingCount: 1,
   likesCount: 7,
   isFollowing: false,
+  followStatus: 'none' as const,
+  canViewContent: true,
   hasPassword: true,
 };
 
