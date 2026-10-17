@@ -606,6 +606,7 @@ struct VideoRow {
     likes_count: i64,
     comment_count: i64,
     share_count: i64,
+    save_count: i64,
     tags: String,
     created_at: i64,
     author_id: String,
@@ -641,6 +642,7 @@ impl VideoRow {
             likes_count: self.likes_count,
             comment_count: self.comment_count,
             share_count: self.share_count,
+            saves_count: self.save_count,
         }
     }
 }
@@ -678,6 +680,7 @@ pub async fn get_user_videos(
                 COALESCE(vs.like_count, 0) as likes_count,
                 COALESCE(vs.comment_count, 0) as comment_count,
                 COALESCE(vs.share_count, 0) as share_count,
+                COALESCE(vs.save_count, 0) as save_count,
                 COALESCE((
                     SELECT GROUP_CONCAT(vt.tag, char(31))
                     FROM video_tags vt
@@ -715,6 +718,7 @@ pub async fn get_user_videos(
                 COALESCE(vs.like_count, 0) as likes_count,
                 COALESCE(vs.comment_count, 0) as comment_count,
                 COALESCE(vs.share_count, 0) as share_count,
+                COALESCE(vs.save_count, 0) as save_count,
                 COALESCE((
                     SELECT GROUP_CONCAT(vt.tag, char(31))
                     FROM video_tags vt

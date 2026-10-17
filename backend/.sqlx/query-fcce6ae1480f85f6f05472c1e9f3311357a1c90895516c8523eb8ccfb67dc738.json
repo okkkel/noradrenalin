@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            COALESCE(vs.view_count, 0) as view_count,\n            COALESCE(vs.like_count, 0) as like_count,\n            COALESCE(vs.dislike_count, 0) as dislike_count,\n            COALESCE(vs.share_count, 0) as share_count,\n            COALESCE(vs.comment_count, 0) as comment_count,\n            EXISTS(SELECT 1 FROM likes l WHERE l.video_id = v.id AND l.user_id = ?) as \"liked!: bool\",\n            EXISTS(SELECT 1 FROM dislikes d WHERE d.video_id = v.id AND d.user_id = ?) as \"disliked!: bool\",\n            EXISTS(SELECT 1 FROM saved_videos s WHERE s.video_id = v.id AND s.user_id = ?) as \"saved!: bool\"\n        FROM videos v\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE v.id = ?\n        ",
+  "query": "\n        SELECT\n            COALESCE(vs.view_count, 0) as view_count,\n            COALESCE(vs.like_count, 0) as like_count,\n            COALESCE(vs.dislike_count, 0) as dislike_count,\n            COALESCE(vs.share_count, 0) as share_count,\n            COALESCE(vs.comment_count, 0) as comment_count,\n            COALESCE(vs.save_count, 0) as save_count,\n            EXISTS(SELECT 1 FROM likes l WHERE l.video_id = v.id AND l.user_id = ?) as \"liked!: bool\",\n            EXISTS(SELECT 1 FROM dislikes d WHERE d.video_id = v.id AND d.user_id = ?) as \"disliked!: bool\",\n            EXISTS(SELECT 1 FROM saved_videos s WHERE s.video_id = v.id AND s.user_id = ?) as \"saved!: bool\"\n        FROM videos v\n        LEFT JOIN video_stats vs ON vs.video_id = v.id\n        WHERE v.id = ?\n        ",
   "describe": {
     "columns": [
       {
@@ -34,20 +34,26 @@
         "origin": "Expression"
       },
       {
-        "name": "liked!: bool",
+        "name": "save_count",
         "ordinal": 5,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "disliked!: bool",
+        "name": "liked!: bool",
         "ordinal": 6,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "saved!: bool",
+        "name": "disliked!: bool",
         "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "saved!: bool",
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -63,8 +69,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "98a0a0812aeb6e17a7f9ac0edf5bea63afec582919856d1b32235b05fa8c42a9"
+  "hash": "fcce6ae1480f85f6f05472c1e9f3311357a1c90895516c8523eb8ccfb67dc738"
 }
