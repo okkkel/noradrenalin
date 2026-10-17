@@ -53,6 +53,7 @@ const profile: ProfileData = {
   username: 'meuser',
   displayName: 'Me User',
   avatarUrl: null,
+  bannerUrl: null,
   bio: 'Hello',
   email: 'me@example.com',
   videosCount: 0,

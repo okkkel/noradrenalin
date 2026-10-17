@@ -15,6 +15,8 @@ export interface ProfileData {
   username: string | null;
   displayName: string;
   avatarUrl: string | null;
+  /** Custom profile cover URL; `null` for the themed default gradient. */
+  bannerUrl: string | null;
   bio: string | null;
   email: string | null;
   videosCount: number;
@@ -36,6 +38,8 @@ export interface UpdateProfilePatch {
   bio?: string | null;
   /** `null` clears the avatar. */
   avatarUrl?: string | null;
+  /** `null` clears the banner (previous behaviour for older servers: omitted). */
+  bannerUrl?: string | null;
 }
 
 /** One page of `GET /api/users/me/saved` / `.../liked`. */
@@ -44,8 +48,8 @@ export interface VideoListPage {
   nextCursor: string | null;
 }
 
-/** Response of `POST /api/users/me/avatar/presign`. */
-export interface AvatarPresignResponse {
+/** Shared response of `…/avatar/presign` and `…/banner/presign`. */
+export interface MediaPresignResponse {
   mode: 'local' | 'remote';
   /** Presigned S3 URL (remote) or local backend PUT path (local). */
   uploadUrl: string | null;
@@ -53,10 +57,20 @@ export interface AvatarPresignResponse {
   publicUrl: string;
 }
 
-/** Accepted avatar MIME types (mirrors the backend validation). */
+/** Response of `POST /api/users/me/avatar/presign`. */
+export type AvatarPresignResponse = MediaPresignResponse;
+
+/** Response of `POST /api/users/me/banner/presign`. */
+export type BannerPresignResponse = MediaPresignResponse;
+
+/** Accepted avatar/banner MIME types (mirrors the backend validation). */
 export const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+/** Accepted banner MIME types (same set as the avatar). */
+export const ALLOWED_BANNER_TYPES = ALLOWED_AVATAR_TYPES;
 /** Maximum avatar size in bytes (5 MB). */
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+/** Maximum banner size in bytes (8 MB). */
+export const MAX_BANNER_BYTES = 8 * 1024 * 1024;
 
 const REFRESH_PATH = '/api/auth/refresh';
 
@@ -65,6 +79,8 @@ type UserProfileWithWave2 = UserProfile & {
   isFollowing?: boolean;
   likesCount?: number;
   hasPassword?: boolean;
+  /** Custom cover (wave "banner"); absent on older frozen payloads. */
+  bannerUrl?: string | null;
 };
 
 /** Maps the backend `UserProfile` payload onto the view model. */
@@ -74,6 +90,7 @@ function toProfileData(source: UserProfileWithWave2): ProfileData {
     username: source.username,
     displayName: source.displayName,
     avatarUrl: source.avatarUrl,
+    bannerUrl: source.bannerUrl ?? null,
     bio: source.bio ?? null,
     email: source.email ?? null,
     videosCount: source.videosCount,
@@ -224,10 +241,10 @@ function putFile(
         resolve();
         return;
       }
-      reject(new Error(errorMessage(xhr.responseText, 'Avatar upload failed')));
+      reject(new Error(errorMessage(xhr.responseText, 'Upload failed')));
     };
 
-    xhr.onerror = () => reject(new Error('Avatar upload failed'));
+    xhr.onerror = () => reject(new Error('Upload failed'));
 
     xhr.send(file);
   });
@@ -287,34 +304,80 @@ async function updateProfile(patch: UpdateProfilePatch): Promise<ProfileData> {
 }
 
 /**
- * Uploads an avatar and persists it in one flow.
+ * Shared avatar/banner upload: client-side type/size check, presign, PUT to
+ * the returned target and persist via `PATCH /api/users/me`.
  *
- * 1. client-side type/size check, 2. `POST /api/users/me/avatar/presign`,
- * 3. PUT the file to the returned target, 4. `PATCH /api/users/me` with the
- * public URL. Returns the fresh profile.
+ * The files reaching this helper are already cropped + re-encoded by
+ * `mediaUpload.ts`; the checks mirror the backend contract as a last line of
+ * defence.
+ */
+async function uploadMedia(
+  presignPath: string,
+  file: File,
+  allowedTypes: readonly string[],
+  maxBytes: number,
+  patch: (publicUrl: string) => UpdateProfilePatch,
+  onProgress?: (percent: number) => void,
+): Promise<ProfileData> {
+  const contentType = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (!allowedTypes.includes(contentType)) {
+    throw new Error('Image must be a JPEG, PNG or WebP file');
+  }
+  if (file.size <= 0 || file.size > maxBytes) {
+    throw new Error(`Image must be ${Math.round(maxBytes / (1024 * 1024))} MB or smaller`);
+  }
+
+  const presign = await postJson<MediaPresignResponse>(presignPath, {
+    contentType,
+    fileSize: file.size,
+  });
+  if (!presign.uploadUrl) {
+    throw new Error('Upload target is missing');
+  }
+
+  await putFile(presign.uploadUrl, file, onProgress);
+  return updateProfile(patch(presign.publicUrl));
+}
+
+/**
+ * Uploads an avatar and persists it in one flow (crop + compression happen in
+ * `mediaUpload.ts` before this call).
  */
 async function uploadAvatar(
   file: File,
   onProgress?: (percent: number) => void,
 ): Promise<ProfileData> {
-  const contentType = (file.type || '').split(';')[0].trim().toLowerCase();
-  if (!ALLOWED_AVATAR_TYPES.includes(contentType)) {
-    throw new Error('Avatar must be a JPEG, PNG or WebP image');
-  }
-  if (file.size <= 0 || file.size > MAX_AVATAR_BYTES) {
-    throw new Error('Avatar must be 5 MB or smaller');
-  }
+  return uploadMedia(
+    '/api/users/me/avatar/presign',
+    file,
+    ALLOWED_AVATAR_TYPES,
+    MAX_AVATAR_BYTES,
+    (publicUrl) => ({ avatarUrl: publicUrl }),
+    onProgress,
+  );
+}
 
-  const presign = await postJson<AvatarPresignResponse>('/api/users/me/avatar/presign', {
-    contentType,
-    fileSize: file.size,
-  });
-  if (!presign.uploadUrl) {
-    throw new Error('Avatar upload target is missing');
-  }
+/**
+ * Uploads a banner (custom profile cover) and persists it in one flow
+ * (`PATCH /api/users/me { bannerUrl }`).
+ */
+async function uploadBanner(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<ProfileData> {
+  return uploadMedia(
+    '/api/users/me/banner/presign',
+    file,
+    ALLOWED_BANNER_TYPES,
+    MAX_BANNER_BYTES,
+    (publicUrl) => ({ bannerUrl: publicUrl }),
+    onProgress,
+  );
+}
 
-  await putFile(presign.uploadUrl, file, onProgress);
-  return updateProfile({ avatarUrl: presign.publicUrl });
+/** Clears the custom banner (`PATCH /api/users/me { bannerUrl: null }`). */
+async function clearBanner(): Promise<ProfileData> {
+  return updateProfile({ bannerUrl: null });
 }
 
 /** One page of a keyset-paginated own video list (saved/liked). */
@@ -347,13 +410,15 @@ async function deleteAccount(password?: string): Promise<void> {
   await jsonRequest<void>('DELETE', '/api/users/me', body);
 }
 
-/** Service for profile data, avatar uploads, saved/liked lists and account ops. */
+/** Service for profile data, avatar/banner uploads, saved/liked lists and account ops. */
 export const profileService = {
   fetchMyProfile,
   fetchOwnProfile,
   fetchUserProfile,
   updateProfile,
   uploadAvatar,
+  uploadBanner,
+  clearBanner,
   fetchSavedVideos,
   fetchLikedVideos,
   deleteAccount,

@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ProfilePage } from './ProfilePage';
 import { profileService, type ProfileData } from '../api/profileService';
+import { uploadAvatarFromFile, uploadBannerFromFile } from '../utils/mediaUpload';
+import { ImageProcessingError } from '../utils/imageProcessing';
 import type { Video } from '../../../core/types';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
@@ -18,11 +20,51 @@ vi.mock('../api/profileService', () => ({
     fetchSavedVideos: vi.fn(),
     updateProfile: vi.fn(),
     uploadAvatar: vi.fn(),
+    uploadBanner: vi.fn(),
+    clearBanner: vi.fn(),
   },
 }));
 
+// Real `mediaErrorMessage`, mocked upload pipelines (jsdom has no canvas).
+vi.mock('../utils/mediaUpload', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/mediaUpload')>();
+  return {
+    ...actual,
+    uploadAvatarFromFile: vi.fn(),
+    uploadBannerFromFile: vi.fn(),
+  };
+});
+
+// Stand-in crop dialog: renders the title and exposes confirm/cancel.
+vi.mock('../../../core/ui/ImageCropModal', () => ({
+  ImageCropModal: ({
+    open,
+    title,
+    onConfirm,
+    onCancel,
+  }: {
+    open: boolean;
+    title?: string;
+    onConfirm: (rect: { x: number; y: number; width: number; height: number }) => void;
+    onCancel: () => void;
+  }) =>
+    open ? (
+      <div>
+        <span>{title}</span>
+        <button type="button" onClick={() => onConfirm({ x: 10, y: 20, width: 100, height: 100 })}>
+          crop-confirm
+        </button>
+        <button type="button" onClick={onCancel}>
+          crop-cancel
+        </button>
+      </div>
+    ) : null,
+}));
+
+const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
+
 vi.mock('../../../core/auth/context/AuthContext', () => ({
-  useAuth: () => ({ currentUser: { id: 'me' }, refreshCurrentUser: vi.fn() }),
+  useAuth: () => ({ currentUser: { id: 'me' }, refreshCurrentUser: refreshMock }),
 }));
 
 // HLS attachment per grid card is irrelevant here; render the cards without it.
@@ -31,12 +73,15 @@ vi.mock('../../../core/hls/VideoPlayer', () => ({
 }));
 
 const api = vi.mocked(profileService);
+const avatarUploadMock = vi.mocked(uploadAvatarFromFile);
+const bannerUploadMock = vi.mocked(uploadBannerFromFile);
 
 const ownProfile: ProfileData = {
   id: 'me',
   username: 'meuser',
   displayName: 'Me User',
   avatarUrl: null,
+  bannerUrl: null,
   bio: 'Hello there',
   email: 'me@example.com',
   videosCount: 0,
@@ -178,5 +223,146 @@ describe('ProfilePage', () => {
     await waitFor(() => expect(screen.getByRole('status')).toBeTruthy());
     expect(screen.getByRole('status').textContent).toBe('Copied');
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/profile`);
+  });
+
+  it('keeps the gradient cover and an upload action while no banner is set', async () => {
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+
+    const { container } = renderProfile('/profile');
+    await screen.findByRole('heading', { name: 'Me User' });
+
+    expect(container.querySelector('.profile-cover--accent')).toBeTruthy();
+    expect(container.querySelector('.profile-cover__img')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add banner' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove banner' })).toBeNull();
+  });
+
+  it('renders the uploaded banner and offers change/remove on the own profile', async () => {
+    api.fetchOwnProfile.mockResolvedValue({
+      profile: { ...ownProfile, bannerUrl: 'http://localhost:8000/media/banners/me/x.webp' },
+      videos: [],
+    });
+
+    const { container } = renderProfile('/profile');
+    await screen.findByRole('heading', { name: 'Me User' });
+
+    const image = container.querySelector('.profile-cover__img');
+    expect(image?.getAttribute('src')).toBe('http://localhost:8000/media/banners/me/x.webp');
+    expect(screen.getByRole('button', { name: 'Change banner' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove banner' })).toBeTruthy();
+  });
+
+  it('crops a picked avatar, uploads it and refreshes the current user', async () => {
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+    avatarUploadMock.mockResolvedValue({
+      ...ownProfile,
+      avatarUrl: 'http://localhost:8000/media/avatars/me/new.webp',
+    });
+
+    const { container } = renderProfile('/profile');
+    await screen.findByRole('heading', { name: 'Me User' });
+
+    const file = new File(['x'], 'photo.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Upload avatar'), { target: { files: [file] } });
+
+    expect(await screen.findByText('Crop profile picture')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'crop-confirm' }));
+
+    await waitFor(() => expect(avatarUploadMock).toHaveBeenCalledTimes(1));
+    expect(avatarUploadMock.mock.calls[0][0]).toBe(file);
+    expect(avatarUploadMock.mock.calls[0][1]).toEqual({ x: 10, y: 20, width: 100, height: 100 });
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+
+    // The new picture shows immediately on the page.
+    await waitFor(() =>
+      expect(container.querySelector('.avatar__img')?.getAttribute('src')).toBe(
+        'http://localhost:8000/media/avatars/me/new.webp',
+      ),
+    );
+    // The crop dialog closed after confirming.
+    expect(screen.queryByText('Crop profile picture')).toBeNull();
+  });
+
+  it('crops and uploads a banner and shows it immediately', async () => {
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+    bannerUploadMock.mockResolvedValue({
+      ...ownProfile,
+      bannerUrl: 'http://localhost:8000/media/banners/me/new.webp',
+    });
+
+    const { container } = renderProfile('/profile');
+    await screen.findByRole('heading', { name: 'Me User' });
+
+    const file = new File(['x'], 'cover.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText('Add banner'), { target: { files: [file] } });
+
+    expect(await screen.findByText('Crop banner')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'crop-confirm' }));
+
+    await waitFor(() => expect(bannerUploadMock).toHaveBeenCalledTimes(1));
+    expect(bannerUploadMock.mock.calls[0][0]).toBe(file);
+    await waitFor(() =>
+      expect(container.querySelector('.profile-cover__img')?.getAttribute('src')).toBe(
+        'http://localhost:8000/media/banners/me/new.webp',
+      ),
+    );
+    expect(refreshMock).toHaveBeenCalled();
+  });
+
+  it('removes the banner through PATCH { bannerUrl: null } and refreshes', async () => {
+    api.fetchOwnProfile.mockResolvedValue({
+      profile: { ...ownProfile, bannerUrl: 'http://localhost:8000/media/banners/me/old.webp' },
+      videos: [],
+    });
+    api.clearBanner.mockResolvedValue({ ...ownProfile, bannerUrl: null });
+
+    const { container } = renderProfile('/profile');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove banner' }));
+
+    await waitFor(() => expect(api.clearBanner).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+    await waitFor(() => expect(container.querySelector('.profile-cover__img')).toBeNull());
+  });
+
+  it('shows a localized error when the picked avatar cannot be prepared', async () => {
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+    avatarUploadMock.mockRejectedValue(new ImageProcessingError('too_large'));
+
+    renderProfile('/profile');
+    await screen.findByRole('heading', { name: 'Me User' });
+
+    const file = new File(['x'], 'huge.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Upload avatar'), { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'crop-confirm' }));
+
+    expect(await screen.findByText('The image must be 8 MB or smaller.')).toBeTruthy();
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it('shows the backend message when the avatar upload itself fails', async () => {
+    api.fetchOwnProfile.mockResolvedValue({ profile: ownProfile, videos: [] });
+    avatarUploadMock.mockRejectedValue(new Error('Upload failed (413)'));
+
+    renderProfile('/profile');
+    await screen.findByRole('heading', { name: 'Me User' });
+
+    const file = new File(['x'], 'photo.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Upload avatar'), { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'crop-confirm' }));
+
+    expect(await screen.findByText('Upload failed (413)')).toBeTruthy();
+  });
+
+  it('does not offer banner controls on a foreign profile', async () => {
+    api.fetchUserProfile.mockResolvedValue({
+      profile: { ...ownProfile, id: 'other', username: 'other', displayName: 'Other User' },
+      videos: [],
+    });
+
+    renderProfile('/profile/other');
+    await screen.findByRole('heading', { name: 'Other User' });
+
+    expect(screen.queryByRole('button', { name: 'Add banner' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change banner' })).toBeNull();
   });
 });

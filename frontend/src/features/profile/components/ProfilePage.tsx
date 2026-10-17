@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Button, Icon, Tabs } from '../../../core/ui';
+import { Avatar, Button, Icon, ImageCropModal, Tabs } from '../../../core/ui';
 import { FollowButton } from '../../friends/components/FollowButton';
 import { MessageButton } from '../../friends/components/MessageButton';
 import { profileService } from '../api/profileService';
+import { useMediaUpload } from '../hooks/useMediaUpload';
 import { useProfile } from '../hooks/useProfile';
 import { useVideoList, type UseVideoListReturn } from '../hooks/useVideoList';
+import { mediaErrorMessage } from '../utils/mediaUpload';
 import { EditProfileModal } from './EditProfileModal';
 import { VideoGrid, VideoGridSkeleton } from './VideoGrid';
 
@@ -83,15 +85,15 @@ function PaginatedVideoSection({
 }
 
 /**
- * Profile page in the TikTok/Instagram style: decorative cover, avatar
- * overlapping into it, name/@handle/bio/stats block, actions on the right,
- * underline tabs and a 9:16 video grid.
+ * Profile page in the TikTok/Instagram style: cover (custom banner or themed
+ * gradient), avatar overlapping into it, name/@handle/bio/stats block,
+ * actions on the right, underline tabs and a 9:16 video grid.
  *
- * Own profile: avatar click uploads a new picture, "Edit profile" opens the
+ * Own profile: avatar and banner go through the shared crop dialog and the
+ * compressed upload pipeline (`useMediaUpload`), "Edit profile" opens the
  * modal, the share icon copies the profile link, Liked/Saved render the
  * wave-2 lists. Foreign profile: "Message" (friends feature) and the shared
- * `FollowButton`; no lists. The cover is decorative (`.profile-cover`) — the
- * backend has no banner field, so no upload is faked.
+ * `FollowButton`; no lists.
  */
 export function ProfilePage() {
   const { userId } = useParams<{ userId: string }>();
@@ -100,15 +102,27 @@ export function ProfilePage() {
 
   const [tab, setTab] = useState<ProfileTab>('videos');
   const [editOpen, setEditOpen] = useState(false);
-  const [avatarUploading, setAvatarUploading] = useState(false);
-  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [bannerRemoving, setBannerRemoving] = useState(false);
+  const [bannerRemoveError, setBannerRemoveError] = useState<unknown>(null);
   const [shareStatus, setShareStatus] = useState<ShareStatus>('idle');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
 
   const { profile, videos, loading, error, isOwnProfile, refresh, applyProfile } = useProfile(
     userId,
     currentUser
   );
+
+  // After every upload: update the page immediately and refresh the auth
+  // chip/sidebar so the new image shows up app-wide without a reload.
+  const avatarUpload = useMediaUpload('avatar', (updated) => {
+    applyProfile(() => updated);
+    void refreshCurrentUser();
+  });
+  const bannerUpload = useMediaUpload('banner', (updated) => {
+    applyProfile(() => updated);
+    void refreshCurrentUser();
+  });
 
   const liked = useVideoList(profileService.fetchLikedVideos);
   const saved = useVideoList(profileService.fetchSavedVideos);
@@ -148,17 +162,17 @@ export function ProfilePage() {
     });
   };
 
-  const handleAvatarFile = async (file: File) => {
-    setAvatarUploading(true);
-    setAvatarError(null);
+  const handleBannerRemove = async () => {
+    setBannerRemoving(true);
+    setBannerRemoveError(null);
     try {
-      const updated = await profileService.uploadAvatar(file);
+      const updated = await profileService.clearBanner();
       applyProfile(() => updated);
       void refreshCurrentUser();
     } catch (err) {
-      setAvatarError(err instanceof Error ? err.message : t('profile.avatar.upload_failed'));
+      setBannerRemoveError(err);
     } finally {
-      setAvatarUploading(false);
+      setBannerRemoving(false);
     }
   };
 
@@ -170,6 +184,9 @@ export function ProfilePage() {
       setShareStatus('error');
     }
   };
+
+  const avatarErrorText = mediaErrorMessage(avatarUpload.error, t);
+  const bannerErrorText = mediaErrorMessage(bannerUpload.error ?? bannerRemoveError, t);
 
   if (loading) {
     return (
@@ -218,12 +235,37 @@ export function ProfilePage() {
   return (
     <div className="w-full max-w-page mx-auto px-4 md:px-10 py-6 md:py-8">
       <header className="mb-6">
-        {/* Decorative banner: the backend has no banner field, so the themed
-            `.profile-cover` gradient keeps the header plane stable. */}
-        <div
-          aria-hidden="true"
-          className="profile-cover profile-cover--lg profile-cover--accent"
-        />
+        {/* Cover: custom banner when uploaded, themed gradient as fallback.
+            The own profile gets hover/focus actions on the plane. */}
+        <div className="profile-cover profile-cover--lg profile-cover--accent">
+          {profile.bannerUrl && (
+            <img className="profile-cover__img" src={profile.bannerUrl} alt="" />
+          )}
+          {isOwnProfile && (
+            <div className="profile-cover__actions">
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Icon name="wallpaper" size={18} />}
+                disabled={bannerUpload.busy || bannerRemoving}
+                onClick={() => bannerInputRef.current?.click()}
+              >
+                {profile.bannerUrl ? t('profile.banner.change') : t('profile.banner.upload')}
+              </Button>
+              {profile.bannerUrl && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Icon name="delete" size={18} />}
+                  disabled={bannerUpload.busy || bannerRemoving}
+                  onClick={() => void handleBannerRemove()}
+                >
+                  {t('profile.banner.remove')}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-8">
           <div className="flex min-w-0 flex-col gap-4 md:flex-row md:items-start md:gap-5">
@@ -231,13 +273,13 @@ export function ProfilePage() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={avatarUploading}
+                disabled={avatarUpload.busy}
                 aria-label={t('profile.avatar.change')}
                 className="profile-avatar self-start"
               >
                 <Avatar src={profile.avatarUrl} name={profile.displayName} size="2xl" />
                 <span className="profile-avatar__action" aria-hidden="true">
-                  <Icon name={avatarUploading ? 'progress_activity' : 'photo_camera'} />
+                  <Icon name={avatarUpload.busy ? 'progress_activity' : 'photo_camera'} />
                 </span>
               </button>
             ) : (
@@ -307,23 +349,44 @@ export function ProfilePage() {
         )}
 
         {isOwnProfile && (
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            aria-label={t('profile.avatar.upload')}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (file) void handleAvatarFile(file);
-            }}
-          />
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              aria-label={t('profile.avatar.upload')}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) avatarUpload.request(file);
+              }}
+            />
+            <input
+              ref={bannerInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              aria-label={t('profile.banner.upload')}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) bannerUpload.request(file);
+              }}
+            />
+          </>
         )}
       </header>
 
-      {avatarError && (
-        <p className="mb-4 text-caption-md text-error" role="alert">{avatarError}</p>
+      {avatarErrorText && (
+        <p className="mb-4 text-caption-md text-error" role="alert">
+          {avatarErrorText}
+        </p>
+      )}
+      {bannerErrorText && (
+        <p className="mb-4 text-caption-md text-error" role="alert">
+          {bannerErrorText}
+        </p>
       )}
 
       <Tabs
@@ -373,6 +436,40 @@ export function ProfilePage() {
             void refreshCurrentUser();
           }}
         />
+      )}
+
+      {isOwnProfile && (
+        <>
+          <ImageCropModal
+            open={avatarUpload.pendingFile !== null}
+            file={avatarUpload.pendingFile}
+            aspect={1}
+            circleGuide
+            title={t('profile.avatar.crop.title')}
+            zoomLabel={t('profile.media.crop.zoom')}
+            hint={t('profile.media.crop.hint')}
+            loadingLabel={t('common.loading')}
+            errorLabel={t('profile.media.error.decode')}
+            confirmLabel={t('profile.media.crop.confirm')}
+            cancelLabel={t('common.cancel')}
+            onCancel={avatarUpload.cancel}
+            onConfirm={(rect) => void avatarUpload.confirm(rect)}
+          />
+          <ImageCropModal
+            open={bannerUpload.pendingFile !== null}
+            file={bannerUpload.pendingFile}
+            aspect={3}
+            title={t('profile.banner.crop.title')}
+            zoomLabel={t('profile.media.crop.zoom')}
+            hint={t('profile.media.crop.hint')}
+            loadingLabel={t('common.loading')}
+            errorLabel={t('profile.media.error.decode')}
+            confirmLabel={t('profile.media.crop.confirm')}
+            cancelLabel={t('common.cancel')}
+            onCancel={bannerUpload.cancel}
+            onConfirm={(rect) => void bannerUpload.confirm(rect)}
+          />
+        </>
       )}
     </div>
   );

@@ -19,5 +19,18 @@ export { Select, type SelectProps, type SelectOption } from './Select';
 export { Tabs, type TabsProps, type TabItem } from './Tabs';
 export { VideoCard, type VideoCardProps } from './VideoCard';
 export { Modal, ConfirmDialog, type ModalProps, type ConfirmDialogProps } from './Modal';
+export { ImageCropModal, type ImageCropModalProps } from './ImageCropModal';
+export {
+  clampTransform,
+  computeCropRect,
+  coverScale,
+  DEFAULT_TRANSFORM,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  type CropRect,
+  type CropTransform,
+  type CropViewport,
+  type ImageSize,
+} from './imageCrop';
 export { Dropdown, ActionMenu, type DropdownProps, type DropdownItem, type ActionMenuProps } from './Dropdown';
 export { Icon, type IconProps } from './Icon';

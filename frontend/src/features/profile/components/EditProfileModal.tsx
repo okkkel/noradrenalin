@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Button, Input, Modal, Textarea } from '../../../core/ui';
+import { Avatar, Button, ImageCropModal, Input, Modal, Textarea } from '../../../core/ui';
 import {
   profileService,
   type ProfileData,
   type UpdateProfilePatch,
 } from '../api/profileService';
+import { useMediaUpload } from '../hooks/useMediaUpload';
+import { mediaErrorMessage } from '../utils/mediaUpload';
 
 /** Mirrors the backend username rule (lowercase, `[a-z0-9._]{3,30}`). */
 const USERNAME_PATTERN = /^[a-z0-9._]{3,30}$/;
@@ -23,8 +25,9 @@ export interface EditProfileModalProps {
 /**
  * "Edit profile" modal: display name, username, bio and avatar.
  *
- * The avatar uploads immediately (presign → PUT → PATCH, see
- * `profileService.uploadAvatar`); the text fields are saved together.
+ * The avatar picks a file into the shared crop dialog and uploads through the
+ * compressed pipeline (`useMediaUpload` → presign → PUT → PATCH); the text
+ * fields are saved together.
  */
 export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfileModalProps) {
   const { t } = useTranslation();
@@ -32,11 +35,15 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
   const [username, setUsername] = useState(profile.username ?? '');
   const [bio, setBio] = useState(profile.bio ?? '');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(profile.avatarUrl);
-  const [avatarBusy, setAvatarBusy] = useState(false);
-  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Shared crop + compress + upload pipeline (same as the profile page).
+  const avatarUpload = useMediaUpload('avatar', (updated) => {
+    setAvatarUrl(updated.avatarUrl);
+    onSaved(updated);
+  });
 
   // Latest profile through a ref so the sync effect only runs on open/close
   // transitions (an avatar upload updates `profile` while the user types).
@@ -52,25 +59,20 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
     setUsername(current.username ?? '');
     setBio(current.bio ?? '');
     setAvatarUrl(current.avatarUrl);
-    setAvatarBusy(false);
-    setAvatarError(null);
     setSaving(false);
     setError(null);
   }, [open]);
 
-  const handleAvatarFile = async (file: File) => {
-    setAvatarBusy(true);
-    setAvatarError(null);
-    try {
-      const updated = await profileService.uploadAvatar(file);
-      setAvatarUrl(updated.avatarUrl);
-      onSaved(updated);
-    } catch (err) {
-      setAvatarError(err instanceof Error ? err.message : t('profile.avatar.upload_failed'));
-    } finally {
-      setAvatarBusy(false);
+  // A fresh crop dialog per open: no stale picked file/error from the last session.
+  const { cancel: cancelAvatarCrop, dismissError: dismissAvatarError } = avatarUpload;
+  useEffect(() => {
+    if (!open) {
+      cancelAvatarCrop();
+      dismissAvatarError();
     }
-  };
+  }, [open, cancelAvatarCrop, dismissAvatarError]);
+
+  const avatarErrorText = mediaErrorMessage(avatarUpload.error, t);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -127,7 +129,7 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
             src={avatarUrl}
             name={displayName || profile.displayName}
             size="xl"
-            aria-busy={avatarBusy}
+            aria-busy={avatarUpload.busy}
           />
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
@@ -135,9 +137,9 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
                 variant="secondary"
                 size="sm"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={avatarBusy}
+                disabled={avatarUpload.busy}
               >
-                {avatarBusy ? t('profile.action.uploading') : t('profile.edit.photo.change')}
+                {avatarUpload.busy ? t('profile.action.uploading') : t('profile.edit.photo.change')}
               </Button>
               {avatarUrl && (
                 <Button
@@ -145,9 +147,9 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
                   size="sm"
                   onClick={() => {
                     setAvatarUrl(null);
-                    setAvatarError(null);
+                    avatarUpload.dismissError();
                   }}
-                  disabled={avatarBusy}
+                  disabled={avatarUpload.busy}
                 >
                   {t('common.remove')}
                 </Button>
@@ -164,13 +166,13 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
-              if (file) void handleAvatarFile(file);
+              if (file) avatarUpload.request(file);
             }}
           />
         </div>
 
-        {avatarError && (
-          <p className="text-caption-sm text-error" role="alert">{avatarError}</p>
+        {avatarErrorText && (
+          <p className="text-caption-sm text-error" role="alert">{avatarErrorText}</p>
         )}
 
         <Input
@@ -212,6 +214,22 @@ export function EditProfileModal({ open, profile, onClose, onSaved }: EditProfil
           </Button>
         </div>
       </form>
+
+      <ImageCropModal
+        open={avatarUpload.pendingFile !== null}
+        file={avatarUpload.pendingFile}
+        aspect={1}
+        circleGuide
+        title={t('profile.avatar.crop.title')}
+        zoomLabel={t('profile.media.crop.zoom')}
+        hint={t('profile.media.crop.hint')}
+        loadingLabel={t('common.loading')}
+        errorLabel={t('profile.media.error.decode')}
+        confirmLabel={t('profile.media.crop.confirm')}
+        cancelLabel={t('common.cancel')}
+        onCancel={avatarUpload.cancel}
+        onConfirm={(rect) => void avatarUpload.confirm(rect)}
+      />
     </Modal>
   );
 }
