@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            SELECT EXISTS(\n                SELECT 1 FROM videos\n                WHERE thumbnail_url = ? OR thumbnail_url = ?\n            ) AS \"referenced!: bool\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "referenced!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bc5cd8dceb6f387012494ca001e335b4947288fea331cb8af7db005cfd79281e"
+}

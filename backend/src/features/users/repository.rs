@@ -648,6 +648,10 @@ pub async fn get_user_videos(
     debug!("Users repository: Fetching user videos");
 
     let rows: Vec<VideoRow> = if is_owner {
+        // Owners see their uploads in flight (pending/processing), but never
+        // terminal failures (`rejected`/`failed`): those have no playable
+        // stream and are purged by the pipeline/startup sweep. This filter is
+        // the second line of defense for legacy ghosts.
         sqlx::query_as!(
             VideoRow,
             r#"
@@ -677,6 +681,7 @@ pub async fn get_user_videos(
             JOIN users u ON u.id = v.creator_id
             LEFT JOIN video_stats vs ON vs.video_id = v.id
             WHERE v.creator_id = ?
+              AND v.status != 'rejected' AND v.status != 'failed'
             ORDER BY v.created_at DESC
             "#,
             user_id

@@ -1055,3 +1055,45 @@ async fn private_profile_videos_are_locked_unless_owner_or_follower() {
     assert_eq!(own.total, 2);
     assert!(own.can_view_content);
 }
+
+/// P0 ghost guard: terminal failures (`rejected`/`failed`) never show on the
+/// owner's profile — uploads in flight (`pending`/`processing`) still do, so
+/// the uploader can watch their queue.
+#[tokio::test]
+async fn owner_video_list_hides_terminal_failures_but_shows_in_flight() {
+    let (state, pool) = test_env().await;
+    let creator = seed_user(&pool, Some("ghost.owner")).await;
+
+    let mut statuses = vec!["pending", "processing", "rejected", "failed"];
+    let mut by_status = std::collections::HashMap::new();
+    for (index, status) in statuses.drain(..).enumerate() {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO videos (id, creator_id, title, hashtags, raw_file_key, status, visibility, created_at, updated_at)
+             VALUES (?, ?, ?, '[]', 'raw/x.mp4', ?, 'public', ?, ?)",
+        )
+        .bind(&id)
+        .bind(&creator)
+        .bind(format!("Video {status}"))
+        .bind(status)
+        .bind(index as i64)
+        .bind(index as i64)
+        .execute(&pool)
+        .await
+        .expect("seed status video");
+        by_status.insert(status, id);
+    }
+
+    let own = service::get_user_videos(&state.db, &creator, Some(&creator), None)
+        .await
+        .expect("owner list");
+    let ids: Vec<&str> = own.videos.iter().map(|video| video.id.as_str()).collect();
+    assert_eq!(own.total, 2, "only in-flight videos remain: {ids:?}");
+    assert!(ids.contains(&by_status["pending"].as_str()));
+    assert!(ids.contains(&by_status["processing"].as_str()));
+    assert!(
+        !ids.contains(&by_status["rejected"].as_str())
+            && !ids.contains(&by_status["failed"].as_str()),
+        "terminal failures must never surface on the profile"
+    );
+}

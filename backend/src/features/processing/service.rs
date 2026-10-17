@@ -25,12 +25,15 @@ pub fn landscape_policy_error(
 }
 
 /// Applies the `rejected` transition (videos + upload_jobs + event, one
-/// transaction), publishes it and deletes the raw file. Delete failures are
-/// logged but do not change the outcome.
+/// transaction), publishes it and then purges the video completely: the
+/// `videos` row, all cascading dependent rows and every stored file (raw
+/// upload, any partial HLS artifacts) are deleted. The `upload_jobs` row with
+/// its error message and event history survives (no video FK cascade), so the
+/// uploader keeps a readable rejection reason. Purge failures are logged but
+/// do not change the rejection outcome; the startup sweep retries them.
 async fn reject_video(
     state: &AppState,
     video_id: Uuid,
-    raw_file_key: &str,
     reason: &str,
 ) -> Result<(), ProcessingError> {
     let spec = TransitionSpec {
@@ -42,18 +45,19 @@ async fn reject_video(
     jobs::transition_and_publish(state, video_id, spec).await?;
 
     let step_started = Instant::now();
-    match state.r2_client.delete_file(raw_file_key).await {
-        Ok(()) => debug!(
-            step = "delete_raw",
+    match crate::features::upload::cleanup::purge_video(state, video_id).await {
+        Ok(report) => debug!(
+            step = "purge_rejected",
             elapsed_ms = step_started.elapsed().as_millis() as u64,
-            "Processing service: deleted raw file after rejection"
+            files_deleted = report.files_deleted,
+            "Processing service: purged rejected video (row + files)"
         ),
         Err(err) => warn!(
-            step = "delete_raw",
+            step = "purge_rejected",
             elapsed_ms = step_started.elapsed().as_millis() as u64,
-            raw_file_key = %raw_file_key,
+            video_id = %video_id,
             error = %err,
-            "Processing service: failed to delete raw file after rejection"
+            "Processing service: failed to purge rejected video; startup sweep will retry"
         ),
     }
 
@@ -64,7 +68,7 @@ async fn reject_video(
 /// 1. Download raw file from Cloudflare R2
 /// 2. Probe metadata (ffprobe) and enforce the portrait-only policy
 /// 3. Extract frames & evaluate safety with ONNX models (violence & NSFW)
-/// 4. If flagged: mark rejected, delete raw file, and exit
+/// 4. If flagged: mark rejected, purge row + files, and exit
 /// 5. If safe: transcode to 720p HLS fMP4 (.m4s), generate thumbnail
 /// 6. Upload all segments and playlist to R2
 /// 7. Delete original raw video from R2
@@ -72,6 +76,9 @@ async fn reject_video(
 ///
 /// Every status transition writes `videos`, `upload_jobs` and `upload_job_events`
 /// in one transaction and is published on `AppState.job_events` (SSE fan-out).
+/// Terminal failures never leave a `videos` row or stored files behind (see
+/// [`crate::features::upload::cleanup`]); only the job/event history survives
+/// so the uploader keeps the failure reason.
 /// Each step logs its duration for pipeline observability (Q1-3).
 #[tracing::instrument(skip(state), fields(video_id = %video_id))]
 pub async fn process_video_pipeline(
@@ -98,9 +105,12 @@ pub async fn process_video_pipeline(
     debug!(raw_file_key = %raw_file_key, "Processing service: Found video record");
 
     // 2. Transition status to 'processing' (videos + upload_jobs + event, one transaction)
-    if let Some(outcome) =
-        jobs::transition_and_publish(state, video_id, TransitionSpec::new(UploadJobStatus::Processing))
-            .await?
+    if let Some(outcome) = jobs::transition_and_publish(
+        state,
+        video_id,
+        TransitionSpec::new(UploadJobStatus::Processing),
+    )
+    .await?
     {
         debug!(job_id = %outcome.job_id, "Transitioned video to processing status");
     }
@@ -147,7 +157,7 @@ pub async fn process_video_pipeline(
             reason = %reason,
             "Processing service: Rejecting landscape video (portrait-only policy)"
         );
-        reject_video(state, video_id, &raw_file_key, reason).await?;
+        reject_video(state, video_id, reason).await?;
         return Err(ProcessingError::ContentFlagged {
             reason: reason.to_string(),
             violence_score: 0.0,
@@ -186,7 +196,7 @@ pub async fn process_video_pipeline(
             "Video violated safety guidelines; rejecting and deleting raw file"
         );
 
-        reject_video(state, video_id, &raw_file_key, &reason).await?;
+        reject_video(state, video_id, &reason).await?;
 
         return Err(ProcessingError::ContentFlagged {
             reason,
@@ -315,6 +325,8 @@ pub async fn process_video_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::upload::test_support::{seed_user, seed_video, test_state};
+    use sqlx::SqlitePool;
 
     #[test]
     fn test_landscape_policy_rejects_landscape_by_default() {
@@ -333,5 +345,90 @@ mod tests {
     #[test]
     fn test_landscape_policy_can_be_disabled_by_config() {
         assert_eq!(landscape_policy_error(true, 1920, 1080), None);
+    }
+
+    /// A rejection purges the video row and every stored file, but keeps the
+    /// upload job (status + reason) for the uploader's status view.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_reject_video_purges_row_and_files_but_keeps_job_reason(pool: SqlitePool) {
+        let user = Uuid::new_v4();
+        let video = Uuid::new_v4();
+        seed_user(&pool, user, "Uploader").await;
+        seed_video(&pool, video, user, "processing").await;
+        let state = test_state(pool.clone()).await;
+
+        // Raw upload + a partially written HLS directory (worst case). The
+        // purge must use the persisted key, so store the realistic path in the
+        // row instead of relying on the fixture convention.
+        let raw_key = format!("uploads/{user}/{video}.mp4");
+        sqlx::query!(
+            r#"UPDATE videos SET raw_file_key = ? WHERE id = ?"#,
+            raw_key,
+            video.to_string(),
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let raw_path = state.config.storage_dir.join(&raw_key);
+        tokio::fs::create_dir_all(raw_path.parent().unwrap())
+            .await
+            .unwrap();
+        tokio::fs::write(&raw_path, b"raw").await.unwrap();
+        let hls_dir = state
+            .config
+            .storage_dir
+            .join("videos")
+            .join(video.to_string());
+        tokio::fs::create_dir_all(&hls_dir).await.unwrap();
+        tokio::fs::write(hls_dir.join("playlist.m3u8"), b"#EXTM3U")
+            .await
+            .unwrap();
+
+        reject_video(&state, video, "landscape not supported")
+            .await
+            .expect("rejection applies");
+
+        let video_rows: i64 = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM videos WHERE id = ?"#,
+            video.to_string(),
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(video_rows, 0, "rejected videos must not leave a row");
+
+        let job = sqlx::query!(
+            r#"SELECT status, error_message FROM upload_jobs WHERE video_id = ?"#,
+            video.to_string(),
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(job.status, "rejected");
+        assert_eq!(
+            job.error_message.as_deref(),
+            Some("landscape not supported"),
+            "the rejection reason must survive for the status endpoint"
+        );
+
+        assert!(!raw_path.exists(), "raw upload must be deleted");
+        assert!(
+            !state
+                .config
+                .storage_dir
+                .join("videos")
+                .join(video.to_string())
+                .exists(),
+            "HLS artifacts must be deleted"
+        );
+
+        // Feed visibility: a purged video can never surface anywhere.
+        let feed_rows: i64 = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM videos WHERE status = 'rejected'"#,
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(feed_rows, 0);
     }
 }

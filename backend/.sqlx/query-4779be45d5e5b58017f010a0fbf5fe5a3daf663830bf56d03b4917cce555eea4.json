@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT raw_file_key, thumbnail_url\n        FROM videos\n        WHERE id = ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "raw_file_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "raw_file_key"
+          }
+        }
+      },
+      {
+        "name": "thumbnail_url",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "thumbnail_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "4779be45d5e5b58017f010a0fbf5fe5a3daf663830bf56d03b4917cce555eea4"
+}

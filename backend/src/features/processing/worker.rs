@@ -14,11 +14,12 @@ use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
 /// 1. **Main worker**: Continuously receives video IDs from the channel and runs
 ///    the full processing pipeline (download, moderate, transcode, upload, update DB).
 ///    On failure, transitions the video **and** the upload job to 'failed' (with a
-///    guard so an already rejected video is never overwritten) and publishes the event.
+///    guard so an already rejected video is never overwritten), publishes the event
+///    and purges the video row plus its stored files (job history survives).
 /// 2. **Recovery task**: On startup, reconciles legacy `pending`/`processing` videos
 ///    without an `upload_jobs` row, repairs legacy local media URLs of `ready`
-///    videos (see [`repair_local_media_urls`]) and re-queues all interrupted
-///    videos for processing.
+///    videos (see [`repair_local_media_urls`]), purges legacy `rejected`/`failed`
+///    ghosts and re-queues all interrupted videos for processing.
 ///
 /// # Arguments
 /// * `state` - Shared application state (DB, R2 client, config, processing queue).
@@ -66,10 +67,26 @@ pub fn start_processing_worker(
                     };
 
                     match jobs::transition_and_publish(&state_for_worker, video_id, spec).await {
-                        Ok(Some(outcome)) => debug!(
-                            job_id = %outcome.job_id,
-                            "Marked video and upload job as failed"
-                        ),
+                        Ok(Some(outcome)) => {
+                            debug!(
+                                job_id = %outcome.job_id,
+                                "Marked video and upload job as failed"
+                            );
+                            // Terminal failure: remove the video row and all
+                            // stored files; only the job/event history stays.
+                            if let Err(purge_error) = crate::features::upload::cleanup::purge_video(
+                                &state_for_worker,
+                                video_id,
+                            )
+                            .await
+                            {
+                                error!(
+                                    video_id = %video_id,
+                                    error = %purge_error,
+                                    "Failed to purge failed video; startup sweep will retry"
+                                );
+                            }
+                        }
                         Ok(None) => debug!(
                             video_id = %video_id,
                             "Failure transition skipped; video is no longer in processing state"
@@ -118,7 +135,20 @@ pub fn start_processing_worker(
             }
         }
 
-        // 2c. Re-queue pending or interrupted videos.
+        // 2c. Purge legacy terminal-failure ghosts: rejected/failed videos from
+        //     before the cleanup fix kept a row plus raw/HLS files. After this
+        //     sweep only the upload_jobs/events history remains.
+        match crate::features::upload::cleanup::purge_terminal_failures(&recovery_state).await {
+            Ok(0) => debug!("No legacy terminal-failure videos required purging"),
+            Ok(count) => {
+                info!(count = %count, "Purged legacy rejected/failed videos on startup")
+            }
+            Err(err) => {
+                warn!(error = %err, "Failed to purge legacy terminal-failure videos on startup");
+            }
+        }
+
+        // 2d. Re-queue pending or interrupted videos.
         match sqlx::query!(
             r#"
             SELECT id FROM videos WHERE status = 'pending' OR status = 'processing'
