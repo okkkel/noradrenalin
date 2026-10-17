@@ -329,6 +329,7 @@ pub async fn presign_avatar(
 ///
 /// Deliberately not part of the OpenAPI document (same convention as the
 /// comment-image upload): raw-body handlers are internal fallback plumbing.
+/// A flagged image answers `422 {"error":"image_rejected"}` and is not stored.
 #[tracing::instrument(skip(state, body), fields(user_id = %user_id, key = %object_key, bytes = body.len()))]
 pub async fn upload_local_avatar(
     State(state): State<AppState>,
@@ -373,7 +374,8 @@ pub async fn presign_banner(
 ///
 /// Deliberately not part of the OpenAPI document (same convention as the
 /// avatar/comment-image uploads): raw-body handlers are internal fallback
-/// plumbing.
+/// plumbing. A flagged image answers `422 {"error":"image_rejected"}` and is
+/// not stored.
 #[tracing::instrument(skip(state, body), fields(user_id = %user_id, key = %object_key, bytes = body.len()))]
 pub async fn upload_local_banner(
     State(state): State<AppState>,

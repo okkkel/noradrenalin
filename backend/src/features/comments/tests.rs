@@ -3,6 +3,7 @@
 //! Reuses the in-memory database helpers from `features::interactions::tests`.
 
 use sqlx::SqlitePool;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::core::error::AppError;
@@ -14,8 +15,8 @@ use crate::features::comments::types::{
     MAX_COMMENT_IMAGE_BYTES,
 };
 use crate::features::interactions::tests::{
-    seed_user, seed_video, seed_video_with_creator, test_config, test_env, test_pool,
-    test_state_with,
+    FakeImageInspector, seed_user, seed_video, seed_video_with_creator, test_config, test_env,
+    test_pool, test_state_with, test_state_with_moderator,
 };
 
 /// Raw comment insert with explicit ordering keys for pagination tests.
@@ -651,22 +652,22 @@ async fn local_upload_rejects_invalid_keys_and_payloads() {
     ] {
         let result = service::store_local_image(&state, user, &key, b"bytes").await;
         assert!(
-            matches!(result, Err(AppError::Upload(_))),
+            matches!(result, Err(CommentError::Api(AppError::Upload(_)))),
             "'{key}' must be rejected"
         );
     }
 
     let key = format!("comments/{user}/x.png");
     let empty = service::store_local_image(&state, user, &key, b"").await;
-    assert!(matches!(empty, Err(AppError::Upload(_))));
+    assert!(matches!(empty, Err(CommentError::Api(AppError::Upload(_)))));
 
     let oversized = vec![0u8; (MAX_COMMENT_IMAGE_BYTES + 1) as usize];
     let too_large = service::store_local_image(&state, user, &key, &oversized).await;
     assert!(matches!(
         too_large,
-        Err(AppError::Upload(
+        Err(CommentError::Api(AppError::Upload(
             crate::core::error::UploadError::FileTooLarge(_)
-        ))
+        )))
     ));
 
     assert!(
@@ -690,11 +691,123 @@ async fn local_upload_is_rejected_when_r2_is_configured() {
     let user = Uuid::parse_str(&seed_user(&pool, None).await).unwrap();
     let key = format!("comments/{user}/x.png");
     let result = service::store_local_image(&state, user, &key, b"bytes").await;
-    assert!(matches!(result, Err(AppError::Upload(_))));
+    assert!(matches!(
+        result,
+        Err(CommentError::Api(AppError::Upload(_)))
+    ));
     assert!(
         !tempdir.path().join(&key).exists(),
         "remote mode must not write into the local storage root"
     );
+}
+
+/// Moderation runs before the write: a rejected image answers
+/// `422 image_rejected` and a pre-existing object under the key is removed.
+#[tokio::test]
+async fn local_upload_moderation_rejects_unsafe_images() {
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let mut config = test_config();
+    config.storage_dir = tempdir.path().to_path_buf();
+    let pool = test_pool().await;
+    let state = test_state_with_moderator(
+        config,
+        pool.clone(),
+        Arc::new(FakeImageInspector::rejecting()),
+    )
+    .await;
+    let user = Uuid::parse_str(&seed_user(&pool, None).await).unwrap();
+    let key = format!("comments/{user}/{}.jpg", Uuid::new_v4());
+
+    // Simulate a reused key: a previously accepted object exists.
+    let path = tempdir.path().join(&key);
+    tokio::fs::create_dir_all(path.parent().unwrap())
+        .await
+        .expect("dirs");
+    tokio::fs::write(&path, b"previously-safe")
+        .await
+        .expect("seed object");
+
+    let result = service::store_local_image(&state, user, &key, b"unsafe-bytes").await;
+    assert!(matches!(result, Err(CommentError::ImageRejected)));
+    assert!(
+        !path.exists(),
+        "the object under a rejected key must be removed"
+    );
+}
+
+/// An inspection error fails closed (no model decision → no storage).
+#[tokio::test]
+async fn local_upload_moderation_errors_fail_closed() {
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let mut config = test_config();
+    config.storage_dir = tempdir.path().to_path_buf();
+    let pool = test_pool().await;
+    let state = test_state_with_moderator(
+        config,
+        pool.clone(),
+        Arc::new(FakeImageInspector::failing()),
+    )
+    .await;
+    let user = Uuid::parse_str(&seed_user(&pool, None).await).unwrap();
+    let key = format!("comments/{user}/x.jpg");
+
+    let result = service::store_local_image(&state, user, &key, b"bytes").await;
+    assert!(matches!(result, Err(CommentError::ImageRejected)));
+    assert!(!tempdir.path().join(&key).exists());
+}
+
+/// Safe verdicts store; a moderator without an image model is the documented
+/// skip (accept) — while `moderator = None` + fallback is covered by the
+/// roundtrip test above.
+#[tokio::test]
+async fn local_upload_moderation_stores_safe_images_and_skips_model_less_inspectors() {
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let mut config = test_config();
+    config.storage_dir = tempdir.path().to_path_buf();
+    let pool = test_pool().await;
+    let user = Uuid::parse_str(&seed_user(&pool, None).await).unwrap();
+
+    let safe_key = format!("comments/{user}/safe.jpg");
+    let safe = test_state_with_moderator(
+        config.clone(),
+        pool.clone(),
+        Arc::new(FakeImageInspector::accepting()),
+    )
+    .await;
+    service::store_local_image(&safe, user, &safe_key, b"safe-bytes")
+        .await
+        .expect("safe image is stored");
+
+    let skip_key = format!("comments/{user}/skip.jpg");
+    let skipping = test_state_with_moderator(
+        config,
+        pool.clone(),
+        Arc::new(FakeImageInspector {
+            has_model: false,
+            decision: Ok(None),
+        }),
+    )
+    .await;
+    service::store_local_image(&skipping, user, &skip_key, b"skip-bytes")
+        .await
+        .expect("model-less inspector skips and stores");
+
+    assert!(tempdir.path().join(&safe_key).exists());
+    assert!(tempdir.path().join(&skip_key).exists());
+}
+
+/// Frozen 422 body of a moderation rejection.
+#[tokio::test]
+async fn moderation_rejection_uses_the_frozen_422_body() {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+
+    let response = CommentError::ImageRejected.into_response();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    assert_eq!(body.as_ref(), br#"{"error":"image_rejected"}"#);
 }
 
 #[tokio::test]

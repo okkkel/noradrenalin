@@ -17,6 +17,7 @@ use crate::core::error::AppError;
 /// * [`UsersError::BadRequest`] → 400 (e.g. password change on a Google-only account)
 /// * [`UsersError::UsernameTaken`] → 409 (case-insensitive uniqueness)
 /// * [`UsersError::InvalidContentType`] → 400, [`UsersError::FileTooLarge`] → 413
+/// * [`UsersError::ModerationRejected`] → 422, frozen body `{"error":"image_rejected"}`
 /// * [`UsersError::NotFound`] → 404
 #[derive(Debug)]
 pub enum UsersError {
@@ -30,6 +31,8 @@ pub enum UsersError {
     InvalidContentType(String),
     /// Uploaded avatar exceeds the size limit (413).
     FileTooLarge(u32),
+    /// Uploaded image was flagged by moderation (422, frozen contract body).
+    ModerationRejected,
     /// Target resource does not exist (404).
     NotFound(String),
     /// Database failure (500).
@@ -90,6 +93,10 @@ impl IntoResponse for UsersError {
             UsersError::FileTooLarge(max_mb) => (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 format!("File size exceeds maximum limit of {max_mb} MB"),
+            ),
+            UsersError::ModerationRejected => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                crate::core::moderation::Verdict::REJECTION_CODE.to_string(),
             ),
             UsersError::NotFound(message) => (StatusCode::NOT_FOUND, message),
             UsersError::Database(error) => {

@@ -5,12 +5,16 @@
 //! video lists. Reuses the in-memory database helpers from
 //! `features::interactions::tests`.
 
+use std::sync::Arc;
+
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AuthError};
 use crate::features::auth::repository as auth_repository;
 use crate::features::auth::{password, service as auth_service};
-use crate::features::interactions::tests::{seed_user, test_env};
+use crate::features::interactions::tests::{
+    FakeImageInspector, seed_user, test_config, test_env, test_pool, test_state_with_moderator,
+};
 use crate::features::users::error::UsersError;
 use crate::features::users::types::{
     AvatarPresignRequest, BannerPresignRequest, ChangePasswordRequest, DmPolicy,
@@ -580,6 +584,114 @@ async fn banner_local_upload_writes_into_the_storage_root() {
     // Empty payloads are rejected before they hit the disk.
     let result = service::store_local_banner(&state, user_uuid, &presign.key, b"").await;
     assert!(matches!(result, Err(UsersError::BadRequest(_))));
+}
+
+/// Shared moderation contract of both local user-media paths: a flagged image
+/// is rejected (and a pre-existing object under the key removed), safe images
+/// store, and a model-less inspector is the documented skip.
+#[tokio::test]
+async fn avatar_and_banner_local_uploads_are_moderated() {
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let mut config = test_config();
+    config.storage_dir = tempdir.path().to_path_buf();
+    let pool = test_pool().await;
+    let user = seed_user(&pool, None).await;
+    let user_uuid = Uuid::parse_str(&user).unwrap();
+    let avatar_key = format!("avatars/{user}/own.jpg");
+    let banner_key = format!("banners/{user}/own.jpg");
+
+    // Simulate reused keys: previously accepted objects exist.
+    for key in [&avatar_key, &banner_key] {
+        let path = tempdir.path().join(key);
+        tokio::fs::create_dir_all(path.parent().unwrap())
+            .await
+            .expect("dirs");
+        tokio::fs::write(&path, b"previously-safe")
+            .await
+            .expect("seed object");
+    }
+
+    let rejecting = test_state_with_moderator(
+        config.clone(),
+        pool.clone(),
+        Arc::new(FakeImageInspector::rejecting()),
+    )
+    .await;
+    let avatar = service::store_local_avatar(&rejecting, user_uuid, &avatar_key, b"unsafe").await;
+    assert!(matches!(avatar, Err(UsersError::ModerationRejected)));
+    let banner = service::store_local_banner(&rejecting, user_uuid, &banner_key, b"unsafe").await;
+    assert!(matches!(banner, Err(UsersError::ModerationRejected)));
+    assert!(!tempdir.path().join(&avatar_key).exists());
+    assert!(!tempdir.path().join(&banner_key).exists());
+
+    // Safe verdicts store on both paths.
+    let accepting = test_state_with_moderator(
+        config.clone(),
+        pool.clone(),
+        Arc::new(FakeImageInspector::accepting()),
+    )
+    .await;
+    service::store_local_avatar(&accepting, user_uuid, &avatar_key, b"safe-avatar")
+        .await
+        .expect("safe avatar stored");
+    service::store_local_banner(&accepting, user_uuid, &banner_key, b"safe-banner")
+        .await
+        .expect("safe banner stored");
+
+    // A moderator without an image model skips (accept).
+    let skipping = test_state_with_moderator(
+        config,
+        pool.clone(),
+        Arc::new(FakeImageInspector {
+            has_model: false,
+            decision: Ok(None),
+        }),
+    )
+    .await;
+    let skip_key = format!("banners/{user}/skip.jpg");
+    service::store_local_banner(&skipping, user_uuid, &skip_key, b"skip-banner")
+        .await
+        .expect("model-less inspector skips and stores");
+
+    assert!(tempdir.path().join(&avatar_key).exists());
+    assert!(tempdir.path().join(&banner_key).exists());
+    assert!(tempdir.path().join(&skip_key).exists());
+}
+
+/// Inference errors fail closed: nothing is written for any user-media path.
+#[tokio::test]
+async fn avatar_local_upload_moderation_errors_fail_closed() {
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let mut config = test_config();
+    config.storage_dir = tempdir.path().to_path_buf();
+    let pool = test_pool().await;
+    let state = test_state_with_moderator(
+        config,
+        pool.clone(),
+        Arc::new(FakeImageInspector::failing()),
+    )
+    .await;
+    let user = seed_user(&pool, None).await;
+    let user_uuid = Uuid::parse_str(&user).unwrap();
+    let key = format!("avatars/{user}/own.png");
+
+    let result = service::store_local_avatar(&state, user_uuid, &key, b"bytes").await;
+    assert!(matches!(result, Err(UsersError::ModerationRejected)));
+    assert!(!tempdir.path().join(&key).exists());
+}
+
+/// Frozen 422 body of a moderation rejection.
+#[tokio::test]
+async fn moderation_rejection_uses_the_frozen_422_body() {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+
+    let response = UsersError::ModerationRejected.into_response();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    assert_eq!(body.as_ref(), br#"{"error":"image_rejected"}"#);
 }
 
 /// Full local-mode flow: presign → upload → PATCH `bannerUrl` → profile shows

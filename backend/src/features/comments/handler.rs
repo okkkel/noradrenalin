@@ -155,14 +155,15 @@ pub async fn presign_image(
 ///
 /// Deliberately not part of the OpenAPI document (same convention as the
 /// avatar/banner local PUTs): raw-body handlers are internal fallback
-/// plumbing, not part of the public API surface.
+/// plumbing, not part of the public API surface. An image flagged by
+/// moderation answers `422 {"error":"image_rejected"}` and is not stored.
 #[tracing::instrument(skip(state, body), fields(user_id = %user_id, key = %object_key, bytes = body.len()))]
 pub async fn upload_local_image(
     State(state): State<AppState>,
     Extension(user_id): Extension<Uuid>,
     Path(object_key): Path<String>,
     body: Bytes,
-) -> Result<StatusCode, AppError> {
+) -> Result<StatusCode, CommentError> {
     service::store_local_image(&state, user_id, &object_key, &body).await?;
     Ok(StatusCode::OK)
 }

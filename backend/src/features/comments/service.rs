@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::core::config::AppState;
 use crate::core::error::{AppError, AuthError, UploadError};
+use crate::core::moderation::{Verdict, check_image, discard_rejected_object};
 use crate::core::types::MediaUploadMode;
 use crate::core::validation::normalize_media_url;
 use crate::features::comments::error::CommentError;
@@ -401,27 +402,46 @@ pub async fn presign_image(
 /// Only reachable when R2 is not configured; writes into the same storage
 /// root the R2 client would use so `public_url`/`delete_file` work unchanged
 /// (`storage/comments/…`, served through the `/media/comments` mount).
+///
+/// Moderation (`core::moderation::check_image`) runs **before** the write:
+/// a flagged image is discarded (defensive delete of a possibly reused key)
+/// and answered with the frozen `422 image_rejected` body. Skipped checks or
+/// a missing model follow the shared skip policy.
 pub async fn store_local_image(
     state: &AppState,
     user_id: Uuid,
     object_key: &str,
     body: &[u8],
-) -> Result<(), AppError> {
+) -> Result<(), CommentError> {
     if state.r2_client.is_remote() {
         return Err(invalid_payload(
             "local image upload is only available when R2 is not configured",
-        ));
+        )
+        .into());
     }
     if !valid_comment_image_key(object_key, user_id) {
-        return Err(invalid_payload("invalid image object key"));
+        return Err(invalid_payload("invalid image object key").into());
     }
     if body.is_empty() {
-        return Err(invalid_payload("empty image payload"));
+        return Err(invalid_payload("empty image payload").into());
     }
     if body.len() as i64 > MAX_COMMENT_IMAGE_BYTES {
         return Err(AppError::from(UploadError::FileTooLarge(
             (MAX_COMMENT_IMAGE_BYTES / (1024 * 1024)) as u32,
-        )));
+        ))
+        .into());
+    }
+
+    if let Verdict::Rejected { reason, scores } = check_image(state, body) {
+        discard_rejected_object(state, object_key).await;
+        tracing::info!(
+            object_key = %object_key,
+            reason = %reason,
+            nsfw_score = %scores.nsfw,
+            violence_score = %scores.violence,
+            "comment image rejected by moderation"
+        );
+        return Err(CommentError::ImageRejected);
     }
 
     let path = state.r2_client.local_storage_root().join(object_key);

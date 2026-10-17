@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+use crate::core::moderation::{Verdict, check_image, discard_rejected_object};
 use crate::features::auth::password;
 use crate::features::content::repository as content_repository;
 use crate::features::users::error::UsersError;
@@ -465,6 +466,11 @@ pub async fn presign_banner(
 /// Only reachable when R2 is not configured; writes into the same storage
 /// root the R2 client would use so `public_url`/`download_file` work
 /// unchanged (mirrors the comment-image flow).
+///
+/// Moderation (`core::moderation::check_image`) runs **before** the write: a
+/// flagged image is discarded (defensive delete of a possibly reused key) and
+/// answered with the frozen `422 image_rejected` body. Remote presigned
+/// uploads bypass the backend and are the documented moderation skip.
 async fn store_local_user_media(
     state: &AppState,
     user_id: Uuid,
@@ -490,6 +496,18 @@ async fn store_local_user_media(
     }
     if body.len() as i64 > max_bytes {
         return Err(UsersError::FileTooLarge((max_bytes / (1024 * 1024)) as u32));
+    }
+
+    if let Verdict::Rejected { reason, scores } = check_image(state, body) {
+        discard_rejected_object(state, object_key).await;
+        tracing::info!(
+            object_key = %object_key,
+            reason = %reason,
+            nsfw_score = %scores.nsfw,
+            violence_score = %scores.violence,
+            "local {label} rejected by moderation"
+        );
+        return Err(UsersError::ModerationRejected);
     }
 
     let path = state.r2_client.local_storage_root().join(object_key);

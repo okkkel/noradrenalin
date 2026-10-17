@@ -130,7 +130,8 @@ impl ChatHub {
 ```
 
 `AppState` (wave-0 additions): `job_events: broadcast::Sender<UploadJobEvent>`
-(capacity 128), `chat_hub: Arc<ChatHub>`, `moderator: Option<Arc<ContentModerator>>`.
+(capacity 128), `chat_hub: Arc<ChatHub>`,
+`moderator: Option<Arc<dyn crate::core::moderation::ImageInspector>>`.
 
 ## 5. Config fields (wave-0 additions, `core/config.rs`)
 
@@ -190,8 +191,9 @@ the sender; `read` implies delivered.
   multi-calls. (Agent A implements the caller, agent B the endpoint.)
 - **(b) Ticket format:** see §6.
 - **(c) `comments.status ∈ {'visible','deleted'}`** (CHECK constraint in the
-  migration). Image rejection is a **synchronous 422 before insert** and
-  writes no status row.
+  migration). Comment-image moderation runs in the local upload PUT and
+  rejects with a synchronous `422 {"error":"image_rejected"}` before anything
+  is stored (remote presigned uploads are the documented skip).
 - **(d) `video_tags` normalization:** lowercase, trim, drop leading `#`, drop
   empties, dedupe. Agent C writes on upload insert, agent A reads
   (score/trends/`user_interests`). Wave-0 backfill used the same convention

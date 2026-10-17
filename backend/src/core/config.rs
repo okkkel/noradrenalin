@@ -142,9 +142,12 @@ pub struct AppState {
     /// In-memory fan-out hub for chat messages (consumed by wave 1).
     pub chat_hub: std::sync::Arc<crate::features::chat::ChatHub>,
 
-    /// Optional AI moderator instance shared by request handlers (wave 1).
-    /// `None` when model initialization failed and the fallback flag allows it.
-    pub moderator: Option<std::sync::Arc<crate::features::processing::moderation::ContentModerator>>,
+    /// Optional AI moderator shared by the request paths (local avatar,
+    /// banner and comment-image uploads go through
+    /// [`crate::core::moderation::check_image`]). `None` when model
+    /// initialization failed and the fallback flag allows it; the moderator
+    /// is held as a trait object so tests can inject deterministic verdicts.
+    pub moderator: Option<std::sync::Arc<dyn crate::core::moderation::ImageInspector>>,
 }
 
 impl Config {
