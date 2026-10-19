@@ -1,5 +1,6 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
+use crate::core::db::begin_write;
 use crate::features::comments::types::{CommentDto, CommentSort};
 use crate::features::content::types::VideoAuthor;
 
@@ -447,7 +448,7 @@ pub async fn set_comment_like(
     active: bool,
 ) -> Result<Option<(i64, bool)>, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
+    let mut tx = begin_write(pool).await?;
 
     let visible = sqlx::query!(
         r#"SELECT EXISTS(

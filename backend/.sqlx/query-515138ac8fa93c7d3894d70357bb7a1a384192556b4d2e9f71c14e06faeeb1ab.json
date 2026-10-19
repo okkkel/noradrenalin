@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO video_stats (video_id, view_count, updated_at)\n        SELECT ?, 1, ?\n        WHERE EXISTS (SELECT 1 FROM videos WHERE id = ?)\n        ON CONFLICT(video_id) DO UPDATE SET\n            view_count = view_count + 1,\n            updated_at = excluded.updated_at\n        RETURNING view_count\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "view_count",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "video_stats",
+            "name": "view_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "515138ac8fa93c7d3894d70357bb7a1a384192556b4d2e9f71c14e06faeeb1ab"
+}
