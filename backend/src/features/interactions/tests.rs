@@ -110,6 +110,7 @@ pub(crate) fn test_config() -> Config {
         feed_w_share: 2.0,
         follow_boost: 0.75,
         public_app_url: None,
+        cors_allowed_origins: String::new(),
         sse_keepalive_secs: 15,
         ticket_secret: None,
         i18n_catalog_path: PathBuf::new(),
