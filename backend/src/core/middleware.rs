@@ -2,7 +2,13 @@ use axum::error_handling::HandleErrorLayer;
 use axum::{
     Json, Router,
     extract::Extension,
-    http::{HeaderValue, Method, Request, StatusCode, header::AUTHORIZATION},
+    http::{
+        HeaderValue, Method, Request, StatusCode,
+        header::{
+            ACCEPT, ACCEPT_RANGES, AUTHORIZATION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE,
+            RANGE,
+        },
+    },
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -10,9 +16,10 @@ use serde_json::json;
 use std::time::Duration;
 use tower::{ServiceBuilder, timeout::TimeoutLayer};
 use tower_http::LatencyUnit;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 // Import custom handler from error.rs
+use crate::core::config::Config;
 use crate::core::error::handle_timeout_error;
 use crate::core::{config::AppState, security};
 use crate::features::auth::repository;
@@ -122,8 +129,8 @@ pub async fn require_jwt(
     next.run(request).await
 }
 
-pub fn apply_middleware(router: Router) -> Router {
-    router.layer(cors_layer()).layer(
+pub fn apply_middleware(router: Router, config: &Config) -> Router {
+    router.layer(cors_layer(config)).layer(
         ServiceBuilder::new()
             .layer(
                 TraceLayer::new_for_http()
@@ -149,9 +156,29 @@ pub fn apply_middleware(router: Router) -> Router {
     )
 }
 
-pub fn cors_layer() -> CorsLayer {
+pub fn cors_layer(config: &Config) -> CorsLayer {
+    cors_layer_with_extra_origins(config.extra_cors_origins())
+}
+
+/// Builds the CORS layer with local dev origins plus exact extra origins
+/// (from `CORS_ALLOWED_ORIGINS`). Invalid configured values are skipped
+/// instead of panicking.
+fn cors_layer_with_extra_origins<I, S>(extra_origins: I) -> CorsLayer
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let extra_origins: Vec<HeaderValue> = extra_origins
+        .into_iter()
+        .filter_map(|origin| origin.as_ref().parse::<HeaderValue>().ok())
+        .collect();
+
     CorsLayer::new()
-        .allow_origin(HeaderValue::from_static("http://localhost:5173"))
+        .allow_origin(AllowOrigin::predicate(
+            move |origin: &HeaderValue, _parts: &axum::http::request::Parts| {
+                extra_origins.iter().any(|allowed| allowed == origin) || is_local_dev_origin(origin)
+            },
+        ))
         .allow_methods([
             Method::GET,
             Method::POST,
@@ -160,10 +187,222 @@ pub fn cors_layer() -> CorsLayer {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([
-            AUTHORIZATION,
-            axum::http::header::CONTENT_TYPE,
-            axum::http::header::ACCEPT,
-        ])
+        .allow_headers([AUTHORIZATION, CONTENT_TYPE, ACCEPT, RANGE])
+        .expose_headers([CONTENT_LENGTH, CONTENT_RANGE, ACCEPT_RANGES])
         .allow_credentials(true)
+}
+
+/// Matches `http(s)://localhost:<port>`, `http(s)://127.0.0.1:<port>` and
+/// `http(s)://[::1]:<port>` for any valid port.
+///
+/// Only the exact local host names are accepted: lookalikes such as
+/// `localhost.evil.example` or non-UTF-8 header values are rejected. The
+/// requested origin is never mirrored back unless it matched.
+fn is_local_dev_origin(origin: &HeaderValue) -> bool {
+    let Ok(origin) = origin.to_str() else {
+        return false;
+    };
+    let Some(rest) = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+    else {
+        return false;
+    };
+
+    let port = if let Some(rest) = rest.strip_prefix("[::1]") {
+        rest
+    } else if let Some(rest) = rest.strip_prefix("127.0.0.1") {
+        rest
+    } else if let Some(rest) = rest.strip_prefix("localhost") {
+        rest
+    } else {
+        return false;
+    };
+
+    let Some(port) = port.strip_prefix(':') else {
+        return false;
+    };
+    !port.is_empty()
+        && port.bytes().all(|byte| byte.is_ascii_digit())
+        && port.parse::<u16>().is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::Body,
+        http::header::{
+            ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
+            ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS,
+            ACCESS_CONTROL_REQUEST_HEADERS, ACCESS_CONTROL_REQUEST_METHOD, ORIGIN,
+        },
+        routing::get,
+    };
+    use tower::ServiceExt;
+
+    fn test_app() -> Router {
+        cors_app(cors_layer_with_extra_origins(Vec::<String>::new()))
+    }
+
+    fn cors_app(layer: CorsLayer) -> Router {
+        Router::new()
+            .route("/", get(|| async { "ok" }))
+            .layer(layer)
+    }
+
+    fn origin_request(origin: &str) -> Request<Body> {
+        Request::builder()
+            .uri("/")
+            .header(ORIGIN, origin)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    fn header<'a>(response: &'a Response, name: axum::http::HeaderName) -> Option<&'a str> {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+    }
+
+    async fn response_for(app: &Router, request: Request<Body>) -> Response {
+        app.clone().oneshot(request).await.expect("router responds")
+    }
+
+    #[tokio::test]
+    async fn local_dev_origins_with_any_port_are_allowed() {
+        let app = test_app();
+        for origin in [
+            "http://localhost:5173",
+            "http://localhost:5174",
+            "http://127.0.0.1:5173",
+            "http://127.0.0.1:4173",
+            "http://[::1]:5173",
+            "https://localhost:8443",
+            "https://127.0.0.1:3000",
+            "https://[::1]:3000",
+        ] {
+            let response = response_for(&app, origin_request(origin)).await;
+            assert_eq!(
+                header(&response, ACCESS_CONTROL_ALLOW_ORIGIN),
+                Some(origin),
+                "origin {origin} should be allowed"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn foreign_origins_are_not_allowed() {
+        let app = test_app();
+        for origin in [
+            "https://evil.example",
+            "http://localhost.evil.example:5173",
+            "http://127.0.0.1.evil.example:5173",
+            "http://[::1].evil.example:5173",
+            "http://localhost:5173.evil.example",
+            "http://localhost",
+            "null",
+        ] {
+            let response = response_for(&app, origin_request(origin)).await;
+            assert!(
+                response
+                    .headers()
+                    .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .is_none(),
+                "origin {origin} must not be allowed"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn non_utf8_origin_is_rejected_without_panicking() {
+        let app = test_app();
+        let origin = HeaderValue::from_bytes(b"http://localhost:5173\xff").unwrap();
+        let request = Request::builder()
+            .uri("/")
+            .header(ORIGIN, origin)
+            .body(Body::empty())
+            .unwrap();
+        let response = response_for(&app, request).await;
+        assert!(
+            response
+                .headers()
+                .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn configured_origins_are_allowed_exactly() {
+        let app = cors_app(cors_layer_with_extra_origins([
+            "https://app.example",
+            "https://second.example",
+        ]));
+
+        let response = response_for(&app, origin_request("https://app.example")).await;
+        assert_eq!(
+            header(&response, ACCESS_CONTROL_ALLOW_ORIGIN),
+            Some("https://app.example")
+        );
+
+        let response = response_for(&app, origin_request("https://app.example.evil")).await;
+        assert!(
+            response
+                .headers()
+                .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_configured_origin_does_not_panic() {
+        let _ = cors_layer_with_extra_origins(["not a valid header value\n"]);
+    }
+
+    #[tokio::test]
+    async fn preflight_allows_range_and_authorization() {
+        let response = response_for(
+            &test_app(),
+            Request::builder()
+                .method(Method::OPTIONS)
+                .uri("/")
+                .header(ORIGIN, "http://localhost:5174")
+                .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                .header(ACCESS_CONTROL_REQUEST_HEADERS, "range, authorization")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        assert!(response.status().is_success());
+        assert_eq!(
+            header(&response, ACCESS_CONTROL_ALLOW_ORIGIN),
+            Some("http://localhost:5174")
+        );
+        let allowed_methods = header(&response, ACCESS_CONTROL_ALLOW_METHODS)
+            .expect("preflight lists allowed methods")
+            .to_ascii_uppercase();
+        assert!(allowed_methods.contains("GET"), "{allowed_methods}");
+
+        let allowed_headers = header(&response, ACCESS_CONTROL_ALLOW_HEADERS)
+            .expect("preflight lists allowed headers")
+            .to_ascii_lowercase();
+        assert!(allowed_headers.contains("range"), "{allowed_headers}");
+        assert!(
+            allowed_headers.contains("authorization"),
+            "{allowed_headers}"
+        );
+    }
+
+    #[tokio::test]
+    async fn media_response_headers_are_exposed() {
+        let response = response_for(&test_app(), origin_request("http://localhost:5173")).await;
+        let exposed = header(&response, ACCESS_CONTROL_EXPOSE_HEADERS)
+            .expect("media headers are exposed")
+            .to_ascii_lowercase();
+        for name in ["content-length", "content-range", "accept-ranges"] {
+            assert!(exposed.contains(name), "{name} missing in {exposed}");
+        }
+    }
 }

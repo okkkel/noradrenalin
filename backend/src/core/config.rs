@@ -90,6 +90,12 @@ pub struct Config {
     /// `{BASE_DIR}/frontend/src/i18n/catalog.json` when unset.
     #[serde(default)]
     pub i18n_catalog_path: PathBuf,
+
+    /// Additional exact CORS origins, comma-separated (`CORS_ALLOWED_ORIGINS`).
+    /// Local development origins (`http(s)://localhost`, `127.0.0.1` and
+    /// `[::1]` on any port) are always allowed and do not need to be listed.
+    #[serde(default)]
+    pub cors_allowed_origins: String,
 }
 
 fn default_r2_bucket() -> String {
@@ -150,6 +156,16 @@ impl Config {
     /// Secret used to sign short-lived SSE/WS tickets (falls back to the JWT secret).
     pub fn ticket_secret(&self) -> &str {
         self.ticket_secret.as_deref().unwrap_or(&self.jwt_secret)
+    }
+
+    /// Exact non-local CORS origins from `CORS_ALLOWED_ORIGINS`.
+    ///
+    /// Entries are comma-separated and trimmed; empty entries are ignored.
+    pub fn extra_cors_origins(&self) -> impl Iterator<Item = &str> {
+        self.cors_allowed_origins
+            .split(',')
+            .map(str::trim)
+            .filter(|origin| !origin.is_empty())
     }
 
     /// Loads application configuration from environment variables and `.env` files.

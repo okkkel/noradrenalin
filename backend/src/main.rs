@@ -118,7 +118,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .with_state(state.clone());
 
-    let app = core::middleware::apply_middleware(app);
+    let app = core::middleware::apply_middleware(app, &state.config);
 
     let bind_address = format!("{}:{}", state.config.host, state.config.port);
     let addr = bind_address
