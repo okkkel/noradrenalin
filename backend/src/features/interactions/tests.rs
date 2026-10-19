@@ -7,9 +7,10 @@
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sqlx::SqlitePool;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use uuid::Uuid;
 
 use crate::core::config::{AppState, Config};
@@ -37,6 +38,38 @@ pub(crate) async fn test_pool() -> SqlitePool {
         .expect("migrations apply");
 
     pool
+}
+
+/// File-backed WAL pool with several connections for lock-contention tests.
+///
+/// The shared in-memory fixture is capped at one connection and therefore
+/// serializes every call; this pool mirrors the production writer setup
+/// (WAL + concurrent connections) closely enough to expose
+/// `SQLITE_BUSY_SNAPSHOT`. The returned `TempDir` must stay alive for the
+/// duration of the test.
+async fn concurrent_test_pool() -> (tempfile::TempDir, SqlitePool) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("swipe-concurrency.sqlite3");
+
+    let options = SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(5));
+
+    let pool = SqlitePoolOptions::new()
+        .max_connections(8)
+        .connect_with(options)
+        .await
+        .expect("file-backed pool");
+
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("migrations apply");
+
+    (dir, pool)
 }
 
 /// Builds a `Config` for tests (mirrors `core::router` tests).
@@ -433,6 +466,135 @@ async fn views_are_deduplicated_per_user_and_video_inside_the_window() {
         .await
         .expect("other viewer");
     assert_eq!(other.view_count, 2, "dedup is per user");
+}
+
+/// Regression for the production `database is locked` (SQLite code 5) error:
+/// the feed opens several `POST /api/videos/{id}/view` calls concurrently.
+/// `record_view` must not upgrade a deferred read transaction to a write
+/// transaction after another connection committed, because SQLite then fails
+/// immediately with `SQLITE_BUSY_SNAPSHOT` (and the busy timeout does not
+/// apply).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_view_writes_do_not_hit_sqlite_busy_snapshot() {
+    const TASKS: usize = 16;
+
+    let (_dir, pool) = concurrent_test_pool().await;
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    // Start all writers at the same time; with eight pool connections the
+    // deferred transactions overlap and can race the read->write upgrade.
+    let barrier = Arc::new(tokio::sync::Barrier::new(TASKS));
+    let mut tasks = tokio::task::JoinSet::new();
+
+    for _ in 0..TASKS {
+        let pool = pool.clone();
+        let video = video.clone();
+        let barrier = barrier.clone();
+        tasks.spawn(async move {
+            barrier.wait().await;
+            repository::record_view(&pool, &video).await
+        });
+    }
+
+    let mut results = Vec::with_capacity(TASKS);
+    while let Some(joined) = tasks.join_next().await {
+        results.push(joined.expect("view task must not panic"));
+    }
+
+    let errors: Vec<_> = results
+        .iter()
+        .filter_map(|result| result.as_ref().err())
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "parallel view writes must not fail: {errors:?}"
+    );
+    assert!(
+        results.iter().all(|result| matches!(result, Ok(Some(_)))),
+        "every parallel view write must report a count"
+    );
+
+    let count = repository::read_view_count(&pool, &video)
+        .await
+        .expect("read count")
+        .expect("video exists");
+    assert_eq!(
+        count, TASKS as i64,
+        "every view must be counted exactly once"
+    );
+}
+
+/// Parallel duplicate `POST /view` calls for the same viewer must still count
+/// exactly one view inside the 30-minute window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parallel_views_for_the_same_user_are_counted_once() {
+    const TASKS: usize = 16;
+
+    let (_dir, pool) = concurrent_test_pool().await;
+    let state = test_state_with(test_config(), pool.clone()).await;
+    let user = seed_user(&pool, None).await;
+    let user_uuid = Uuid::parse_str(&user).expect("user uuid");
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    let barrier = Arc::new(tokio::sync::Barrier::new(TASKS));
+    let mut tasks = tokio::task::JoinSet::new();
+
+    for _ in 0..TASKS {
+        let state = state.clone();
+        let video = video.clone();
+        let barrier = barrier.clone();
+        tasks.spawn(async move {
+            barrier.wait().await;
+            service::register_view(&state, user_uuid, &video).await
+        });
+    }
+
+    let mut responses = Vec::with_capacity(TASKS);
+    while let Some(joined) = tasks.join_next().await {
+        responses.push(joined.expect("view task must not panic").expect("view ok"));
+    }
+
+    assert!(
+        responses.iter().any(|response| response.view_count == 1),
+        "the counting request must observe its increment"
+    );
+    let count = repository::read_view_count(&pool, &video)
+        .await
+        .expect("read count")
+        .expect("video exists");
+    assert_eq!(count, 1, "duplicate views inside the window count once");
+}
+
+/// A final DB error must not consume the dedup window: once the write can
+/// succeed again, the same viewer still counts.
+#[tokio::test]
+async fn failed_view_write_releases_the_dedup_mark() {
+    let (_dir, pool) = concurrent_test_pool().await;
+    let state = test_state_with(test_config(), pool.clone()).await;
+    let user = seed_user(&pool, None).await;
+    let user_uuid = Uuid::parse_str(&user).expect("user uuid");
+    let (_, video) = seed_video_with_creator(&pool).await;
+
+    // Make the counter write fail deterministically (as if the DB had
+    // rejected it), then restore the table for the retry.
+    sqlx::query("ALTER TABLE video_stats RENAME TO video_stats_offline")
+        .execute(&pool)
+        .await
+        .expect("hide stats table");
+    let failed = service::register_view(&state, user_uuid, &video).await;
+    assert!(failed.is_err(), "write against the hidden table must fail");
+    sqlx::query("ALTER TABLE video_stats_offline RENAME TO video_stats")
+        .execute(&pool)
+        .await
+        .expect("restore stats table");
+
+    let retry = service::register_view(&state, user_uuid, &video)
+        .await
+        .expect("retry after the failed write");
+    assert_eq!(
+        retry.view_count, 1,
+        "the failed write must not consume the view"
+    );
 }
 
 #[tokio::test]

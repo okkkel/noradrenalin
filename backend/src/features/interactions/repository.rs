@@ -1,6 +1,7 @@
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
+use crate::core::db::begin_write;
 use crate::features::content::repository::split_tags;
 use crate::features::content::types::{FeedVideo, VideoAuthor};
 use crate::features::interactions::types::{Reaction, SaveState, StatsRow};
@@ -8,7 +9,6 @@ use crate::features::interactions::types::{Reaction, SaveState, StatsRow};
 /// Counter columns on `video_stats` addressed by [`bump_counter`].
 #[derive(Debug, Clone, Copy)]
 enum Counter {
-    View,
     Like,
     Dislike,
     Share,
@@ -42,23 +42,6 @@ async fn bump_counter(
     now: i64,
 ) -> Result<(), sqlx::Error> {
     match counter {
-        Counter::View => {
-            sqlx::query!(
-                r#"
-                INSERT INTO video_stats (video_id, view_count, updated_at) VALUES (?, MAX(?, 0), ?)
-                ON CONFLICT(video_id) DO UPDATE SET
-                    view_count = MAX(view_count + ?, 0),
-                    updated_at = ?
-                "#,
-                video_id,
-                delta,
-                now,
-                delta,
-                now
-            )
-            .execute(&mut *conn)
-            .await?;
-        }
         Counter::Like => {
             sqlx::query!(
                 r#"
@@ -209,7 +192,7 @@ pub async fn set_reaction(
     active: bool,
 ) -> Result<Option<StatsRow>, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
+    let mut tx = begin_write(pool).await?;
 
     if !video_exists(&mut tx, video_id).await? {
         return Ok(None);
@@ -321,7 +304,7 @@ pub async fn set_saved(
     saved: bool,
 ) -> Result<Option<SaveState>, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
+    let mut tx = begin_write(pool).await?;
 
     if !video_exists(&mut tx, video_id).await? {
         return Ok(None);
@@ -381,7 +364,7 @@ pub async fn insert_share(
     user_id: &str,
 ) -> Result<Option<i64>, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
+    let mut tx = begin_write(pool).await?;
 
     if !video_exists(&mut tx, video_id).await? {
         return Ok(None);
@@ -416,26 +399,35 @@ pub async fn insert_share(
 /// De-duplication happens before this call (see `view_dedup`); this function
 /// always counts the view it is given. Returns `None` when the video does not
 /// exist.
+///
+/// The existence check and the counter increment are one atomic statement on
+/// purpose. A deferred `BEGIN` + `SELECT` + `INSERT/UPDATE` would upgrade a
+/// read snapshot to a write transaction; if another connection commits in
+/// between, SQLite fails immediately with `SQLITE_BUSY_SNAPSHOT` (code 5) and
+/// the busy timeout does not apply. A single upsert has no read snapshot to
+/// invalidate, so parallel `POST /view` calls from the feed only queue on the
+/// WAL write lock (covered by `busy_timeout`).
 pub async fn record_view(pool: &SqlitePool, video_id: &str) -> Result<Option<i64>, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
-
-    if !video_exists(&mut tx, video_id).await? {
-        return Ok(None);
-    }
-
-    bump_counter(&mut tx, video_id, Counter::View, 1, now).await?;
 
     let view_count = sqlx::query_scalar!(
-        "SELECT view_count FROM video_stats WHERE video_id = ?",
+        r#"
+        INSERT INTO video_stats (video_id, view_count, updated_at)
+        SELECT ?, 1, ?
+        WHERE EXISTS (SELECT 1 FROM videos WHERE id = ?)
+        ON CONFLICT(video_id) DO UPDATE SET
+            view_count = view_count + 1,
+            updated_at = excluded.updated_at
+        RETURNING view_count
+        "#,
+        video_id,
+        now,
         video_id
     )
-    .fetch_one(&mut *tx)
+    .fetch_optional(pool)
     .await?;
 
-    tx.commit().await?;
-
-    Ok(Some(view_count))
+    Ok(view_count)
 }
 
 /// Reads the current `view_count` without incrementing (de-duplicated views).

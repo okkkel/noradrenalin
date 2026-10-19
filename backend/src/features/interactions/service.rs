@@ -98,10 +98,19 @@ pub async fn register_view(
 ) -> Result<ViewCountResponse, AppError> {
     let now = chrono::Utc::now().timestamp();
 
-    let view_count = if view_dedup::should_count_view(video_id, &user_id.to_string(), now) {
-        repository::record_view(&state.db, video_id).await?
-    } else {
-        repository::read_view_count(&state.db, video_id).await?
+    let view_count = match view_dedup::claim_view(video_id, &user_id.to_string(), now) {
+        Some(claim) => {
+            // The claim marks the slot before the write so parallel duplicates
+            // cannot double count. Only a successful write commits it; on a
+            // database error or an unknown video the claim is dropped and
+            // releases the slot for a later retry.
+            let count = repository::record_view(&state.db, video_id).await?;
+            if count.is_some() {
+                claim.commit();
+            }
+            count
+        }
+        None => repository::read_view_count(&state.db, video_id).await?,
     }
     .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
 
