@@ -230,4 +230,47 @@ describe('VideoPlayer', () => {
     rerender(<VideoPlayer active paused={false} video={video} />);
     expect(hlsMock.instances.length).toBe(2);
   });
+
+  it('offers one full-surface toggle that reports clicks when requested', () => {
+    const onTogglePlay = vi.fn();
+    render(<VideoPlayer onTogglePlay={onTogglePlay} paused video={video} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
+    expect(onTogglePlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the spinner as soon as the media can play', () => {
+    const { container } = render(<VideoPlayer paused={false} video={video} />);
+    const element = container.querySelector('video');
+
+    expect(container.querySelector('.video-player__spinner')).not.toBeNull();
+    fireEvent.canPlay(element as HTMLVideoElement);
+    expect(container.querySelector('.video-player__spinner')).toBeNull();
+  });
+
+  it('shows neither spinner nor play toggle behind a fatal error overlay', () => {
+    const { container } = render(<VideoPlayer onTogglePlay={vi.fn()} paused={false} video={video} />);
+    const hls = hlsMock.instances[0];
+
+    act(() => hls.emit('error', { fatal: true, type: 'otherError' }));
+
+    expect(screen.getByText(/Couldn't load this video/)).toBeTruthy();
+    expect(container.querySelector('.video-player__spinner')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pause video' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Play video' })).toBeNull();
+  });
+
+  it('never shows the spinner over a paused player', () => {
+    const { container, rerender } = render(
+      <VideoPlayer active paused={false} video={video} />,
+    );
+    const element = container.querySelector('video');
+    fireEvent.play(element as HTMLVideoElement);
+    expect(container.querySelector('.video-player__spinner')).not.toBeNull();
+
+    // A manual pause while buffering hides the loader immediately (the source
+    // stays attached for the freeze frame after the first play).
+    rerender(<VideoPlayer active paused video={video} />);
+    expect(container.querySelector('.video-player__spinner')).toBeNull();
+  });
 });

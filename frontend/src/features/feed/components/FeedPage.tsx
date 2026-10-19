@@ -7,7 +7,6 @@ import { FEED_PREFETCH_THRESHOLD } from '../../../constants/feed';
 import { useTranslation } from '../../../core/i18n';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
 import { formatDuration } from '../../../core/utils/format';
-import { useFinePointer } from '../../../core/utils/hooks/useFinePointer';
 import { CommentsDrawer } from '../../comments/components/CommentsDrawer';
 import { usePlaybackSettings } from '../hooks/usePlaybackSettings';
 import { FeedVideoItem } from './FeedVideoItem';
@@ -72,9 +71,9 @@ const WHEEL_STEP_COOLDOWN_MS = 450;
  *
  * Scrolling is the source of truth for `currentIndex` (scroll listener settles
  * on the snapped item, programmatic scroll follows keyboard/wheel steps).
- * Only the engaged item may stream: on fine pointers that is the hovered /
- * keyboard-engaged item, on touch devices the snapped one; every other item
- * shows its poster (see `FeedVideoItem`).
+ * The snapped item is always the active one (no hover required); an explicit
+ * play pins it until the user pauses. Every other item shows its poster (see
+ * `FeedVideoItem`).
  */
 function FeedScreen({ mode }: { mode: FeedMode }) {
   const { t } = useTranslation();
@@ -93,12 +92,9 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
   } = useFeed(mode);
   const { settings: playback, loaded: playbackLoaded } = usePlaybackSettings();
   const { trackView } = useTelemetry();
-  const finePointer = useFinePointer();
 
   const [comments, setComments] = useState<{ videoId: string; count: number } | null>(null);
   const [muted, setMuted] = useState(playback.autoplayMuted);
-  const [feedHovered, setFeedHovered] = useState(false);
-  const [keyboardEngaged, setKeyboardEngaged] = useState(false);
   const [pinnedIndex, setPinnedIndex] = useState<number | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -266,14 +262,12 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
         case 'PageDown':
         case 'j':
           event.preventDefault();
-          setKeyboardEngaged(true);
           goToNext();
           break;
         case 'ArrowUp':
         case 'PageUp':
         case 'k':
           event.preventDefault();
-          setKeyboardEngaged(true);
           goToPrevious();
           break;
         case ' ':
@@ -282,7 +276,6 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
             return;
           }
           event.preventDefault();
-          setKeyboardEngaged(true);
           togglesRef.current.get(currentIndex)?.();
           break;
         default:
@@ -294,17 +287,15 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
   }, [goToNext, goToPrevious, currentIndex]);
 
   /**
-   * The only item allowed to stream. Fine pointers need an engaged item
-   * (hover or keyboard). Touch/coarse pointers stream the snapped item.
+   * The only item allowed to stream: the snapped clip on every device. An
+   * explicit play pins its item (e.g. after a manual start), pausing releases
+   * the pin again. Off-screen items never get a source.
    */
   const activeIndex = useMemo(() => {
     if (videos.length === 0) return null;
     if (pinnedIndex !== null && pinnedIndex < videos.length) return pinnedIndex;
-    if (finePointer) {
-      return feedHovered || keyboardEngaged ? currentIndex : null;
-    }
     return currentIndex;
-  }, [videos.length, pinnedIndex, finePointer, feedHovered, keyboardEngaged, currentIndex]);
+  }, [videos.length, pinnedIndex, currentIndex]);
 
   const handleToggleMute = useCallback(() => {
     muteTouchedRef.current = true;
@@ -365,8 +356,6 @@ function FeedScreen({ mode }: { mode: FeedMode }) {
           aria-label={t('feed.a11y.feed')}
           className="feed-scroll no-scrollbar flex-1 min-w-0"
           data-purpose="feed-scroll"
-          onMouseEnter={() => setFeedHovered(true)}
-          onMouseLeave={() => setFeedHovered(false)}
           onScroll={handleScrollEvent}
           ref={scrollRef}
           role="feed"

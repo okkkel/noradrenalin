@@ -63,6 +63,13 @@ interface VideoPlayerProps {
   onError?: (error: Error) => void;
   /** Whether to show loading spinner. */
   showLoading?: boolean;
+  /**
+   * Optional click surface that toggles playback (feed). When provided, a
+   * centered play/pause affordance is rendered over the video; it is hidden
+   * while loading or after a fatal error so it never competes with the
+   * spinner/error overlay.
+   */
+  onTogglePlay?: () => void;
 }
 
 /**
@@ -94,11 +101,11 @@ function isProcessingStatus(status?: string): boolean {
   return status === 'pending' || status === 'processing' || status === 'queued';
 }
 
-/** Loading spinner overlay component. */
+/** Loading spinner overlay component (never blocks the click surface). */
 function LoadingSpinner() {
   return (
-    <div className="absolute inset-0 flex items-center justify-center bg-video-bg z-10">
-      <div className="w-10 h-10 border-3 border-primary/30 border-t-primary rounded-full animate-spin" />
+    <div className="video-player__loading">
+      <div className="video-player__spinner animate-spin" />
     </div>
   );
 }
@@ -108,7 +115,7 @@ function StatusOverlay({ status }: { status?: string }) {
   const { t } = useTranslation();
   const processing = isProcessingStatus(status);
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-video-bg z-10 p-4 text-center">
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-video-bg z-30 p-4 text-center">
       <Icon
         name={processing ? 'hourglass_top' : 'error'}
         size={40}
@@ -129,7 +136,7 @@ interface ErrorOverlayProps {
 function ErrorOverlay({ onRetry }: ErrorOverlayProps) {
   const { t } = useTranslation();
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-video-bg z-10 p-4 text-center">
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-video-bg z-30 p-4 text-center">
       <Icon name="error" size={40} className="text-text-primary/60" />
       <p className="text-text-primary/70 text-body-sm" role="alert">
         {t('player.error.load')}
@@ -180,9 +187,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     onPause,
     onError,
     showLoading = true,
+    onTogglePlay,
   },
   ref,
 ) {
+  const { t } = useTranslation();
   const elementRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const onTimeUpdateRef = useRef(onTimeUpdate);
@@ -517,7 +526,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         disableRemotePlayback
       />
       {canStream && !hasSource && <StatusOverlay status={status} />}
-      {sourceEnabled && showLoading && isLoading && !hasError && <LoadingSpinner />}
+      {sourceEnabled && showLoading && isLoading && !paused && !hasError && <LoadingSpinner />}
+      {onTogglePlay && !hasError && (
+        <button
+          aria-label={t(paused ? 'player.a11y.play' : 'player.a11y.pause')}
+          className="video-player__toggle"
+          data-loading={sourceEnabled && isLoading}
+          data-paused={paused}
+          onClick={onTogglePlay}
+          type="button"
+        >
+          <Icon
+            className="video-player__toggle-icon"
+            name={paused ? 'play_arrow' : 'pause'}
+          />
+        </button>
+      )}
       {streamEnabled && hasError && <ErrorOverlay onRetry={handleRetry} />}
     </div>
   );

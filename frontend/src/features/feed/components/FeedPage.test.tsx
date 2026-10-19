@@ -139,6 +139,23 @@ function stubImageSize(width: number, height: number): void {
   vi.stubGlobal('Image', MockImage);
 }
 
+/** Reports a fine/hover-capable pointer (desktop) to matchMedia consumers. */
+function stubFinePointer(): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('pointer: fine'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  );
+}
+
 const autoplayOnSettings = {
   privateAccount: false,
   dmPolicy: 'everyone' as const,
@@ -352,7 +369,8 @@ describe('FeedPage', () => {
     expect(screen.queryByText('Loading feed…')).toBeNull();
   });
 
-  it('attaches a stream only to the current item — every other item keeps its poster', async () => {
+  it('streams the snapped clip on desktop without any hover — all other items keep their poster', async () => {
+    stubFinePointer();
     mockFeed([firstVideo, secondVideo]);
     const { container } = renderFeed();
 
@@ -361,6 +379,21 @@ describe('FeedPage', () => {
     await waitFor(() => expect(active.src).toBe(firstVideo.streamUrl));
     expect(inactive.src).toBe('');
     expect(inactive.getAttribute('poster')).toBe(secondVideo.thumbnailUrl);
+
+    // Exactly one item carries a source at any time.
+    const withSource = mediaElements(container).filter((element) => element.src !== '');
+    expect(withSource).toHaveLength(1);
+  });
+
+  it('activates the later snapped clip when the feed resumes on that index', async () => {
+    stubFinePointer();
+    mockFeed([firstVideo, secondVideo], 1);
+    const { container } = renderFeed();
+
+    const [first, second] = mediaElements(container);
+
+    await waitFor(() => expect(second.src).toBe(secondVideo.streamUrl));
+    expect(first.src).toBe('');
   });
 
   it('does not auto-play (and downloads nothing) when autoplay is off; the play button starts it', async () => {
@@ -375,6 +408,29 @@ describe('FeedPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
 
     await waitFor(() => expect(video.src).toBe(firstVideo.streamUrl));
+    expect(screen.getByRole('button', { name: 'Pause video' })).toBeTruthy();
+  });
+
+  it('toggles a manually started clip between play and pause without losing the source', async () => {
+    settings.fetchSettings.mockResolvedValue({ ...autoplayOnSettings, autoplay: false });
+    const { container } = renderFeed();
+    const video = mediaElements(container)[0];
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play video' })).toBeTruthy());
+    expect(video.src).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
+    await waitFor(() => expect(video.src).toBe(firstVideo.streamUrl));
+
+    // Simulate the browser's play event: the clip has started and may keep a
+    // freeze frame when paused.
+    fireEvent.play(video);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause video' }));
+
+    expect(screen.getByRole('button', { name: 'Play video' })).toBeTruthy();
+    expect(video.src).toBe(firstVideo.streamUrl);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
     expect(screen.getByRole('button', { name: 'Pause video' })).toBeTruthy();
   });
 

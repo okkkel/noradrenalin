@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react';
  * to `false` — there, engaged items (e.g. the snapped feed item, a tapped
  * profile tile) keep their poster instead of hovering into a preview.
  *
- * Shared by the feed (hover-gated streaming) and the profile grid (hover-gated
- * in-tile previews) so both use exactly the same pointer heuristic.
+ * Used by the profile grid for hover-gated in-tile previews. The feed streams
+ * its snapped item regardless of pointer type.
  */
 export function useFinePointer(): boolean {
   const [fine, setFine] = useState<boolean>(() => {

@@ -2609,6 +2609,75 @@ a {
 }
 
 /* ---------------------------------------------------------------------------
+ * Video player overlays (feed)
+ *
+ * The loader is a pure visual layer: `pointer-events: none` keeps the
+ * full-surface toggle clickable while a clip buffers. The toggle itself is the
+ * click surface; its icon only becomes visible while paused, on hover/focus or
+ * on touch. Both are centered in the player box, which is also the center of
+ * the `object-fit: contain` frame (letterbox bars are symmetric).
+ * ---------------------------------------------------------------------------
+ */
+.video-player__loading {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: theme('colors.video-bg');
+  pointer-events: none;
+}
+
+.video-player__spinner {
+  width: theme('spacing.12');
+  height: theme('spacing.12');
+  border: 3px solid rgba(156, 192, 143, 0.3);
+  border-top-color: theme('colors.primary');
+  border-radius: theme('borderRadius.pill');
+}
+
+.video-player__toggle {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background-color: transparent;
+  color: theme('colors.text-primary');
+  cursor: pointer;
+}
+
+.video-player__toggle .video-player__toggle-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: theme('spacing.20');
+  height: theme('spacing.20');
+  border-radius: theme('borderRadius.pill');
+  background-color: theme('colors.overlay-meta');
+  /* Material Symbols glyph size: 48px, matching the `icon-3xl` token. */
+  font-size: 3rem;
+  line-height: 1;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.45));
+  opacity: 0;
+  transition: opacity theme('transitionDuration.fast') ease;
+}
+
+.video-player__toggle[data-paused='true'] .video-player__toggle-icon,
+.video-player__toggle:hover .video-player__toggle-icon,
+.video-player__toggle:focus-visible .video-player__toggle-icon {
+  opacity: 1;
+}
+
+/* Never show the icon over the spinner while a source is being prepared. */
+.video-player__toggle[data-loading='true'] .video-player__toggle-icon {
+  opacity: 0;
+}
+
+/* ---------------------------------------------------------------------------
  * Feed scroller (TikTok-style): one item per visible area, snap-paged.
  *
  * `.feed-root` reserves exactly the visible height (dynamic viewport minus the
@@ -2618,9 +2687,10 @@ a {
  * → one wheel/swipe impulse per video) and never scrolls internally.
  * `.feed-player` keeps a 9:16 box that is height-bound (`object-fit: contain`
  * inside letterboxes instead of cropping/overflowing). Landscape videos get
- * `.feed-player--wide`: the box fills the whole stage (still `contain`, so
- * the frame is centered as large as fits) and `.feed-backdrop` — the poster
- * scaled to `cover`, blurred and dimmed — calmly fills the empty bars.
+ * `.feed-player--wide`: the box fills the whole available feed area edge to
+ * edge (still `contain`, so the frame is centered as large as fits) and
+ * `.feed-backdrop` — the poster scaled to `cover`, blurred and dimmed —
+ * calmly fills the empty bars.
  * The interaction rail (`.feed-rail`) is absolutely positioned inside
  * `.feed-player`, so it always sits on the video rectangle, not on the window
  * edge; wide stages add the measured letterbox bars via custom properties.
@@ -2678,6 +2748,7 @@ a {
  */
 .feed-player--wide {
   width: 100%;
+  height: 100%;
   aspect-ratio: auto;
 }
 
@@ -2685,10 +2756,13 @@ a {
   background-color: transparent;
 }
 
-/* Small side margin (12px) of the wide stage: full content width, dezent. */
+/*
+ * Edge-to-edge landscape stage: fills the feed area to the pixel (right of
+ * the sidebar, below the top bar) — no side padding, no 100vw/negative
+ * margins. The contain-fitted frame stays centered inside it.
+ */
 .feed-stage--wide {
-  padding-right: theme('spacing.3');
-  padding-left: theme('spacing.3');
+  padding: 0;
 }
 
 /*
@@ -2729,14 +2803,18 @@ a {
 }
 
 /*
- * Bottom overlay of a feed item (creator, caption, playback controls). The
+ * Bottom overlay of a feed item (creator, caption, playback controls). On wide
+ * stages the measured letterbox insets align the whole overlay (and with it
+ * the seek bar) to the rendered frame instead of the player box; the
  * asymmetric padding reserves the rail strip on the right so the controls
- * never run under the action column; `--feed-rail-inset-x` (wide stages) adds
- * the measured letterbox bar to that reservation.
+ * never run under the action column.
  */
 .feed-overlay {
+  bottom: var(--feed-rail-inset-y, 0px);
+  left: var(--feed-rail-inset-x, 0px);
+  right: var(--feed-rail-inset-x, 0px);
   padding: theme('spacing.4');
-  padding-right: calc(theme('spacing.3') + theme('spacing.12') + var(--feed-rail-inset-x, 0px));
+  padding-right: calc(theme('spacing.3') + theme('spacing.12'));
 }
 
 /*

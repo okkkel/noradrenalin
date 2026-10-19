@@ -27,8 +27,8 @@ export interface FeedVideoItemProps {
   /** True while this item is the snapped/current one. */
   isCurrent: boolean;
   /**
-   * True while this item is engaged (hovered on fine pointers, snapped on
-   * touch devices, pinned after an explicit play). Only then may it stream.
+   * True while this item is the snapped one (or explicitly pinned after a
+   * manual play). Only then may it stream.
    */
   active: boolean;
   /** Playback preference: start automatically when engaged. */
@@ -235,7 +235,6 @@ export function FeedVideoItem({
   }, [stats, video]);
 
   const totalDuration = duration > 0 ? duration : video.durationSeconds;
-  const playLabel = paused ? t('player.a11y.play') : t('player.a11y.pause');
 
   return (
     <article
@@ -273,6 +272,7 @@ export function FeedVideoItem({
             status={video.status}
             video={video}
             onLoadedMetadata={handleLoadedMetadata}
+            onTogglePlay={togglePlayback}
             onPause={handleElementPause}
             onPlay={handleElementPlay}
             onTimeUpdate={setCurrentTime}
@@ -326,18 +326,6 @@ export function FeedVideoItem({
               />
             </div>
           </div>
-
-          {/* Click-anywhere play/pause (below the control overlay) */}
-          <button
-            aria-label={playLabel}
-            className={`absolute inset-0 z-10 flex items-center justify-center text-text-primary/80 transition-opacity ${
-              paused ? 'opacity-80' : 'opacity-0 hover:opacity-80 focus-visible:opacity-100'
-            }`}
-            onClick={togglePlayback}
-            type="button"
-          >
-            <Icon className="text-icon-2xl" name={paused ? 'play_arrow' : 'pause'} />
-          </button>
 
           {/* Interaction rail — anchored to the video rectangle, bottom-right */}
           <div className="feed-rail">
