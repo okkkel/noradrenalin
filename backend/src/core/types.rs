@@ -70,6 +70,19 @@ pub enum VideoVisibility {
     Unlisted,
 }
 
+/// Upload mode of a presign answer (avatar, banner, comment image).
+///
+/// Shared by every presign flow (`{mode, uploadUrl, key, publicUrl}`); moved
+/// here from the users feature so the comments feature does not depend on it.
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaUploadMode {
+    /// No R2 configured: `uploadUrl` is the local backend PUT route.
+    Local,
+    /// R2 configured: `uploadUrl` is a presigned S3 PUT URL.
+    Remote,
+}
+
 /// Broadcast payload for upload job status changes (SSE fan-out in wave 1).
 ///
 /// Frozen contract, see `CONTRACTS.md`: produced by the upload/processing

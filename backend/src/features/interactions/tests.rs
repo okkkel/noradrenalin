@@ -13,6 +13,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use uuid::Uuid;
 
 use crate::core::config::{AppState, Config};
+use crate::core::moderation::{ImageDecision, ImageInspector, ImageScores};
 use crate::core::storage::R2Client;
 use crate::features::interactions::types::{Reaction, SaveResponse, VideoStatsResponse};
 use crate::features::interactions::{repository, service};
@@ -76,7 +77,6 @@ pub(crate) fn test_config() -> Config {
         feed_w_share: 2.0,
         follow_boost: 0.75,
         public_app_url: None,
-        allow_landscape: false,
         sse_keepalive_secs: 15,
         ticket_secret: None,
         i18n_catalog_path: PathBuf::new(),
@@ -94,6 +94,77 @@ pub(crate) async fn test_state_with(config: Config, pool: SqlitePool) -> AppStat
         job_events: tokio::sync::broadcast::channel(1).0,
         chat_hub: Arc::new(crate::features::chat::ChatHub::new()),
         moderator: None,
+    }
+}
+
+/// Like [`test_state_with`] but with a deterministic moderator injected, so
+/// moderation tests never need ONNX model files.
+pub(crate) async fn test_state_with_moderator(
+    config: Config,
+    pool: SqlitePool,
+    moderator: Arc<dyn ImageInspector>,
+) -> AppState {
+    let mut state = test_state_with(config, pool).await;
+    state.moderator = Some(moderator);
+    state
+}
+
+/// Deterministic [`ImageInspector`] for moderation tests.
+///
+/// `has_model = false` reproduces a moderator without loaded ONNX models;
+/// `decision = Err(..)` an inference failure (fail closed).
+pub(crate) struct FakeImageInspector {
+    pub(crate) has_model: bool,
+    pub(crate) decision: Result<Option<ImageDecision>, String>,
+}
+
+impl FakeImageInspector {
+    /// Accepts every image (safe scores).
+    pub(crate) fn accepting() -> Self {
+        Self {
+            has_model: true,
+            decision: Ok(Some(ImageDecision {
+                accepted: true,
+                scores: ImageScores {
+                    nsfw: 0.05,
+                    violence: 0.02,
+                },
+                reason: None,
+            })),
+        }
+    }
+
+    /// Rejects every image with an NSFW reason.
+    pub(crate) fn rejecting() -> Self {
+        Self {
+            has_model: true,
+            decision: Ok(Some(ImageDecision {
+                accepted: false,
+                scores: ImageScores {
+                    nsfw: 0.97,
+                    violence: 0.03,
+                },
+                reason: Some("NSFW content detected (score: 0.97)".to_string()),
+            })),
+        }
+    }
+
+    /// Fails every inspection (callers must fail closed).
+    pub(crate) fn failing() -> Self {
+        Self {
+            has_model: true,
+            decision: Err("onnx session crashed".to_string()),
+        }
+    }
+}
+
+impl ImageInspector for FakeImageInspector {
+    fn has_image_model(&self) -> bool {
+        self.has_model
+    }
+
+    fn inspect_image(&self, _bytes: &[u8]) -> Result<Option<ImageDecision>, String> {
+        self.decision.clone()
     }
 }
 

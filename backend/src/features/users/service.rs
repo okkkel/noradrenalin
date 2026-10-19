@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+use crate::core::moderation::{Verdict, check_image, discard_rejected_object};
 use crate::features::auth::password;
 use crate::features::content::repository as content_repository;
 use crate::features::users::error::UsersError;
@@ -168,26 +169,12 @@ pub async fn update_profile(
         .ok_or_else(|| UsersError::NotFound("User not found".to_string()))
 }
 
-/// Validates a user-supplied avatar/banner URL.
-///
-/// Accepted: absolute `http(s)://` URLs or relative `/…` paths, at most 512
-/// characters; an empty string clears the value (`None`). `label` is used in
-/// the error message ("Avatar"/"Banner").
+/// Validates a user-supplied avatar/banner URL through the shared media-URL
+/// rules (`core::validation`): absolute `http(s)://` or relative `/…`, at most
+/// 512 characters; an empty string clears the value (`None`). `label` is used
+/// in the error message ("Avatar"/"Banner").
 fn normalize_profile_media_url(raw: &str, label: &str) -> Result<Option<String>, UsersError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if trimmed.len() > 512
-        || !(trimmed.starts_with("https://")
-            || trimmed.starts_with("http://")
-            || trimmed.starts_with('/'))
-    {
-        return Err(UsersError::Validation(format!(
-            "{label} URL must be an absolute http(s) URL or a relative path"
-        )));
-    }
-    Ok(Some(trimmed.to_string()))
+    crate::core::validation::normalize_media_url(raw, label).map_err(UsersError::Validation)
 }
 
 /// `[a-z0-9._]{3,30}` — callers pass the already lowercased/trimmed value.
@@ -479,6 +466,11 @@ pub async fn presign_banner(
 /// Only reachable when R2 is not configured; writes into the same storage
 /// root the R2 client would use so `public_url`/`download_file` work
 /// unchanged (mirrors the comment-image flow).
+///
+/// Moderation (`core::moderation::check_image`) runs **before** the write: a
+/// flagged image is discarded (defensive delete of a possibly reused key) and
+/// answered with the frozen `422 image_rejected` body. Remote presigned
+/// uploads bypass the backend and are the documented moderation skip.
 async fn store_local_user_media(
     state: &AppState,
     user_id: Uuid,
@@ -504,6 +496,18 @@ async fn store_local_user_media(
     }
     if body.len() as i64 > max_bytes {
         return Err(UsersError::FileTooLarge((max_bytes / (1024 * 1024)) as u32));
+    }
+
+    if let Verdict::Rejected { reason, scores } = check_image(state, body) {
+        discard_rejected_object(state, object_key).await;
+        tracing::info!(
+            object_key = %object_key,
+            reason = %reason,
+            nsfw_score = %scores.nsfw,
+            violence_score = %scores.violence,
+            "local {label} rejected by moderation"
+        );
+        return Err(UsersError::ModerationRejected);
     }
 
     let path = state.r2_client.local_storage_root().join(object_key);

@@ -97,9 +97,9 @@ Wave-1 features read further optional variables; `.env.example` lists them all w
 `FEED_W_LIKE`, `FEED_W_WATCH`, `FEED_W_SHARE`, `FOLLOW_BOOST` (feed scoring),
 `PUBLIC_APP_URL` (public share links), `LOCAL_MEDIA_BASE_URL` (base URL for
 local-fallback media, default `http://localhost:{PORT}/media`),
-`ALLOW_LANDSCAPE` (default `false`, portrait-only uploads),
 `SSE_KEEPALIVE_SECS`, and `TICKET_SECRET` (signing key for the short-lived SSE/WebSocket tickets,
-falls back to `JWT_SECRET` when unset).
+falls back to `JWT_SECRET` when unset). Landscape videos are supported (the old
+`ALLOW_LANDSCAPE` portrait-only switch was removed).
 
 ### 3. Configure the frontend
 
@@ -644,8 +644,8 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Comments | `GET/POST /api/videos/{id}/comments` | List and create comments (`@username` mentions resolved server-side) |
 | Comments | `DELETE /api/comments/{id}` | Soft-delete an own comment |
 | Comments | `POST/DELETE /api/comments/{id}/like` | Toggle a comment like |
-| Comments | `POST /api/comments/images/presign` | Presigned image upload URL (moderation rejects unsafe images with `422` before storage) |
-| Comments | `PUT /api/comments/images/local/{key}` | Local-fallback image upload |
+| Comments | `POST /api/comment-images/presign` | Comment image upload URL (presigned S3 or local PUT route, `comments/{userId}/{uuid}.{ext}`, 8 MB, jpeg/png/webp) |
+| Comments | `PUT /api/comment-images/local/{key}` | Local-fallback comment image upload (moderated) |
 | Social | `POST/DELETE /api/users/{id}/follow` | Follow / unfollow a user |
 | Social | `GET /api/users/{id}/followers` | Follower list |
 | Social | `GET /api/users/{id}/following` | Following list |
@@ -661,7 +661,7 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Users | `GET /api/users/me/saved` | Own saved videos in save order (paginated) |
 | Users | `GET /api/users/me/liked` | Own liked videos (paginated) |
 | Users | `POST /api/users/me/avatar/presign` | Avatar upload URL (presigned S3 or local PUT route) |
-| Users | `PUT /api/users/me/avatar/local/{key}` | Local-fallback avatar upload |
+| Users | `PUT /api/users/me/avatar/local/{key}` | Local-fallback avatar upload (moderated) |
 | Users | `POST /api/users/me/password` | Change password (current password required, revokes refresh tokens) |
 | Users | `PUT /api/users/me/public-key` | Publish the caller's E2E identity public key (base64url, alg `ecdh-p256`) |
 | Users | `GET /api/users/{id}/public-key` | E2E identity public key of a user (all fields `null` when unpublished) |
@@ -743,8 +743,14 @@ soft-delete their own comment via `DELETE /api/comments/{id}` (`status ∈
 {'visible','deleted'}`); `POST/DELETE /api/comments/{id}/like` toggles comment
 likes. `@username` mentions are resolved server-side (case-insensitive,
 unknown usernames are ignored). Image attachments use
-`POST /api/comments/images/presign` and are moderated synchronously: an
-unsafe image is rejected with `422` before anything is stored.
+`POST /api/comment-images/presign` (same contract as the avatar/banner
+presign: `{mode, uploadUrl, key, publicUrl}`); the returned `publicUrl` is
+sent as `imageUrl` when creating the comment, and the text may be empty when
+an image is attached. Local (non-R2) uploads of comment images, avatars and
+banners are moderated before storage: a flagged image is rejected with
+`422 {"error":"image_rejected"}` and the object is removed. Remote presigned
+uploads never pass through the backend and are the documented moderation
+skip.
 
 ### Follows, friends and profiles
 

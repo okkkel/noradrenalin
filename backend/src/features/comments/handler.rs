@@ -11,8 +11,8 @@ use crate::core::error::AppError;
 use crate::features::comments::error::CommentError;
 use crate::features::comments::service;
 use crate::features::comments::types::{
-    CommentLikeResponse, CommentListResponse, CreateCommentRequest, CreateCommentResponse,
-    ImagePresignRequest, ImagePresignResponse, ListCommentsQuery,
+    CommentImagePresignRequest, CommentImagePresignResponse, CommentLikeResponse,
+    CommentListResponse, CreateCommentRequest, CreateCommentResponse, ListCommentsQuery,
 };
 
 #[utoipa::path(
@@ -48,10 +48,9 @@ pub async fn list(
     request_body = CreateCommentRequest,
     responses(
         (status = 200, description = "Comment created", body = CreateCommentResponse),
-        (status = 400, description = "Invalid payload (empty body without image, bad parent, missing upload)"),
+        (status = 400, description = "Invalid payload (empty body without image, bad image URL, bad parent)"),
         (status = 401, description = "Missing or invalid authentication"),
-        (status = 404, description = "Video not found"),
-        (status = 422, description = "Comment image rejected by moderation (deleted, nothing stored; body {\"error\":\"image_rejected\"})")
+        (status = 404, description = "Video not found")
     ),
     tag = "comments"
 )]
@@ -132,13 +131,13 @@ pub async fn unlike(
 
 #[utoipa::path(
     post,
-    path = "/api/comments/images/presign",
-    request_body = ImagePresignRequest,
+    path = "/api/comment-images/presign",
+    request_body = CommentImagePresignRequest,
     responses(
-        (status = 200, description = "Presigned PUT URL (or local-mode upload path) issued", body = ImagePresignResponse),
+        (status = 200, description = "Upload target issued (same contract as the avatar/banner presign)", body = CommentImagePresignResponse),
         (status = 400, description = "Unsupported content type"),
         (status = 401, description = "Missing or invalid authentication"),
-        (status = 413, description = "Image exceeds the size limit")
+        (status = 413, description = "Image exceeds the 8 MB size limit")
     ),
     tag = "comments"
 )]
@@ -146,8 +145,8 @@ pub async fn unlike(
 pub async fn presign_image(
     State(state): State<AppState>,
     Extension(user_id): Extension<Uuid>,
-    Json(request): Json<ImagePresignRequest>,
-) -> Result<Json<ImagePresignResponse>, AppError> {
+    Json(request): Json<CommentImagePresignRequest>,
+) -> Result<Json<CommentImagePresignResponse>, AppError> {
     let response = service::presign_image(&state, user_id, request).await?;
     Ok(Json(response))
 }
@@ -155,15 +154,16 @@ pub async fn presign_image(
 /// Local-mode image upload (JWT required, raw body).
 ///
 /// Deliberately not part of the OpenAPI document (same convention as the
-/// upload feature's `upload_local_part`): raw-body handlers are internal
-/// fallback plumbing, not part of the public API surface.
+/// avatar/banner local PUTs): raw-body handlers are internal fallback
+/// plumbing, not part of the public API surface. An image flagged by
+/// moderation answers `422 {"error":"image_rejected"}` and is not stored.
 #[tracing::instrument(skip(state, body), fields(user_id = %user_id, key = %object_key, bytes = body.len()))]
 pub async fn upload_local_image(
     State(state): State<AppState>,
     Extension(user_id): Extension<Uuid>,
     Path(object_key): Path<String>,
     body: Bytes,
-) -> Result<StatusCode, AppError> {
+) -> Result<StatusCode, CommentError> {
     service::store_local_image(&state, user_id, &object_key, &body).await?;
     Ok(StatusCode::OK)
 }

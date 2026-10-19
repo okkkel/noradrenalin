@@ -1,6 +1,6 @@
 use crate::core::config::AppState;
 use crate::features::comments::handler;
-use crate::features::comments::types::MAX_IMAGE_BYTES;
+use crate::features::comments::types::MAX_COMMENT_IMAGE_BYTES;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, post, put};
@@ -26,10 +26,11 @@ pub fn router() -> Router<AppState> {
             "/comments/{id}/like",
             post(handler::like).delete(handler::unlike),
         )
-        .route("/comments/images/presign", post(handler::presign_image))
+        .route("/comment-images/presign", post(handler::presign_image))
         .route(
-            "/comments/images/local/{*key}",
-            put(handler::upload_local_image)
-                .layer(DefaultBodyLimit::max(MAX_IMAGE_BYTES as usize + 1024)),
+            "/comment-images/local/{*key}",
+            put(handler::upload_local_image).layer(DefaultBodyLimit::max(
+                MAX_COMMENT_IMAGE_BYTES as usize + 1024,
+            )),
         )
 }

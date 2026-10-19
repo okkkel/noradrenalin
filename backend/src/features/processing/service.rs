@@ -9,21 +9,6 @@ use crate::features::processing::moderation::ContentModerator;
 use crate::features::processing::transcoder::VideoTranscoder;
 use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
 
-/// Portrait policy (F7-6): landscape videos are rejected unless `ALLOW_LANDSCAPE=true`.
-///
-/// Returns the rejection reason when `width > height` and landscape is disabled.
-pub fn landscape_policy_error(
-    allow_landscape: bool,
-    width: u32,
-    height: u32,
-) -> Option<&'static str> {
-    if !allow_landscape && width > height {
-        Some("landscape not supported")
-    } else {
-        None
-    }
-}
-
 /// Applies the `rejected` transition (videos + upload_jobs + event, one
 /// transaction), publishes it and then purges the video completely: the
 /// `videos` row, all cascading dependent rows and every stored file (raw
@@ -66,7 +51,7 @@ async fn reject_video(
 
 /// Processes an uploaded video end-to-end:
 /// 1. Download raw file from Cloudflare R2
-/// 2. Probe metadata (ffprobe) and enforce the portrait-only policy
+/// 2. Probe metadata (ffprobe)
 /// 3. Extract frames & evaluate safety with ONNX models (violence & NSFW)
 /// 4. If flagged: mark rejected, purge row + files, and exit
 /// 5. If safe: transcode to 720p HLS fMP4 (.m4s), generate thumbnail
@@ -138,7 +123,7 @@ pub async fn process_video_pipeline(
         "Processing service: Step completed"
     );
 
-    // Step 2: Probe metadata and enforce the portrait-only policy (F7-6)
+    // Step 2: Probe metadata (ffprobe)
     let probe = VideoTranscoder::probe_video(&raw_download_path)?;
     info!(
         step = "probe",
@@ -147,23 +132,6 @@ pub async fn process_video_pipeline(
         height = probe.height,
         "Processing service: ffprobe result"
     );
-
-    if let Some(reason) =
-        landscape_policy_error(state.config.allow_landscape, probe.width, probe.height)
-    {
-        warn!(
-            width = probe.width,
-            height = probe.height,
-            reason = %reason,
-            "Processing service: Rejecting landscape video (portrait-only policy)"
-        );
-        reject_video(state, video_id, reason).await?;
-        return Err(ProcessingError::ContentFlagged {
-            reason: reason.to_string(),
-            violence_score: 0.0,
-            nsfw_score: 0.0,
-        });
-    }
 
     // Step 3 & 4: Frame extraction & AI Moderation (Violence & NSFW)
     info!("Step 3 & 4: Extracting frames and running AI moderation...");
@@ -325,26 +293,83 @@ pub async fn process_video_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::upload::test_support::{seed_user, seed_video, test_state};
+    use crate::features::upload::test_support::{
+        seed_user, seed_video, test_state, test_state_with_config,
+    };
     use sqlx::SqlitePool;
 
-    #[test]
-    fn test_landscape_policy_rejects_landscape_by_default() {
-        assert_eq!(
-            landscape_policy_error(false, 1920, 1080),
-            Some("landscape not supported")
+    /// Regression for the removed portrait-only policy: a 1280×720 landscape
+    /// upload passes the full pipeline (probe → frames → fallback moderation →
+    /// HLS) and ends `ready`.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_landscape_video_passes_the_pipeline_and_reaches_ready(pool: SqlitePool) {
+        let user = Uuid::new_v4();
+        let video = Uuid::new_v4();
+        seed_user(&pool, user, "Uploader").await;
+        seed_video(&pool, video, user, "processing").await;
+
+        let mut config = crate::features::upload::test_support::test_config();
+        // No ONNX models in tests: enable the documented development fallback.
+        config.moderation_allow_fallback = true;
+        let state = test_state_with_config(pool.clone(), config).await;
+
+        // Put the fixture where the pipeline downloads its raw key from.
+        let raw_key = format!("uploads/{user}/{video}.mp4");
+        sqlx::query!(
+            r#"UPDATE videos SET raw_file_key = ? WHERE id = ?"#,
+            raw_key,
+            video.to_string(),
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let raw_path = state.config.storage_dir.join(&raw_key);
+        tokio::fs::create_dir_all(raw_path.parent().unwrap())
+            .await
+            .unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/landscape_1280x720.mp4");
+        tokio::fs::copy(&fixture, &raw_path).await.unwrap();
+
+        // Precondition: the fixture really is landscape (regression guard).
+        let probe = VideoTranscoder::probe_video(&raw_path).unwrap();
+        assert!(
+            probe.width > probe.height,
+            "fixture must be landscape, got {}x{}",
+            probe.width,
+            probe.height
         );
-    }
 
-    #[test]
-    fn test_landscape_policy_allows_portrait_and_square() {
-        assert_eq!(landscape_policy_error(false, 1080, 1920), None);
-        assert_eq!(landscape_policy_error(false, 1080, 1080), None);
-    }
+        process_video_pipeline(&state, video)
+            .await
+            .expect("landscape videos must be processed");
 
-    #[test]
-    fn test_landscape_policy_can_be_disabled_by_config() {
-        assert_eq!(landscape_policy_error(true, 1920, 1080), None);
+        let row = sqlx::query!(
+            r#"SELECT status, hls_playlist_url, thumbnail_url FROM videos WHERE id = ?"#,
+            video.to_string(),
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row.status, "ready");
+        assert!(row.hls_playlist_url.is_some(), "ready needs a playlist URL");
+        assert!(row.thumbnail_url.is_some(), "ready needs a thumbnail URL");
+
+        // HLS artifacts landed in local storage, the raw upload is gone.
+        assert!(
+            state
+                .config
+                .storage_dir
+                .join("videos")
+                .join(video.to_string())
+                .join("playlist.m3u8")
+                .exists(),
+            "HLS playlist must be stored locally"
+        );
+        assert!(
+            !raw_path.exists(),
+            "raw upload must be deleted after processing"
+        );
     }
 
     /// A rejection purges the video row and every stored file, but keeps the
@@ -384,7 +409,7 @@ mod tests {
             .await
             .unwrap();
 
-        reject_video(&state, video, "landscape not supported")
+        reject_video(&state, video, "Content flagged by moderation")
             .await
             .expect("rejection applies");
 
@@ -407,7 +432,7 @@ mod tests {
         assert_eq!(job.status, "rejected");
         assert_eq!(
             job.error_message.as_deref(),
-            Some("landscape not supported"),
+            Some("Content flagged by moderation"),
             "the rejection reason must survive for the status endpoint"
         );
 

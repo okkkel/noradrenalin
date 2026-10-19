@@ -78,10 +78,6 @@ pub struct Config {
     /// Public frontend base URL used for share/deep links.
     pub public_app_url: Option<String>,
 
-    /// When true, landscape videos are accepted (default: portrait/reels only).
-    #[serde(default)]
-    pub allow_landscape: bool,
-
     /// Keep-alive interval for SSE streams (seconds).
     #[serde(default = "default_sse_keepalive_secs")]
     pub sse_keepalive_secs: u64,
@@ -142,9 +138,12 @@ pub struct AppState {
     /// In-memory fan-out hub for chat messages (consumed by wave 1).
     pub chat_hub: std::sync::Arc<crate::features::chat::ChatHub>,
 
-    /// Optional AI moderator instance shared by request handlers (wave 1).
-    /// `None` when model initialization failed and the fallback flag allows it.
-    pub moderator: Option<std::sync::Arc<crate::features::processing::moderation::ContentModerator>>,
+    /// Optional AI moderator shared by the request paths (local avatar,
+    /// banner and comment-image uploads go through
+    /// [`crate::core::moderation::check_image`]). `None` when model
+    /// initialization failed and the fallback flag allows it; the moderator
+    /// is held as a trait object so tests can inject deterministic verdicts.
+    pub moderator: Option<std::sync::Arc<dyn crate::core::moderation::ImageInspector>>,
 }
 
 impl Config {
@@ -174,7 +173,6 @@ impl Config {
             .set_default("feed_w_watch", 1.5)?
             .set_default("feed_w_share", 2.0)?
             .set_default("follow_boost", 0.75)?
-            .set_default("allow_landscape", false)?
             .set_default("sse_keepalive_secs", 15)?
             .add_source(config::Environment::default().try_parsing(true));
 

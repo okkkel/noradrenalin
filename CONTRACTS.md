@@ -20,7 +20,7 @@ feature routers are empty stubs until wave 1. Path parameter under
 | `/health` | — | `GET /health` — public, no JWT |
 | `/api/auth` | auth (existing) | public login/refresh routes |
 | `/api` | social | `POST/DELETE /users/{id}/follow`, `GET /users/{id}/followers`, `GET /users/{id}/following`, `GET /users/search`, `GET /friends`, `GET/POST /friends/requests`, `POST /friends/requests/{id}/accept`, `POST /friends/requests/{id}/decline` |
-| `/api` | comments | `GET/POST /videos/{id}/comments`, `DELETE /comments/{id}`, `POST/DELETE /comments/{id}/like`, `POST /comments/images/presign` |
+| `/api` | comments | `GET/POST /videos/{id}/comments`, `DELETE /comments/{id}`, `POST/DELETE /comments/{id}/like`, `POST /comment-images/presign`, `PUT /comment-images/local/{key}` |
 | `/api/videos` | upload + interactions (merged) | upload: `POST /upload/initiate`, `POST /upload/complete`, `POST /upload/abort`, `PUT /upload/local/{session_id}/{part_number}`; interactions: `GET /{id}`, `POST/DELETE /{id}/like`, `POST/DELETE /{id}/dislike`, `POST /{id}/share`, `POST /{id}/view`, `GET /{id}/stats` |
 | `/api/feed` | content | existing `GET /api/feed`, `GET /api/feed/discover`; agent A adds `GET /discover/search`, `GET /discover/trends` |
 | `/api/uploads` | upload (`jobs_router()`) | `GET /{id}/status`, `POST /{id}/event-ticket`, `GET /{id}/events` (SSE) |
@@ -130,14 +130,15 @@ impl ChatHub {
 ```
 
 `AppState` (wave-0 additions): `job_events: broadcast::Sender<UploadJobEvent>`
-(capacity 128), `chat_hub: Arc<ChatHub>`, `moderator: Option<Arc<ContentModerator>>`.
+(capacity 128), `chat_hub: Arc<ChatHub>`,
+`moderator: Option<Arc<dyn crate::core::moderation::ImageInspector>>`.
 
 ## 5. Config fields (wave-0 additions, `core/config.rs`)
 
 `feed_w_like` (1.0), `feed_w_watch` (1.5), `feed_w_share` (2.0),
-`follow_boost` (0.75), `public_app_url: Option<String>`, `allow_landscape`
-(false), `sse_keepalive_secs` (15), `ticket_secret: Option<String>` (fallback
-`config.ticket_secret()` → `jwt_secret`). Dev runs unchanged via defaults.
+`follow_boost` (0.75), `public_app_url: Option<String>`, `sse_keepalive_secs`
+(15), `ticket_secret: Option<String>` (fallback `config.ticket_secret()` →
+`jwt_secret`). Dev runs unchanged via defaults.
 
 ## 6. Ticket format (frozen)
 
@@ -190,8 +191,9 @@ the sender; `read` implies delivered.
   multi-calls. (Agent A implements the caller, agent B the endpoint.)
 - **(b) Ticket format:** see §6.
 - **(c) `comments.status ∈ {'visible','deleted'}`** (CHECK constraint in the
-  migration). Image rejection is a **synchronous 422 before insert** and
-  writes no status row.
+  migration). Comment-image moderation runs in the local upload PUT and
+  rejects with a synchronous `422 {"error":"image_rejected"}` before anything
+  is stored (remote presigned uploads are the documented skip).
 - **(d) `video_tags` normalization:** lowercase, trim, drop leading `#`, drop
   empties, dedupe. Agent C writes on upload insert, agent A reads
   (score/trends/`user_interests`). Wave-0 backfill used the same convention
@@ -392,8 +394,10 @@ else stays as defined in §1–§13.
 ## 15. Post-merge polish (wave 2–4 fixes)
 
 - `POST /api/videos/{id}/comments`: the text body may be empty when
-  `imageObjectKey` is set (image-only comments); whitespace-only text without
-  an image still fails with `400`.
+  `imageUrl` is set (image-only comments); whitespace-only text without an
+  image still fails with `400`. The field is accepted as `body` and as
+  `content` (frontend alias); `imageUrl` follows the avatar/banner URL rules
+  (absolute `http(s)://` or relative `/…`, at most 512 characters).
 - Additive frontend contracts (no breaking changes): `InteractionRailProps`
   gains optional `author?: RailAuthor` and `shareUrl?: string`;
   `InteractionStats` gains optional `saved?: boolean`; `ShareMenu` accepts

@@ -92,14 +92,8 @@ impl ContentModerator {
         }
     }
 
-    /// Preprocesses an image frame into standard 1x3x224x224 normalized NCHW tensor.
-    fn preprocess_frame(&self, frame_path: &Path) -> Result<Tensor, ProcessingError> {
-        let img = image::open(frame_path).map_err(|err| {
-            ProcessingError::ModerationError(format!(
-                "Failed to open image at {frame_path:?}: {err}"
-            ))
-        })?;
-
+    /// Preprocesses a decoded image into standard 1x3x224x224 normalized NCHW tensor.
+    fn preprocess_image(img: image::DynamicImage) -> Result<Tensor, ProcessingError> {
         let resized = img
             .resize_exact(224, 224, image::imageops::FilterType::Triangle)
             .to_rgb8();
@@ -116,6 +110,17 @@ impl ContentModerator {
         });
 
         Ok(ndarray.into())
+    }
+
+    /// Preprocesses an image file into the shared model input tensor.
+    fn preprocess_frame(&self, frame_path: &Path) -> Result<Tensor, ProcessingError> {
+        let img = image::open(frame_path).map_err(|err| {
+            ProcessingError::ModerationError(format!(
+                "Failed to open image at {frame_path:?}: {err}"
+            ))
+        })?;
+
+        Self::preprocess_image(img)
     }
 
     /// Evaluates an input frame against a given runnable model, extracting the positive class probability.
@@ -242,13 +247,56 @@ impl ContentModerator {
         Ok(self.decide(max_violence, max_nsfw))
     }
 
-    /// Evaluates a single image (e.g. a comment attachment) with the same
-    /// preprocessing/inference pipeline used for video frames.
+    /// Evaluates a single image (e.g. an avatar, banner or comment
+    /// attachment) with the same preprocessing/inference pipeline used for
+    /// video frames.
     #[tracing::instrument(skip(self))]
     pub fn evaluate_image(&self, image_path: &Path) -> Result<ModerationResult, ProcessingError> {
         let tensor = self.preprocess_frame(image_path)?;
         let (violence_score, nsfw_score) = self.evaluate_tensor(&tensor)?;
         Ok(self.decide(violence_score, nsfw_score))
+    }
+
+    /// Evaluates raw image bytes (local upload request paths).
+    ///
+    /// Same pipeline as [`Self::evaluate_image`] but without the temp-file
+    /// roundtrip; decoding uses content sniffing instead of the extension.
+    #[tracing::instrument(skip(self, bytes), fields(bytes = bytes.len()))]
+    pub fn evaluate_image_bytes(&self, bytes: &[u8]) -> Result<ModerationResult, ProcessingError> {
+        let img = image::load_from_memory(bytes).map_err(|err| {
+            ProcessingError::ModerationError(format!("Failed to decode image bytes: {err}"))
+        })?;
+        let tensor = Self::preprocess_image(img)?;
+        let (violence_score, nsfw_score) = self.evaluate_tensor(&tensor)?;
+        Ok(self.decide(violence_score, nsfw_score))
+    }
+}
+
+impl crate::core::moderation::ImageInspector for ContentModerator {
+    fn has_image_model(&self) -> bool {
+        self.violence_model.is_some() || self.nsfw_model.is_some()
+    }
+
+    fn inspect_image(
+        &self,
+        bytes: &[u8],
+    ) -> Result<Option<crate::core::moderation::ImageDecision>, String> {
+        if !self.has_image_model() {
+            return Ok(None);
+        }
+
+        let result = self
+            .evaluate_image_bytes(bytes)
+            .map_err(|err| err.to_string())?;
+
+        Ok(Some(crate::core::moderation::ImageDecision {
+            accepted: result.is_safe,
+            scores: crate::core::moderation::ImageScores {
+                nsfw: result.nsfw_score,
+                violence: result.violence_score,
+            },
+            reason: result.reason,
+        }))
     }
 }
 
@@ -292,7 +340,6 @@ mod tests {
             feed_w_share: 2.0,
             follow_boost: 0.75,
             public_app_url: None,
-            allow_landscape: false,
             sse_keepalive_secs: 15,
             ticket_secret: None,
             i18n_catalog_path: PathBuf::new(),
@@ -335,6 +382,35 @@ mod tests {
         let missing = Path::new("/definitely/not/existing/comment-image.png");
 
         assert!(moderator.evaluate_image(missing).is_err());
+    }
+
+    #[test]
+    fn test_moderator_evaluate_image_bytes_decodes_via_content_sniffing() {
+        let config = test_config();
+        let moderator = ContentModerator::new(&config).unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/moderation_sample.png");
+        let bytes = std::fs::read(&fixture).expect("fixture bytes");
+
+        let result = moderator.evaluate_image_bytes(&bytes).unwrap();
+        assert!(result.is_safe);
+        assert_eq!(result.violence_score, 0.0);
+        assert_eq!(result.nsfw_score, 0.0);
+
+        // Undecodable bytes error out; the upload paths fail closed on this.
+        assert!(moderator.evaluate_image_bytes(b"not an image").is_err());
+    }
+
+    #[test]
+    fn test_moderator_without_models_reports_no_image_model_and_skips() {
+        use crate::core::moderation::ImageInspector;
+
+        let config = test_config();
+        let moderator = ContentModerator::new(&config).unwrap();
+
+        // `test_config()` has no model paths and the fallback enabled.
+        assert!(!moderator.has_image_model());
+        assert_eq!(moderator.inspect_image(b"bytes").unwrap(), None);
     }
 
     #[test]

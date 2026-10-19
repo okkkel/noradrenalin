@@ -42,13 +42,14 @@ async fn main() -> anyhow::Result<()> {
     // 5. Frozen wave-0 additions: upload job event bus, chat hub, optional moderator.
     //    Moderator init failure only warns; processing keeps its own fail-closed check.
     let (job_events, _) = tokio::sync::broadcast::channel(128);
-    let moderator = match features::processing::moderation::ContentModerator::new(&config) {
-        Ok(moderator) => Some(Arc::new(moderator)),
-        Err(err) => {
-            tracing::warn!("Content moderator unavailable at startup: {err}");
-            None
-        }
-    };
+    let moderator: Option<Arc<dyn core::moderation::ImageInspector>> =
+        match features::processing::moderation::ContentModerator::new(&config) {
+            Ok(moderator) => Some(Arc::new(moderator)),
+            Err(err) => {
+                tracing::warn!("Content moderator unavailable at startup: {err}");
+                None
+            }
+        };
 
     let state = core::config::AppState {
         db: db_pool,
@@ -89,6 +90,7 @@ async fn main() -> anyhow::Result<()> {
     let public_media_dir = state.config.storage_dir.join("videos");
     let public_avatars_dir = state.config.storage_dir.join("avatars");
     let public_banners_dir = state.config.storage_dir.join("banners");
+    let public_comments_dir = state.config.storage_dir.join("comments");
 
     // Route topology is frozen in core/router.rs (wave-0 contract). The shared
     // AppState travels via a request extension so the builder stays state-free.
@@ -107,6 +109,11 @@ async fn main() -> anyhow::Result<()> {
         .nest_service(
             "/media/banners",
             tower_http::services::ServeDir::new(public_banners_dir)
+                .append_index_html_on_directories(false),
+        )
+        .nest_service(
+            "/media/comments",
+            tower_http::services::ServeDir::new(public_comments_dir)
                 .append_index_html_on_directories(false),
         )
         .with_state(state.clone());
