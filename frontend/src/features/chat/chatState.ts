@@ -12,6 +12,7 @@ import type {
   ServerFrame,
   ReceiptStatus,
 } from './types';
+import type { SocketStatus } from '../../core/net/ws';
 
 /** Receipt check-mark state of one of the user's own messages. */
 export type ReceiptTicks = 'sent' | 'delivered' | 'read';
@@ -154,4 +155,161 @@ export function markConversationRead(
 /** Total unread count across all conversations (sidebar badge). */
 export function totalUnread(conversations: ConversationDto[]): number {
   return conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
+}
+
+/**
+ * Consolidated chat state slice (conversations + active thread + all UI flags).
+ *
+ * All chat state lives here so it can be updated through the reducer; side
+ * effects (network, crypto, timers) stay in the hook. Reducer is pure and
+ * React-free so it can be unit-tested in isolation.
+ */
+export interface ChatState {
+  conversations: ConversationDto[];
+  conversationsLoading: boolean;
+  conversationsError: string | null;
+  activeConversationId: string | null;
+  messages: MessageDto[];
+  messagesLoading: boolean;
+  loadingOlder: boolean;
+  nextCursor: string | null;
+  socketStatus: SocketStatus;
+  lastError: string | null;
+  decryptedBodies: ReadonlyMap<string, string | null>;
+  peerEncryptionAvailable: boolean | null;
+}
+
+export type ChatAction =
+  | { type: 'SET_CONVERSATIONS'; payload: ConversationDto[] | { conversations: ConversationDto[] } }
+  | { type: 'SET_CONVERSATIONS_LOADING'; payload: boolean }
+  | { type: 'SET_ACTIVE_ID'; payload: string | null }
+  | { type: 'SET_MESSAGES'; payload: MessageDto[] | { messages: MessageDto[] } }
+  | { type: 'APPEND_OLDER_MESSAGES'; payload: MessageDto[] | { messages: MessageDto[] } | { older: MessageDto[] } }
+  | { type: 'UPSERT_MESSAGE'; payload: MessageDto }
+  | { type: 'MARK_CONVERSATION_READ'; payload: string | { conversationId?: string; id?: string } }
+  | { type: 'RESET_THREAD' }
+  | { type: 'SET_MESSAGES_LOADING'; payload: boolean | { messagesLoading: boolean } }
+  | { type: 'SET_LOADING_OLDER'; payload: boolean | { loadingOlder: boolean } }
+  | { type: 'SET_NEXT_CURSOR'; payload: string | null | { nextCursor: string | null } }
+  | { type: 'SET_SOCKET_STATUS'; payload: SocketStatus | { socketStatus: SocketStatus } }
+  | { type: 'SET_LAST_ERROR'; payload: string | null | { lastError: string | null } }
+  | { type: 'SET_DECRYPTED_BODIES'; payload: ReadonlyMap<string, string | null> | { decryptedBodies: ReadonlyMap<string, string | null> } }
+  | { type: 'SET_PEER_ENCRYPTION'; payload: boolean | null | { peerEncryptionAvailable: boolean | null } }
+  | { type: 'SET_CONVERSATIONS_ERROR'; payload: string | null | { conversationsError: string | null } };
+
+export function initialChatState(initial?: Partial<ChatState>): ChatState {
+  return {
+    conversations: initial?.conversations ?? [],
+    conversationsLoading: initial?.conversationsLoading ?? true,
+    conversationsError: initial?.conversationsError ?? null,
+    activeConversationId: initial?.activeConversationId ?? null,
+    messages: initial?.messages ?? [],
+    messagesLoading: initial?.messagesLoading ?? false,
+    loadingOlder: initial?.loadingOlder ?? false,
+    nextCursor: initial?.nextCursor ?? null,
+    socketStatus: initial?.socketStatus ?? 'connecting',
+    lastError: initial?.lastError ?? null,
+    decryptedBodies: initial?.decryptedBodies ?? new Map(),
+    peerEncryptionAvailable: initial?.peerEncryptionAvailable ?? null,
+  };
+}
+
+export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  switch (action.type) {
+    case 'SET_CONVERSATIONS': {
+      const payload = action.payload as ConversationDto[] | { conversations: ConversationDto[] };
+      const conversations = Array.isArray(payload) ? payload : payload.conversations;
+      return { ...state, conversations };
+    }
+    case 'SET_CONVERSATIONS_LOADING':
+      return { ...state, conversationsLoading: action.payload };
+    case 'SET_ACTIVE_ID':
+      return { ...state, activeConversationId: action.payload };
+    case 'SET_MESSAGES': {
+      const payload = action.payload as MessageDto[] | { messages: MessageDto[] };
+      const messages = Array.isArray(payload) ? payload : payload.messages;
+      return { ...state, messages };
+    }
+    case 'APPEND_OLDER_MESSAGES': {
+      const payload = action.payload as MessageDto[] | { messages: MessageDto[] } | { older: MessageDto[] };
+      const older = Array.isArray(payload)
+        ? payload
+        : 'messages' in payload
+          ? payload.messages
+          : payload.older;
+      return { ...state, messages: mergeOlderMessages(state.messages, older ?? []) };
+    }
+    case 'UPSERT_MESSAGE':
+      return { ...state, messages: upsertMessage(state.messages, action.payload) };
+    case 'MARK_CONVERSATION_READ': {
+      const payload = action.payload as string | { conversationId?: string; id?: string };
+      const id = typeof payload === 'string' ? payload : payload.conversationId ?? payload.id ?? null;
+      if (!id) return state;
+      return { ...state, conversations: markConversationRead(state.conversations, id) };
+    }
+    case 'RESET_THREAD':
+      return { ...state, messages: [] };
+    case 'SET_MESSAGES_LOADING': {
+      const payload = action.payload as boolean | { messagesLoading: boolean };
+      const messagesLoading = typeof payload === 'boolean' ? payload : payload.messagesLoading;
+      return { ...state, messagesLoading };
+    }
+    case 'SET_LOADING_OLDER': {
+      const payload = action.payload as boolean | { loadingOlder: boolean };
+      const loadingOlder = typeof payload === 'boolean' ? payload : payload.loadingOlder;
+      return { ...state, loadingOlder };
+    }
+    case 'SET_NEXT_CURSOR': {
+      const payload = action.payload as string | null | { nextCursor: string | null };
+      const nextCursor =
+        payload !== null && typeof payload === 'object' && 'nextCursor' in payload
+          ? payload.nextCursor
+          : (payload as string | null);
+      return { ...state, nextCursor };
+    }
+    case 'SET_SOCKET_STATUS': {
+      const payload = action.payload as SocketStatus | { socketStatus: SocketStatus };
+      const socketStatus =
+        typeof payload === 'object' && payload !== null && 'socketStatus' in payload
+          ? payload.socketStatus
+          : (payload as SocketStatus);
+      return { ...state, socketStatus };
+    }
+    case 'SET_LAST_ERROR': {
+      const payload = action.payload as string | null | { lastError: string | null };
+      const lastError =
+        payload !== null && typeof payload === 'object' && 'lastError' in payload
+          ? payload.lastError
+          : (payload as string | null);
+      return { ...state, lastError };
+    }
+    case 'SET_DECRYPTED_BODIES': {
+      const payload = action.payload as
+        | ReadonlyMap<string, string | null>
+        | { decryptedBodies: ReadonlyMap<string, string | null> };
+      const decryptedBodies =
+        payload instanceof Map
+          ? payload
+          : (payload as { decryptedBodies: ReadonlyMap<string, string | null> }).decryptedBodies;
+      return { ...state, decryptedBodies };
+    }
+    case 'SET_PEER_ENCRYPTION': {
+      const payload = action.payload as boolean | null | { peerEncryptionAvailable: boolean | null };
+      const peerEncryptionAvailable =
+        payload !== null && typeof payload === 'object' && 'peerEncryptionAvailable' in payload
+          ? payload.peerEncryptionAvailable
+          : (payload as boolean | null);
+      return { ...state, peerEncryptionAvailable };
+    }
+    case 'SET_CONVERSATIONS_ERROR': {
+      const payload = action.payload as string | null | { conversationsError: string | null };
+      const conversationsError =
+        payload !== null && typeof payload === 'object' && 'conversationsError' in payload
+          ? payload.conversationsError
+          : (payload as string | null);
+      return { ...state, conversationsError };
+    }
+    default:
+      return state;
+  }
 }

@@ -16,6 +16,8 @@ import { FriendsPage } from './pages/FriendsPage';
 import { MessagesPage } from './pages/MessagesPage';
 import { VideoDetailPage } from './pages/VideoDetailPage';
 import { NavigationProvider } from './core/navigation/NavigationContext';
+import { UnreadProvider } from './features/chat/unreadEvents';
+import { PlaybackSettingsProvider } from './core/playback/PlaybackSettingsContext';
 import { config } from './config';
 import { useTranslation } from './core/i18n';
 
@@ -118,13 +120,17 @@ function AppShell() {
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <NavigationProvider>
-          <AppShell />
-        </NavigationProvider>
-      </BrowserRouter>
-      {/* Toast viewport: one instance for the whole app (login included). */}
-      <ToastHost />
+      <UnreadProvider>
+        <PlaybackSettingsProvider>
+          <BrowserRouter>
+            <NavigationProvider>
+              <AppShell />
+            </NavigationProvider>
+          </BrowserRouter>
+          {/* Toast viewport: one instance for the whole app (login included). */}
+          <ToastHost />
+        </PlaybackSettingsProvider>
+      </UnreadProvider>
     </AuthProvider>
   );
 }
