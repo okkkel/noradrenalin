@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct User {
     pub id: String,
     pub google_id: String,
@@ -13,6 +13,9 @@ pub struct User {
     pub created_at: String,
     pub updated_at: String,
     pub last_login_at: Option<String>,
+    /// Wave-2 soft-delete marker (unix timestamp); never exposed through the API.
+    #[serde(skip_serializing, default)]
+    pub deleted_at: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

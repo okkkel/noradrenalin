@@ -1,10 +1,9 @@
-use crate::core::config::AppState;
 use crate::features::i18n::handler;
 use axum::Router;
 use axum::routing::{get, put};
 
 /// Public i18n routes (mounted under `/api/i18n`, no JWT).
-pub fn public_router() -> Router<AppState> {
+pub fn public_router() -> Router {
     Router::new()
         .route("/languages", get(handler::languages))
         .route("/bundle/{code}", get(handler::bundle))
@@ -14,7 +13,7 @@ pub fn public_router() -> Router<AppState> {
 ///
 /// The JWT middleware guarantees an authenticated user; the handlers enforce
 /// `users.role = 'admin'` and answer 403 otherwise.
-pub fn admin_router() -> Router<AppState> {
+pub fn admin_router() -> Router {
     Router::new()
         .route(
             "/translations",

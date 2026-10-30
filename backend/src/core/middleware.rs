@@ -25,6 +25,13 @@ use crate::core::{config::AppState, security};
 use crate::features::auth::repository;
 use uuid::Uuid;
 
+/// Global per-request timeout applied by [`apply_middleware`].
+///
+/// Also used by [`crate::core::error::handle_timeout_error`] so the timeout
+/// response message cannot drift from the configured value. Kept generous
+/// because uploads of large video parts need more than 30s locally.
+pub const REQUEST_TIMEOUT_SECS: u64 = 300;
+
 /// JWT gate for all protected routes.
 ///
 /// Reads the shared `AppState` from the request extensions; an outer
@@ -37,7 +44,11 @@ pub async fn require_jwt(
     next: Next,
 ) -> Response {
     let unauthorized = |message: &str| {
-        (StatusCode::UNAUTHORIZED, Json(json!({ "error": message }))).into_response()
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": message, "code": "unauthorized" })),
+        )
+            .into_response()
     };
 
     tracing::debug!("JWT middleware: Validating Authorization header");
@@ -83,7 +94,10 @@ pub async fn require_jwt(
             tracing::error!(user_id = %user_id, error = %error, "JWT middleware: Failed to load authenticated user");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": "Authentication service unavailable" })),
+                Json(json!({
+                    "error": "Authentication service unavailable",
+                    "code": "internal_error",
+                })),
             )
                 .into_response();
         }
@@ -93,34 +107,16 @@ pub async fn require_jwt(
         tracing::warn!(user_id = %user_id, "JWT middleware: Banned user attempted access");
         return (
             StatusCode::FORBIDDEN,
-            Json(json!({ "error": "User account is banned" })),
+            Json(json!({ "error": "User account is banned", "code": "forbidden" })),
         )
             .into_response();
     }
 
     // Wave-2 soft delete: a still-valid access token must not keep a deleted
-    // account alive, so the middleware rejects it here (login/refresh are
-    // rejected separately in the auth service).
-    let user_id_string = user_id.to_string();
-    let deleted = match sqlx::query_scalar!(
-        r#"SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NOT NULL) AS "deleted!: bool""#,
-        user_id_string
-    )
-    .fetch_one(&state.db)
-    .await
-    {
-        Ok(deleted) => deleted,
-        Err(error) => {
-            tracing::error!(user_id = %user_id, error = %error, "JWT middleware: Failed to check soft-delete state");
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": "Authentication service unavailable" })),
-            )
-                .into_response();
-        }
-    };
-
-    if deleted {
+    // account alive. `find_user_by_id` already loads `deleted_at`, so no
+    // second query is needed here (login/refresh are rejected separately in
+    // the auth service).
+    if user.deleted_at.is_some() {
         tracing::warn!(user_id = %user_id, "JWT middleware: Deleted account attempted access");
         return unauthorized("Account deleted");
     }
@@ -152,18 +148,23 @@ pub fn apply_middleware(router: Router, config: &Config) -> Router {
             // Directly pass the outsourced handler function
             .layer(HandleErrorLayer::new(handle_timeout_error))
             // Uploads of large video parts need more than 30s locally.
-            .layer(TimeoutLayer::new(Duration::from_secs(300))),
+            .layer(TimeoutLayer::new(Duration::from_secs(REQUEST_TIMEOUT_SECS))),
     )
 }
 
 pub fn cors_layer(config: &Config) -> CorsLayer {
-    cors_layer_with_extra_origins(config.extra_cors_origins())
+    // Localhost origins are a development convenience: only honour them when
+    // cookies are not required to be Secure (i.e. not a production deployment).
+    cors_layer_with_extra_origins(config.extra_cors_origins(), !config.cookie_secure)
 }
 
-/// Builds the CORS layer with local dev origins plus exact extra origins
-/// (from `CORS_ALLOWED_ORIGINS`). Invalid configured values are skipped
+/// Builds the CORS layer with (optionally) local dev origins plus exact extra
+/// origins (from `CORS_ALLOWED_ORIGINS`). Invalid configured values are skipped
 /// instead of panicking.
-fn cors_layer_with_extra_origins<I, S>(extra_origins: I) -> CorsLayer
+///
+/// `allow_local_dev` gates the any-port localhost predicate so production
+/// deployments (cookie_secure) never mirror localhost origins with credentials.
+fn cors_layer_with_extra_origins<I, S>(extra_origins: I, allow_local_dev: bool) -> CorsLayer
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
@@ -176,7 +177,8 @@ where
     CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(
             move |origin: &HeaderValue, _parts: &axum::http::request::Parts| {
-                extra_origins.iter().any(|allowed| allowed == origin) || is_local_dev_origin(origin)
+                extra_origins.iter().any(|allowed| allowed == origin)
+                    || (allow_local_dev && is_local_dev_origin(origin))
             },
         ))
         .allow_methods([
@@ -242,7 +244,7 @@ mod tests {
     use tower::ServiceExt;
 
     fn test_app() -> Router {
-        cors_app(cors_layer_with_extra_origins(Vec::<String>::new()))
+        cors_app(cors_layer_with_extra_origins(Vec::<String>::new(), true))
     }
 
     fn cors_app(layer: CorsLayer) -> Router {
@@ -335,10 +337,10 @@ mod tests {
 
     #[tokio::test]
     async fn configured_origins_are_allowed_exactly() {
-        let app = cors_app(cors_layer_with_extra_origins([
-            "https://app.example",
-            "https://second.example",
-        ]));
+        let app = cors_app(cors_layer_with_extra_origins(
+            ["https://app.example", "https://second.example"],
+            true,
+        ));
 
         let response = response_for(&app, origin_request("https://app.example")).await;
         assert_eq!(
@@ -357,7 +359,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_configured_origin_does_not_panic() {
-        let _ = cors_layer_with_extra_origins(["not a valid header value\n"]);
+        let _ = cors_layer_with_extra_origins(["not a valid header value\n"], true);
     }
 
     #[tokio::test]

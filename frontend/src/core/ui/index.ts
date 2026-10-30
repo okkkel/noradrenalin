@@ -34,6 +34,7 @@ export {
 } from './imageCrop';
 export { Dropdown, ActionMenu, type DropdownProps, type DropdownItem, type ActionMenuProps } from './Dropdown';
 export { Icon, type IconProps } from './Icon';
+export { FollowButton, type FollowButtonProps } from './FollowButton';
 export {
   ToastHost,
   toast,

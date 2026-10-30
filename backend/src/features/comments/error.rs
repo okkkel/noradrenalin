@@ -56,7 +56,7 @@ impl IntoResponse for CommentError {
             Self::Api(error) => error.into_response(),
             Self::ImageRejected => (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "error": crate::core::moderation::Verdict::REJECTION_CODE })),
+                Json(json!({ "error": "image_rejected" })),
             )
                 .into_response(),
         }

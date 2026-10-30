@@ -5,7 +5,7 @@ use sqlx::SqlitePool;
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Config {
     pub host: String,
     pub port: u16,
@@ -130,6 +130,100 @@ fn default_sse_keepalive_secs() -> u64 {
     15
 }
 
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("database_url", &self.database_url)
+            .field("jwt_secret", &"[redacted]")
+            .field("base_dir", &self.base_dir)
+            .field("storage_dir", &self.storage_dir)
+            .field("upload_dir", &self.upload_dir)
+            .field("max_file_size_mb", &self.max_file_size_mb)
+            .field("google_client_id", &self.google_client_id)
+            .field(
+                "jwt_access_expiration_minutes",
+                &self.jwt_access_expiration_minutes,
+            )
+            .field(
+                "jwt_refresh_expiration_days",
+                &self.jwt_refresh_expiration_days,
+            )
+            .field("cookie_secure", &self.cookie_secure)
+            .field("admin_email", &self.admin_email)
+            .field(
+                "admin_password",
+                &self.admin_password.as_ref().map(|_| "[redacted]"),
+            )
+            .field("admin_login_enabled", &self.admin_login_enabled)
+            .field("r2_account_id", &self.r2_account_id)
+            .field("r2_access_key_id", &self.r2_access_key_id)
+            .field(
+                "r2_secret_access_key",
+                &self.r2_secret_access_key.as_ref().map(|_| "[redacted]"),
+            )
+            .field("r2_bucket_name", &self.r2_bucket_name)
+            .field("r2_endpoint_url", &self.r2_endpoint_url)
+            .field("r2_public_url_prefix", &self.r2_public_url_prefix)
+            .field("local_media_base_url", &self.local_media_base_url)
+            .field(
+                "moderation_nsfw_model_path",
+                &self.moderation_nsfw_model_path,
+            )
+            .field(
+                "moderation_violence_model_path",
+                &self.moderation_violence_model_path,
+            )
+            .field("moderation_nsfw_threshold", &self.moderation_nsfw_threshold)
+            .field(
+                "moderation_violence_threshold",
+                &self.moderation_violence_threshold,
+            )
+            .field("moderation_allow_fallback", &self.moderation_allow_fallback)
+            .field("feed_w_like", &self.feed_w_like)
+            .field("feed_w_watch", &self.feed_w_watch)
+            .field("feed_w_share", &self.feed_w_share)
+            .field("follow_boost", &self.follow_boost)
+            .field("public_app_url", &self.public_app_url)
+            .field("sse_keepalive_secs", &self.sse_keepalive_secs)
+            .field(
+                "ticket_secret",
+                &self.ticket_secret.as_ref().map(|_| "[redacted]"),
+            )
+            .field("i18n_catalog_path", &self.i18n_catalog_path)
+            .field("cors_allowed_origins", &self.cors_allowed_origins)
+            .finish()
+    }
+}
+
+/// Application-wide state shared across handlers.
+///
+/// # TODO (audit B8 — "God object `AppState`")
+/// `AppState` is currently a god object: it bundles every dependency (DB
+/// pool, config, OAuth client, R2 storage client, processing queue, SSE
+/// broadcast channels, chat hub, moderator) behind a single `Arc` and is
+/// threaded through ~80 call sites. This works but couples every feature to
+/// every other capability and forces `core` to import `features` (e.g. the
+/// chat hub), creating a core↔feature cycle.
+///
+/// Intended capability split (deferred; documentation-only for now):
+///
+/// - `Db`        — `SqlitePool` plus transaction helpers (`begin_write`).
+/// - `Storage`   — `R2Client` + upload/processing queue handle.
+/// - `Realtime`  — `job_events` broadcast sender + `ChatHub`.
+/// - `Auth`      — `Config` (JWT/cookie secrets) + `google_client` +
+///   optional `moderator` (image moderation).
+///
+/// Each feature handler/service would take only the capability struct(s) it
+/// needs instead of the whole `AppState`, e.g. `Extension<Arc<Db>>` or a
+/// small `AppCtx { db, storage, ... }` facade. Shared traits/ports live in
+/// `core` so `features` depend on `core` only, breaking the cycle.
+///
+/// Migration is deliberately deferred: a mechanical split touches 79+ call
+/// sites and is high-risk. Until then, treat `AppState` as read-only-ish
+/// aggregate and prefer adding new capabilities as fields here rather than
+/// new globals. See `ARCHITECTURE_AUDIT.md` (B8, "documented, deferred").
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
@@ -149,6 +243,7 @@ pub struct AppState {
     /// [`crate::core::moderation::check_image`]). `None` when model
     /// initialization failed and the fallback flag allows it; the moderator
     /// is held as a trait object so tests can inject deterministic verdicts.
+    #[cfg(feature = "moderation")]
     pub moderator: Option<std::sync::Arc<dyn crate::core::moderation::ImageInspector>>,
 }
 
@@ -170,9 +265,6 @@ impl Config {
 
     /// Loads application configuration from environment variables and `.env` files.
     pub fn from_env() -> Result<Self, AppError> {
-        // Load environment variables from .env file if present
-        dotenvy::dotenv().ok();
-
         // Configure defaults and bind environment variables
         let builder = config::Config::builder()
             .set_default("host", "0.0.0.0")?
@@ -213,9 +305,14 @@ impl Config {
                 .join("catalog.json");
         }
 
-        // Dynamically compute subdirectories relative to base_dir
-        config.storage_dir = config.base_dir.join("storage");
-        config.upload_dir = config.storage_dir.join("uploads");
+        // Dynamically compute subdirectories relative to base_dir, but honour an
+        // explicit STORAGE_DIR / UPLOAD_DIR override when provided.
+        if config.storage_dir.as_os_str().is_empty() {
+            config.storage_dir = config.base_dir.join("storage");
+        }
+        if config.upload_dir.as_os_str().is_empty() {
+            config.upload_dir = config.storage_dir.join("uploads");
+        }
 
         // Ensure required directory structure exists on disk
         config.ensure_directories()?;

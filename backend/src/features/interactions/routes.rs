@@ -1,4 +1,3 @@
-use crate::core::config::AppState;
 use crate::features::interactions::handler;
 use axum::Router;
 use axum::routing::{get, post};
@@ -8,7 +7,7 @@ use axum::routing::{get, post};
 /// The orchestrator mounts this router under `/api/videos` inside the
 /// protected route group of `core/router.rs` (frozen topology, see
 /// `CONTRACTS.md`).
-pub fn router() -> Router<AppState> {
+pub fn router() -> Router {
     Router::new()
         .route("/{id}/like", post(handler::like).delete(handler::unlike))
         .route(
@@ -34,6 +33,6 @@ pub fn router() -> Router<AppState> {
 /// ```
 ///
 /// Until that registration happens the path is simply not served.
-pub fn public_router() -> Router<AppState> {
+pub fn public_router() -> Router {
     Router::new().route("/{id}", get(handler::get_video))
 }

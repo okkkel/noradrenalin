@@ -152,11 +152,9 @@ pub async fn find_user_id_by_username(
         return Ok(id);
     }
 
-    let candidates = sqlx::query!(
-        "SELECT id, username FROM users WHERE username IS NOT NULL"
-    )
-    .fetch_all(pool)
-    .await?;
+    let candidates = sqlx::query!("SELECT id, username FROM users WHERE username IS NOT NULL")
+        .fetch_all(pool)
+        .await?;
 
     let folded = username.to_lowercase();
     for candidate in candidates {
@@ -503,12 +501,10 @@ pub async fn set_comment_like(
         }
     }
 
-    let like_count = sqlx::query_scalar!(
-        "SELECT like_count FROM comments WHERE id = ?",
-        comment_id
-    )
-    .fetch_one(&mut *tx)
-    .await?;
+    let like_count =
+        sqlx::query_scalar!("SELECT like_count FROM comments WHERE id = ?", comment_id)
+            .fetch_one(&mut *tx)
+            .await?;
 
     let liked = sqlx::query!(
         r#"SELECT EXISTS(

@@ -1,9 +1,11 @@
 use axum::{
     Extension, Json,
-    extract::{Path, State},
+    extract::Path,
     http::{HeaderMap, header::AUTHORIZATION},
 };
 use uuid::Uuid;
+
+use std::sync::Arc;
 
 use crate::core::config::AppState;
 use crate::core::error::AppError;
@@ -12,7 +14,7 @@ use crate::features::content::types::FeedVideo;
 use crate::features::interactions::types::{
     Reaction, ReactionResponse, SaveResponse, ShareResponse, VideoStatsResponse, ViewCountResponse,
 };
-use crate::features::interactions::{repository, service};
+use crate::features::interactions::service;
 
 #[utoipa::path(
     post,
@@ -27,7 +29,7 @@ use crate::features::interactions::{repository, service};
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn like(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<ReactionResponse>, AppError> {
@@ -49,7 +51,7 @@ pub async fn like(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn unlike(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<ReactionResponse>, AppError> {
@@ -71,7 +73,7 @@ pub async fn unlike(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn dislike(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<ReactionResponse>, AppError> {
@@ -93,7 +95,7 @@ pub async fn dislike(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn undislike(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<ReactionResponse>, AppError> {
@@ -115,7 +117,7 @@ pub async fn undislike(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn save(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<SaveResponse>, AppError> {
@@ -136,7 +138,7 @@ pub async fn save(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn unsave(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<SaveResponse>, AppError> {
@@ -157,7 +159,7 @@ pub async fn unsave(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn share(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<ShareResponse>, AppError> {
@@ -178,7 +180,7 @@ pub async fn share(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn view(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<ViewCountResponse>, AppError> {
@@ -199,7 +201,7 @@ pub async fn view(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn stats(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
 ) -> Result<Json<VideoStatsResponse>, AppError> {
@@ -230,13 +232,10 @@ async fn optional_viewer_id(state: &AppState, headers: &HeaderMap) -> Option<Str
     };
     let user_id = Uuid::parse_str(&claims.sub).ok()?;
 
-    match repository::is_active_viewer(&state.db, &user_id.to_string()).await {
-        Ok(true) => Some(user_id.to_string()),
-        Ok(false) => None,
-        Err(error) => {
-            tracing::error!(error = %error, "Video detail: viewer lookup failed, serving anonymously");
-            None
-        }
+    if service::resolve_active_viewer(state, &user_id.to_string()).await {
+        Some(user_id.to_string())
+    } else {
+        None
     }
 }
 
@@ -260,7 +259,7 @@ async fn optional_viewer_id(state: &AppState, headers: &HeaderMap) -> Option<Str
 )]
 #[tracing::instrument(skip(state, headers), fields(video_id = %video_id))]
 pub async fn get_video(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     headers: HeaderMap,
     Path(video_id): Path<String>,
 ) -> Result<Json<FeedVideo>, AppError> {

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            u.id,\n            u.google_id,\n            u.email,\n            u.name,\n            u.picture_url,\n            u.role,\n            u.is_banned as \"is_banned: bool\",\n            u.created_at,\n            u.updated_at,\n            u.last_login_at\n        FROM users u\n        JOIN refresh_tokens rt ON rt.user_id = u.id\n        WHERE rt.token_hash = $1\n          AND rt.revoked = 0\n          AND rt.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')\n        ",
+  "query": "\n        SELECT\n            u.id,\n            u.google_id,\n            u.email,\n            u.name,\n            u.picture_url,\n            u.role,\n            u.is_banned as \"is_banned: bool\",\n            u.created_at,\n            u.updated_at,\n            u.last_login_at,\n            u.deleted_at\n        FROM users u\n        JOIN refresh_tokens rt ON rt.user_id = u.id\n        WHERE rt.token_hash = $1\n          AND rt.revoked = 0\n          AND rt.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')\n        ",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,17 @@
             "name": "last_login_at"
           }
         }
+      },
+      {
+        "name": "deleted_at",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "deleted_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -127,8 +138,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "bd8a8fb13f7ca62d99f3ebcac6dd8f34855eba37a58a9c27e2155b2b1aa19a5d"
+  "hash": "a0cf2c8865497c237be29f6f93b51977bfafbc21fecbf10518098b41e51757af"
 }

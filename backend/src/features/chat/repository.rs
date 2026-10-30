@@ -192,7 +192,7 @@ pub async fn insert_message(
     video_id: Option<&str>,
     created_at: i64,
 ) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::core::db::begin_write(pool).await?;
 
     sqlx::query!(
         r#"
@@ -368,7 +368,7 @@ pub async fn create_conversation(
     let id = Uuid::new_v4().to_string();
     let now = chrono::Utc::now().timestamp();
 
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::core::db::begin_write(pool).await?;
 
     sqlx::query!(
         r#"

@@ -15,15 +15,18 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
-use axum::extract::{Path, Query, State};
+use axum::Extension;
+use axum::Json;
+use axum::extract::{Path, Query};
+
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use futures::StreamExt;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
@@ -136,10 +139,7 @@ pub fn create_event_ticket(
         SseError::Unauthorized("Could not issue event ticket".to_string())
     })?;
 
-    Ok(EventTicketResponse {
-        ticket,
-        expires_at,
-    })
+    Ok(EventTicketResponse { ticket, expires_at })
 }
 
 /// Verifies signature, expiry and scope of an upload event ticket.
@@ -186,9 +186,15 @@ fn status_payload(status: &str, video_id: &str, error_message: Option<&str>) -> 
     .to_string()
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/uploads/{id}/status",
+    responses((status = 200, description = "Upload job status")),
+    tag = "upload"
+)]
 /// `GET /api/uploads/{id}/status` — current job status for the owner.
 pub async fn status(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
     Path(id): Path<String>,
 ) -> Result<Json<UploadStatusResponse>, SseError> {
@@ -207,9 +213,15 @@ pub async fn status(
     }))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/uploads/{id}/event-ticket",
+    responses((status = 200, description = "Upload event ticket")),
+    tag = "upload"
+)]
 /// `POST /api/uploads/{id}/event-ticket` — issues a reusable SSE ticket for the owner.
 pub async fn event_ticket(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
     Path(id): Path<String>,
 ) -> Result<Json<EventTicketResponse>, SseError> {
@@ -225,9 +237,15 @@ pub async fn event_ticket(
     Ok(Json(ticket))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/uploads/{id}/events",
+    responses((status = 200, description = "Upload event stream")),
+    tag = "upload"
+)]
 /// `GET /api/uploads/{id}/events?ticket=…` — catch-up replay + live SSE stream.
 pub async fn events(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Path(id): Path<String>,
     Query(query): Query<EventsQuery>,
 ) -> Result<Response, SseError> {
@@ -286,9 +304,8 @@ pub async fn events(
                             &video_id,
                             detail.as_deref().or(fallback_error.as_deref()),
                         );
-                        let event = Ok::<Event, Infallible>(
-                            Event::default().event("status").data(payload),
-                        );
+                        let event =
+                            Ok::<Event, Infallible>(Event::default().event("status").data(payload));
                         return Some((event, (receiver, job_id, video_id, fallback_error)));
                     }
                     Ok(_) => continue,
@@ -360,7 +377,7 @@ mod tests {
         ticket: Option<String>,
     ) -> Result<Response, SseError> {
         events(
-            State(state.clone()),
+            Extension(Arc::new(state.clone())),
             Path(id.to_string()),
             Query(EventsQuery { ticket }),
         )
@@ -389,10 +406,14 @@ mod tests {
         .unwrap();
         drop(conn);
 
-        jobs::apply_transition(&pool, video, TransitionSpec::new(UploadJobStatus::Processing))
-            .await
-            .unwrap()
-            .expect("processing transition applied");
+        jobs::apply_transition(
+            &pool,
+            video,
+            TransitionSpec::new(UploadJobStatus::Processing),
+        )
+        .await
+        .unwrap()
+        .expect("processing transition applied");
 
         let state = test_state(pool).await;
         let ticket = create_event_ticket(&state.config, user, &video.to_string()).unwrap();
@@ -400,17 +421,17 @@ mod tests {
         let response = open_events(&state, &video.to_string(), Some(ticket.ticket.clone()))
             .await
             .expect("SSE stream opens");
-        assert_eq!(
-            response.headers().get("X-Accel-Buffering").unwrap(),
-            "no"
-        );
+        assert_eq!(response.headers().get("X-Accel-Buffering").unwrap(), "no");
 
         let mut stream = response.into_body().into_data_stream();
 
         // Catch-up replay in chronological order.
         let catchup = read_until(&mut stream, "\"status\":\"processing\"").await;
         assert!(catchup.contains("event: status"), "chunk: {catchup}");
-        assert!(catchup.contains("\"status\":\"queued\""), "chunk: {catchup}");
+        assert!(
+            catchup.contains("\"status\":\"queued\""),
+            "chunk: {catchup}"
+        );
         assert!(
             catchup.find("queued").unwrap() < catchup.find("processing").unwrap(),
             "events must replay in chronological order: {catchup}"
@@ -481,7 +502,12 @@ mod tests {
         // Valid ticket, foreign upload → Forbidden (owner check).
         let ticket = create_event_ticket(&state.config, owner, &video.to_string()).unwrap();
         assert!(matches!(
-            open_events(&state, &other_video.to_string(), Some(ticket.ticket.clone())).await,
+            open_events(
+                &state,
+                &other_video.to_string(),
+                Some(ticket.ticket.clone())
+            )
+            .await,
             Err(SseError::Forbidden(_))
         ));
 
@@ -550,7 +576,7 @@ mod tests {
         let state = test_state(pool).await;
 
         let status_response = status(
-            State(state.clone()),
+            Extension(Arc::new(state.clone())),
             AuthedUser(owner),
             Path(video.to_string()),
         )
@@ -562,7 +588,7 @@ mod tests {
 
         assert!(matches!(
             status(
-                State(state.clone()),
+                Extension(Arc::new(state.clone())),
                 AuthedUser(stranger),
                 Path(video.to_string())
             )
@@ -571,18 +597,21 @@ mod tests {
         ));
 
         let ticket = event_ticket(
-            State(state.clone()),
+            Extension(Arc::new(state.clone())),
             AuthedUser(owner),
             Path(video.to_string()),
         )
         .await
         .expect("owner gets a ticket");
-        assert!(ticket.0.ticket.split('.').count() == 3, "JWT must have 3 segments");
+        assert!(
+            ticket.0.ticket.split('.').count() == 3,
+            "JWT must have 3 segments"
+        );
         assert!(ticket.0.expires_at > now);
 
         assert!(matches!(
             event_ticket(
-                State(state.clone()),
+                Extension(Arc::new(state.clone())),
                 AuthedUser(stranger),
                 Path(video.to_string())
             )

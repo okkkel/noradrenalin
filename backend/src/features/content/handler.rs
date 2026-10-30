@@ -1,10 +1,10 @@
-use axum::{
-    Extension, Json,
-    extract::{Query, State},
-};
+use axum::{Extension, Json, extract::Query};
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+
+use std::sync::Arc;
+
 use crate::core::error::AppError;
 use crate::features::content::service;
 use crate::features::content::types::{
@@ -23,11 +23,12 @@ use crate::features::content::types::{
 )]
 #[tracing::instrument(skip(state))]
 pub async fn feed(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Query(query): Query<FeedQuery>,
 ) -> Result<Json<FeedResponse>, AppError> {
-    let response = service::get_feed(&state.db, &state.config, &viewer_id.to_string(), query).await?;
+    let response =
+        service::get_feed(&state.db, &state.config, &viewer_id.to_string(), query).await?;
     Ok(Json(response))
 }
 
@@ -42,7 +43,7 @@ pub async fn feed(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn discover(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
 ) -> Result<Json<Vec<FeedVideo>>, AppError> {
     let response = service::get_discover(&state.db, &state.config, &viewer_id.to_string()).await?;
@@ -61,7 +62,7 @@ pub async fn discover(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn search_videos(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Query(query): Query<DiscoverSearchQuery>,
 ) -> Result<Json<FeedResponse>, AppError> {
@@ -82,7 +83,7 @@ pub async fn search_videos(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn trends(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Query(query): Query<TrendsQuery>,
 ) -> Result<Json<TrendsResponse>, AppError> {
     let response = service::get_trends(&state.db, query).await?;

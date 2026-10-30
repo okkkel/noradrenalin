@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE refresh_tokens\n        SET revoked = 1\n        WHERE token_hash = $1 AND revoked = 0\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "37ab3bcfe3c224d4ea3f460777bcb43852999c92b7f51a41d96628068e578643"
+}

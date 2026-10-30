@@ -49,6 +49,18 @@ export interface CompletedUploadPart {
   etag: string;
 }
 
+/** Request body of `POST /api/videos/upload/complete` (snake_case wire format). */
+export interface CompleteUploadRequest {
+  session_id: string;
+  parts: CompletedUploadPart[];
+  title: string;
+  description?: string;
+  hashtags: string[];
+  visibility?: 'public' | 'private' | 'unlisted';
+  allow_comments?: boolean;
+  language?: string;
+}
+
 /** Metadata sent with the complete call. */
 export interface UploadMetadata {
   title: string;

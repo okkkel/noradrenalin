@@ -1,4 +1,4 @@
-use sqlx::{SqlitePool, Transaction};
+use sqlx::SqlitePool;
 use tracing::{debug, info, instrument, warn};
 use uuid::Uuid;
 
@@ -53,7 +53,7 @@ pub async fn insert_batch(
         let event_type = event.event_type.as_str();
         let watch_time_ms = event.watch_time_ms.unwrap_or(0);
 
-        let mut tx: Transaction<'_, sqlx::Sqlite> = pool.begin().await?;
+        let mut tx = crate::core::db::begin_write(pool).await?;
 
         let result: sqlx::sqlite::SqliteQueryResult = sqlx::query!(
             r#"
@@ -79,8 +79,14 @@ pub async fn insert_batch(
 
             // Fire-and-forget: interest weights are derived data. A failure here
             // must never fail the batch or roll back the persisted event.
-            apply_interest_delta(pool, user_id, &event.video_id, &event.event_type, watch_time_ms)
-                .await;
+            apply_interest_delta(
+                pool,
+                user_id,
+                &event.video_id,
+                &event.event_type,
+                watch_time_ms,
+            )
+            .await;
         } else {
             // Video or user doesn't exist, rollback.
             debug!(video_id = %event.video_id, user_id = %user_id, "Telemetry repository: Video or user not found, skipping");
@@ -116,9 +122,7 @@ async fn apply_interest_delta(
         TelemetryEventType::Skip => INTEREST_DELTA_SKIP,
         TelemetryEventType::WatchTime => {
             match watch_completion_ratio(pool, video_id, watch_time_ms).await {
-                Some(ratio) if ratio >= WATCH_COMPLETION_THRESHOLD => {
-                    INTEREST_DELTA_WATCH_COMPLETE
-                }
+                Some(ratio) if ratio >= WATCH_COMPLETION_THRESHOLD => INTEREST_DELTA_WATCH_COMPLETE,
                 _ => return,
             }
         }
@@ -167,20 +171,18 @@ async fn watch_completion_ratio(
     video_id: &str,
     watch_time_ms: i64,
 ) -> Option<f64> {
-    let duration_seconds = match sqlx::query_scalar!(
-        "SELECT duration_seconds FROM videos WHERE id = ?",
-        video_id
-    )
-    .fetch_optional(pool)
-    .await
-    {
-        Ok(Some(duration_seconds)) => duration_seconds,
-        Ok(None) => return None,
-        Err(err) => {
-            warn!(video_id = %video_id, "Telemetry repository: duration lookup failed ({err})");
-            return None;
-        }
-    };
+    let duration_seconds =
+        match sqlx::query_scalar!("SELECT duration_seconds FROM videos WHERE id = ?", video_id)
+            .fetch_optional(pool)
+            .await
+        {
+            Ok(Some(duration_seconds)) => duration_seconds,
+            Ok(None) => return None,
+            Err(err) => {
+                warn!(video_id = %video_id, "Telemetry repository: duration lookup failed ({err})");
+                return None;
+            }
+        };
 
     if duration_seconds <= 0 {
         return None;
@@ -239,7 +241,12 @@ mod tests {
         .expect("seed tag");
     }
 
-    fn event(user_id: &str, video_id: &str, event_type: TelemetryEventType, ms: Option<i64>) -> TelemetryEvent {
+    fn event(
+        user_id: &str,
+        video_id: &str,
+        event_type: TelemetryEventType,
+        ms: Option<i64>,
+    ) -> TelemetryEvent {
         TelemetryEvent {
             user_id: Some(user_id.to_string()),
             video_id: video_id.to_string(),
@@ -296,8 +303,12 @@ mod tests {
             .await
             .expect("insert batch");
 
-        let skate = interest_weight(&pool, "u1", "skate").await.expect("skate weight");
-        let berlin = interest_weight(&pool, "u1", "berlin").await.expect("berlin weight");
+        let skate = interest_weight(&pool, "u1", "skate")
+            .await
+            .expect("skate weight");
+        let berlin = interest_weight(&pool, "u1", "berlin")
+            .await
+            .expect("berlin weight");
         assert!((skate - INTEREST_DELTA_LIKE).abs() < 1e-9);
         assert!((berlin - INTEREST_DELTA_LIKE).abs() < 1e-9);
 
@@ -305,7 +316,9 @@ mod tests {
         insert_batch(&pool, &[event("u1", "v1", TelemetryEventType::Like, None)])
             .await
             .expect("insert batch");
-        let skate = interest_weight(&pool, "u1", "skate").await.expect("skate weight");
+        let skate = interest_weight(&pool, "u1", "skate")
+            .await
+            .expect("skate weight");
         assert!((skate - 2.0 * INTEREST_DELTA_LIKE).abs() < 1e-9);
     }
 
@@ -319,7 +332,9 @@ mod tests {
             .await
             .expect("insert batch");
 
-        let weight = interest_weight(&pool, "u1", "cooking").await.expect("weight");
+        let weight = interest_weight(&pool, "u1", "cooking")
+            .await
+            .expect("weight");
         assert!((weight - INTEREST_DELTA_SKIP).abs() < 1e-9);
     }
 
@@ -330,15 +345,21 @@ mod tests {
         seed_tag(&pool, "v1", "music").await;
 
         // 79% completion: below the 80% threshold, no interest change.
-        insert_batch(&pool, &[event("u1", "v1", TelemetryEventType::WatchTime, Some(7900))])
-            .await
-            .expect("insert batch");
+        insert_batch(
+            &pool,
+            &[event("u1", "v1", TelemetryEventType::WatchTime, Some(7900))],
+        )
+        .await
+        .expect("insert batch");
         assert!(interest_weight(&pool, "u1", "music").await.is_none());
 
         // Exactly 80% completion: threshold is inclusive.
-        insert_batch(&pool, &[event("u1", "v1", TelemetryEventType::WatchTime, Some(8000))])
-            .await
-            .expect("insert batch");
+        insert_batch(
+            &pool,
+            &[event("u1", "v1", TelemetryEventType::WatchTime, Some(8000))],
+        )
+        .await
+        .expect("insert batch");
         let weight = interest_weight(&pool, "u1", "music").await.expect("weight");
         assert!((weight - INTEREST_DELTA_WATCH_COMPLETE).abs() < 1e-9);
     }
@@ -360,7 +381,9 @@ mod tests {
         insert_batch(&pool, &[event("u1", "v1", TelemetryEventType::Like, None)])
             .await
             .expect("insert batch");
-        let weight = interest_weight(&pool, "u1", "gaming").await.expect("weight");
+        let weight = interest_weight(&pool, "u1", "gaming")
+            .await
+            .expect("weight");
         assert!((weight - INTEREST_WEIGHT_MAX).abs() < 1e-9);
 
         // And the lower bound symmetrically.
@@ -374,7 +397,9 @@ mod tests {
         insert_batch(&pool, &[event("u1", "v1", TelemetryEventType::Skip, None)])
             .await
             .expect("insert batch");
-        let weight = interest_weight(&pool, "u1", "gaming").await.expect("weight");
+        let weight = interest_weight(&pool, "u1", "gaming")
+            .await
+            .expect("weight");
         assert!((weight - INTEREST_WEIGHT_MIN).abs() < 1e-9);
     }
 }

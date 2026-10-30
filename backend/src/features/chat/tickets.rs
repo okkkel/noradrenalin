@@ -1,5 +1,10 @@
 //! Short-lived, single-use WebSocket tickets.
 //!
+//! **Single-instance limitation (B13):** consumed-ticket state
+//! (`CONSUMED_TICKETS`) is process-local. Deployments with more than one
+//! backend instance must move this set to a shared store (DB/Redis) or
+//! accept replay across instances.
+//!
 //! Contract (agent C, wave 1):
 //! - `POST /api/chat/ws-ticket` → `{ ticket, expiresAt }`
 //! - JWT HS256 signed with `config.ticket_secret()` (falls back to the JWT

@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::core::config::AppState;
 use crate::core::error::ProcessingError;
+#[cfg(feature = "moderation")]
 use crate::features::processing::moderation::ContentModerator;
 use crate::features::processing::transcoder::VideoTranscoder;
 use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
@@ -124,7 +125,7 @@ pub async fn process_video_pipeline(
     );
 
     // Step 2: Probe metadata (ffprobe)
-    let probe = VideoTranscoder::probe_video(&raw_download_path)?;
+    let probe = VideoTranscoder::probe_video(&raw_download_path).await?;
     info!(
         step = "probe",
         duration_seconds = probe.duration_seconds,
@@ -134,43 +135,46 @@ pub async fn process_video_pipeline(
     );
 
     // Step 3 & 4: Frame extraction & AI Moderation (Violence & NSFW)
-    info!("Step 3 & 4: Extracting frames and running AI moderation...");
-    let step_started = Instant::now();
-    let sample_frames =
-        VideoTranscoder::extract_sample_frames(&raw_download_path, &frames_dir, 5).await?;
+    #[cfg(feature = "moderation")]
+    {
+        info!("Step 3 & 4: Extracting frames and running AI moderation...");
+        let step_started = Instant::now();
+        let sample_frames =
+            VideoTranscoder::extract_sample_frames(&raw_download_path, &frames_dir, 5).await?;
 
-    let moderator = ContentModerator::new(&state.config)?;
-    let mod_result = moderator.evaluate_frames(&sample_frames)?;
+        let moderator = ContentModerator::new(&state.config)?;
+        let mod_result = moderator.evaluate_frames(&sample_frames)?;
 
-    debug!(
-        step = "moderate",
-        elapsed_ms = step_started.elapsed().as_millis() as u64,
-        frame_count = sample_frames.len(),
-        violence_score = %mod_result.violence_score,
-        nsfw_score = %mod_result.nsfw_score,
-        is_safe = %mod_result.is_safe,
-        "Processing service: AI moderation completed"
-    );
-
-    if !mod_result.is_safe {
-        let reason = mod_result
-            .reason
-            .unwrap_or_else(|| "Content flagged".to_string());
-        warn!(
-            video_id = %video_id,
+        debug!(
+            step = "moderate",
+            elapsed_ms = step_started.elapsed().as_millis() as u64,
+            frame_count = sample_frames.len(),
             violence_score = %mod_result.violence_score,
             nsfw_score = %mod_result.nsfw_score,
-            reason = %reason,
-            "Video violated safety guidelines; rejecting and deleting raw file"
+            is_safe = %mod_result.is_safe,
+            "Processing service: AI moderation completed"
         );
 
-        reject_video(state, video_id, &reason).await?;
+        if !mod_result.is_safe {
+            let reason = mod_result
+                .reason
+                .unwrap_or_else(|| "Content flagged".to_string());
+            warn!(
+                video_id = %video_id,
+                violence_score = %mod_result.violence_score,
+                nsfw_score = %mod_result.nsfw_score,
+                reason = %reason,
+                "Video violated safety guidelines; rejecting and deleting raw file"
+            );
 
-        return Err(ProcessingError::ContentFlagged {
-            reason,
-            violence_score: mod_result.violence_score,
-            nsfw_score: mod_result.nsfw_score,
-        });
+            reject_video(state, video_id, &reason).await?;
+
+            return Err(ProcessingError::ContentFlagged {
+                reason,
+                violence_score: mod_result.violence_score,
+                nsfw_score: mod_result.nsfw_score,
+            });
+        }
     }
 
     // Step 5: Transcode to 720p and generate fMP4 HLS (.m4s) segments
@@ -332,7 +336,7 @@ mod tests {
         tokio::fs::copy(&fixture, &raw_path).await.unwrap();
 
         // Precondition: the fixture really is landscape (regression guard).
-        let probe = VideoTranscoder::probe_video(&raw_path).unwrap();
+        let probe = VideoTranscoder::probe_video(&raw_path).await.unwrap();
         assert!(
             probe.width > probe.height,
             "fixture must be landscape, got {}x{}",

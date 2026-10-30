@@ -1,23 +1,26 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { AuthProvider, useAuth } from './core/auth/context/AuthContext';
 import { GoogleLoginButton } from './core/auth/components/GoogleLoginButton';
 import { AdminLoginForm } from './core/auth/components/AdminLoginForm';
 import { Sidebar } from './core/layout/Sidebar';
 import { TopBar } from './core/layout/TopBar';
 import { ToastHost } from './core/ui';
+import { ErrorBoundary } from './core/ui/ErrorBoundary';
 import { MockPage } from './components/MockPage';
-import { UploadPage } from './pages/UploadPage';
-import { FeedPage } from './pages/FeedPage';
-import { DiscoverPage } from './pages/DiscoverPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { SettingsPage } from './pages/SettingsPage';
-import { FriendsPage } from './pages/FriendsPage';
-import { MessagesPage } from './pages/MessagesPage';
-import { VideoDetailPage } from './pages/VideoDetailPage';
 import { NavigationProvider } from './core/navigation/NavigationContext';
+import { routes } from './constants/routes';
 import { config } from './config';
 import { useTranslation } from './core/i18n';
+
+const UploadPage = lazy(() => import('./pages/UploadPage').then((m) => ({ default: m.UploadPage })));
+const FeedPage = lazy(() => import('./pages/FeedPage').then((m) => ({ default: m.FeedPage })));
+const DiscoverPage = lazy(() => import('./pages/DiscoverPage').then((m) => ({ default: m.DiscoverPage })));
+const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const FriendsPage = lazy(() => import('./pages/FriendsPage').then((m) => ({ default: m.FriendsPage })));
+const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
+const VideoDetailPage = lazy(() => import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage })));
 
 const titleKeys: Record<string, string> = {
   '/for-you': 'nav.for_you',
@@ -94,22 +97,30 @@ function AppShell() {
       <Sidebar />
       <TopBar title={t(resolveTitleKey(location.pathname))} />
       <main className="ml-sidebar pt-topbar min-h-page">
-        <Routes>
-          <Route element={<FeedPage />} path="/for-you" />
-          <Route element={<FeedPage />} path="/following" />
-          <Route element={<DiscoverPage />} path="/discover" />
-          <Route element={<UploadPage />} path="/upload" />
-          <Route element={<ProfilePage />} path="/profile" />
-          <Route element={<ProfilePage />} path="/profile/:userId" />
-          <Route element={<FriendsPage />} path="/friends" />
-          <Route element={<MessagesPage />} path="/messages" />
-          <Route element={<MessagesPage />} path="/messages/:conversationId" />
-          <Route element={<VideoDetailPage />} path="/video/:id" />
-          <Route element={<MockPage title={t('nav.live')} />} path="/live" />
-          <Route element={<MockPage title={t('nav.notifications')} />} path="/notifications" />
-          <Route element={<SettingsPage />} path="/settings" />
-          <Route element={<Navigate replace to="/for-you" />} path="*" />
-        </Routes>
+        <Suspense
+          fallback={
+            <div className="flex min-h-page items-center justify-center text-body-md text-text-secondary">
+              Loading…
+            </div>
+          }
+        >
+          <Routes>
+            <Route element={<FeedPage />} path={routes.forYou} />
+            <Route element={<FeedPage />} path={routes.following} />
+            <Route element={<DiscoverPage />} path={routes.discover} />
+            <Route element={<UploadPage />} path={routes.upload} />
+            <Route element={<ProfilePage />} path={routes.profile} />
+            <Route element={<ProfilePage />} path={`${routes.profile}/:userId`} />
+            <Route element={<FriendsPage />} path={routes.friends} />
+            <Route element={<MessagesPage />} path={routes.messages} />
+            <Route element={<MessagesPage />} path={`${routes.messages}/:conversationId`} />
+            <Route element={<VideoDetailPage />} path="/video/:id" />
+            <Route element={<MockPage title={t('nav.live')} />} path={routes.live} />
+            <Route element={<MockPage title={t('nav.notifications')} />} path={routes.notifications} />
+            <Route element={<SettingsPage />} path={routes.settings} />
+            <Route element={<Navigate replace to={routes.home} />} path="*" />
+          </Routes>
+        </Suspense>
       </main>
     </div>
   );
@@ -117,15 +128,17 @@ function AppShell() {
 
 export function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <NavigationProvider>
-          <AppShell />
-        </NavigationProvider>
-      </BrowserRouter>
-      {/* Toast viewport: one instance for the whole app (login included). */}
-      <ToastHost />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <BrowserRouter>
+          <NavigationProvider>
+            <AppShell />
+          </NavigationProvider>
+        </BrowserRouter>
+        {/* Toast viewport: one instance for the whole app (login included). */}
+        <ToastHost />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 

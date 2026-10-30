@@ -207,7 +207,7 @@ pub async fn apply_transition(
     video_id: Uuid,
     spec: TransitionSpec,
 ) -> Result<Option<TransitionOutcome>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::core::db::begin_write(pool).await?;
     let outcome = apply_transition_conn(&mut tx, video_id, spec).await?;
     tx.commit().await?;
     Ok(outcome)
@@ -349,7 +349,7 @@ pub async fn apply_ready_transition(
     let now = chrono::Utc::now().timestamp();
     let video_id_str = video_id.to_string();
 
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::core::db::begin_write(pool).await?;
 
     let updated = sqlx::query!(
         r#"
@@ -467,7 +467,7 @@ pub async fn transition_and_publish(
 /// `videos.status = 'pending' → upload_jobs.status = 'queued'`,
 /// `videos.status = 'processing' → upload_jobs.status = 'processing'`.
 pub async fn reconcile_missing_jobs(pool: &SqlitePool) -> Result<u64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::core::db::begin_write(pool).await?;
 
     let rows = sqlx::query!(
         r#"

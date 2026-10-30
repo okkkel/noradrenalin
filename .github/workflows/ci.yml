@@ -31,6 +31,10 @@ jobs:
         with:
           workspaces: backend
       - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
       - run: cargo check --locked
       - run: cargo test --locked
 

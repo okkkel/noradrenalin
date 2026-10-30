@@ -1,17 +1,20 @@
-use axum::{
-    Extension, Json,
-    body::Bytes,
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode, header::ETAG},
-};
-use uuid::Uuid;
 use super::service;
 use super::types::{
     AbortUploadRequest, CompleteUploadRequest, InitiateUploadRequest, InitiateUploadResponse,
 };
-use crate::core::config::AppState;
 use crate::core::error::{AppError, UploadError};
 use crate::core::types::Video;
+use axum::{
+    Extension, Json,
+    body::Bytes,
+    extract::Path,
+    http::{HeaderMap, StatusCode, header::ETAG},
+};
+use uuid::Uuid;
+
+use crate::core::config::AppState;
+
+use std::sync::Arc;
 
 #[utoipa::path(
     post,
@@ -23,7 +26,7 @@ use crate::core::types::Video;
     tag = "upload"
 )]
 pub async fn initiate_upload(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(payload): Json<InitiateUploadRequest>,
 ) -> Result<Json<InitiateUploadResponse>, AppError> {
@@ -41,7 +44,7 @@ pub async fn initiate_upload(
     tag = "upload"
 )]
 pub async fn complete_upload(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(payload): Json<CompleteUploadRequest>,
 ) -> Result<(StatusCode, Json<Video>), AppError> {
@@ -59,7 +62,7 @@ pub async fn complete_upload(
     tag = "upload"
 )]
 pub async fn abort_upload(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(payload): Json<AbortUploadRequest>,
 ) -> Result<StatusCode, AppError> {
@@ -69,7 +72,7 @@ pub async fn abort_upload(
 
 /// Local-mode part upload (JWT required). Returns ETag header for the client.
 pub async fn upload_local_part(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path((session_id, part_number)): Path<(String, i32)>,
     body: Bytes,

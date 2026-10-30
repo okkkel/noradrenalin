@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        INSERT INTO users (id, google_id, email, name, role, last_login_at)\n        VALUES ($1, $2, $3, $4, 'admin', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))\n        RETURNING\n            id,\n            google_id,\n            email,\n            name,\n            picture_url,\n            role,\n            is_banned as \"is_banned: bool\",\n            created_at,\n            updated_at,\n            last_login_at\n        ",
+  "query": "\n        INSERT INTO users (id, google_id, email, name, picture_url, last_login_at)\n        VALUES ($1, $2, $3, $4, $5, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))\n        ON CONFLICT(google_id) DO UPDATE SET\n            email = EXCLUDED.email,\n            name = EXCLUDED.name,\n            picture_url = EXCLUDED.picture_url,\n            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),\n            last_login_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')\n        RETURNING\n            id,\n            google_id,\n            email,\n            name,\n            picture_url,\n            role,\n            is_banned as \"is_banned: bool\",\n            created_at,\n            updated_at,\n            last_login_at,\n            deleted_at\n        ",
   "describe": {
     "columns": [
       {
@@ -112,10 +112,21 @@
             "name": "last_login_at"
           }
         }
+      },
+      {
+        "name": "deleted_at",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "deleted_at"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 5
     },
     "nullable": [
       false,
@@ -127,8 +138,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "e7b6badb5b4a3d0b37f633d5b5c51ae3ce6400e372444af018074850d358cb33"
+  "hash": "0a5387da82f98090ba848faef24504f872c2509ee197c6a69f7d1c2e31f6f3c2"
 }

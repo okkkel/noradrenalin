@@ -10,6 +10,7 @@ import { apiClient } from '../../core/api-client';
 import { openSseWithTicket, type SseConnection } from '../../core/net/sse';
 import { logger } from '../../core/logger';
 import type {
+  CompleteUploadRequest,
   CompletedUploadPart,
   CompletedUploadVideo,
   InitiateUploadResponse,
@@ -97,7 +98,7 @@ export async function uploadVideo(
     }
 
     throwIfAborted(signal);
-    const completed = await apiClient.post<CompletedUploadVideo>('/api/videos/upload/complete', {
+    const completeRequest: CompleteUploadRequest = {
       session_id: session.session_id,
       parts: completedParts,
       title: metadata.title,
@@ -105,7 +106,11 @@ export async function uploadVideo(
       hashtags: metadata.hashtags,
       visibility: metadata.visibility,
       allow_comments: metadata.allowComments,
-    });
+    };
+    const completed = await apiClient.post<CompletedUploadVideo>(
+      '/api/videos/upload/complete',
+      completeRequest,
+    );
     if (!completed.ok) {
       throw new Error(completed.error.message || 'Could not finish the upload');
     }

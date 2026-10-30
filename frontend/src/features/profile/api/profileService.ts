@@ -1,5 +1,4 @@
-import { apiClient, getAccessToken, setAccessToken } from '../../../core/api-client';
-import { logger } from '../../../core/logger';
+import { apiClient } from '../../../core/api-client';
 import { putFile } from '../../../core/net/putFile';
 import type { ApiResult, Video } from '../../../core/types';
 import type { UserProfile } from '../../../core/auth/types/auth.types';
@@ -79,8 +78,6 @@ export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 /** Maximum banner size in bytes (8 MB). */
 export const MAX_BANNER_BYTES = 8 * 1024 * 1024;
 
-const REFRESH_PATH = '/api/auth/refresh';
-
 /** Backend `UserProfile` with the wave-2 additions the frozen core type lacks. */
 type UserProfileWithWave2 = UserProfile & {
   isFollowing?: boolean;
@@ -139,71 +136,6 @@ function unwrap<T>(result: ApiResult<T>): T {
   return result.data;
 }
 
-/** Builds headers with the stored access token (when present). */
-function authHeaders(): Headers {
-  const headers = new Headers();
-  const token = getAccessToken();
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-  return headers;
-}
-
-/** Refreshes the access token via the HttpOnly refresh cookie (mirrors `apiClient`). */
-async function refreshAccessToken(): Promise<boolean> {
-  const response = await fetch(REFRESH_PATH, { method: 'POST', credentials: 'include' });
-  if (!response.ok) {
-    setAccessToken(null);
-    return false;
-  }
-  const body = (await response.json()) as { access_token?: string };
-  if (!body.access_token) {
-    setAccessToken(null);
-    return false;
-  }
-  setAccessToken(body.access_token);
-  return true;
-}
-
-/**
- * JSON request with the same 401-refresh-retry behaviour as `apiClient`.
- *
- * `core/api-client.ts` is frozen for this wave and exposes no PATCH/DELETE,
- * so the profile feature uses this small local helper for those verbs.
- */
-async function jsonRequest<T>(
-  method: 'PATCH' | 'DELETE',
-  path: string,
-  body?: string,
-): Promise<T> {
-  const send = (): Promise<Response> => {
-    const headers = authHeaders();
-    if (body !== undefined) {
-      headers.set('Content-Type', 'application/json');
-    }
-    return fetch(path, {
-      method,
-      credentials: 'include',
-      headers,
-      ...(body === undefined ? {} : { body }),
-    });
-  };
-
-  let response = await send();
-  if (response.status === 401 && (await refreshAccessToken())) {
-    logger.debug('[Swipe] profileService', 'Retrying after token refresh', { path });
-    response = await send();
-  }
-
-  if (!response.ok) {
-    throw new Error(errorMessage(await response.text(), `Request failed (${response.status})`));
-  }
-  if (response.status === 204) {
-    return undefined as T;
-  }
-  return (await response.json()) as T;
-}
-
 /** GET helper that unwraps `ApiResult` and throws on failure. */
 async function getJson<T>(path: string): Promise<T> {
   return unwrap(await apiClient.get<T>(path));
@@ -212,6 +144,16 @@ async function getJson<T>(path: string): Promise<T> {
 /** POST helper that unwraps `ApiResult` and throws on failure. */
 async function postJson<T>(path: string, body?: unknown): Promise<T> {
   return unwrap(await apiClient.post<T>(path, body));
+}
+
+/** PATCH helper that unwraps `ApiResult` and throws on failure. */
+async function patchJson<T>(path: string, body?: unknown): Promise<T> {
+  return unwrap(await apiClient.patch<T>(path, body));
+}
+
+/** DELETE helper that unwraps `ApiResult` and throws on failure. */
+async function deleteJson<T>(path: string, body?: unknown): Promise<T> {
+  return unwrap(await apiClient.delete<T>(path, body));
 }
 
 /**
@@ -263,7 +205,7 @@ async function fetchUserProfile(
 
 /** Applies a partial profile update and returns the fresh profile. */
 async function updateProfile(patch: UpdateProfilePatch): Promise<ProfileData> {
-  const updated = await jsonRequest<UserProfileWithWave2>('PATCH', '/api/users/me', JSON.stringify(patch));
+  const updated = await patchJson<UserProfileWithWave2>('/api/users/me', patch);
   return toProfileData(updated);
 }
 
@@ -370,8 +312,7 @@ async function fetchLikedVideos(cursor?: string | null): Promise<VideoListPage> 
  * delete with an empty body.
  */
 async function deleteAccount(password?: string): Promise<void> {
-  const body = password ? JSON.stringify({ password }) : undefined;
-  await jsonRequest<void>('DELETE', '/api/users/me', body);
+  await deleteJson<void>('/api/users/me', password ? { password } : undefined);
 }
 
 /** Service for profile data, avatar/banner uploads, saved/liked lists and account ops. */

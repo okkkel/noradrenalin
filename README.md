@@ -2,6 +2,16 @@
 
 Swipe is a short-video application with a React frontend and a Rust/Axum backend. Users authenticate with Google, receive a JWT access token, load the protected feed, and upload videos directly to local MinIO, Cloudflare R2, or the local filesystem fallback. Uploaded videos are processed asynchronously into HLS. On top of that foundation the wave-1 feature set adds a score-ranked feed, likes/dislikes/shares/views with a dedicated stats endpoint, comments with mentions and image moderation, follows/friends, video search and trends, chat with delivery receipts, and live upload processing status over SSE. Wave 2 completes the playback path (local media URLs served by the backend itself, automatic repair of legacy media URLs at startup), unifies the shell tabs and the action rail (including Save/bookmarks and a share flow that only counts real shares), makes profiles editable with Videos/Liked/Saved tabs, gives Settings real backend persistence, and upgrades Messages/Friends with unread badges, user search, deep links, and DM-policy enforcement.
 
+## Documentation map
+
+- `README.md` — this file: setup, configuration, API surface, architecture notes.
+- `CONTRACTS.md` — historical wave-0 contract document (partially stale; see README for current routes).
+- `PROJECT_WORKFLOW.md` — historical project workflow/status notes (partially stale).
+- `ARCHITECTURE_AUDIT.md` — architecture review and best-practice roadmap (backend + frontend).
+- `ERASER_DIAGRAM_PROMPT.md` — prompt for generating architecture diagrams.
+- `backend/migrations/` — SQLite schema (source of truth for the DB model).
+- `backend/src/core/openapi.rs` — OpenAPI document served at `/api-docs/openapi.json` (JWT-protected).
+
 ## Git workflow
 
 The repository keeps source code, migrations, lockfiles, SQLx offline metadata, Dockerfiles, and CI configuration under version control. Local secrets, SQLite data, uploads, build output, dependency directories, logs, and IDE files are ignored.
@@ -55,7 +65,11 @@ ffprobe -version
 
 ### 2. Configure the backend
 
-The repository already contains a local development `.env` at the project root. Review it before starting the server, especially:
+The repository ships only `.env.example`. Create your local configuration first:
+```bash
+cp .env.example .env
+```
+Then review `.env` before starting the server, especially:
 
 ```dotenv
 DATABASE_URL=sqlite:////home/ole_lohmann/dev/Swipe/storage/app.db
@@ -100,6 +114,49 @@ local-fallback media, default `http://localhost:{PORT}/media`),
 `SSE_KEEPALIVE_SECS`, and `TICKET_SECRET` (signing key for the short-lived SSE/WebSocket tickets,
 falls back to `JWT_SECRET` when unset). Landscape videos are supported (the old
 `ALLOW_LANDSCAPE` portrait-only switch was removed).
+
+### Environment variables (consolidated)
+
+Backend (root `.env`):
+
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `BASE_DIR` | yes | — | Determines `storage/`, `uploads/`, i18n catalog location. Must be absolute. |
+| `DATABASE_URL` | yes | — | SQLite URL, e.g. `sqlite:////abs/path/storage/app.db`. |
+| `GOOGLE_CLIENT_ID` | yes | — | Same Web Client ID as the frontend. |
+| `JWT_SECRET` | yes | — | Long random string; signs access + refresh tokens. |
+| `HOST` / `PORT` | no | `0.0.0.0` / `8000` | Bind address. |
+| `MAX_FILE_SIZE_MB` | no | `100` | Upload cap. |
+| `COOKIE_SECURE` | no | `false` | Set `true` behind HTTPS. |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | no | — | Bootstrap admin (created once). |
+| `ADMIN_LOGIN_ENABLED` | no | `false` | Enables `POST /api/auth/admin/login`. |
+| `R2_ACCOUNT_ID` | no | — | Present in examples but not consumed; endpoint/access/secret are what matter. |
+| `R2_ENDPOINT_URL` | no | — | Set for R2/MinIO/Moto; unset = local fallback. |
+| `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | no | — | S3 credentials (server-side only). |
+| `R2_BUCKET_NAME` | no | `swipe-videos` | |
+| `R2_PUBLIC_URL_PREFIX` | no | `http://localhost:8000/media` | Public base for remote media. |
+| `LOCAL_MEDIA_BASE_URL` | no | `http://localhost:{PORT}/media` | Local-fallback media base. |
+| `LOCAL_S3_DATA_DIR` / `LOCAL_APP_DATA_DIR` | no | — | Docker dev bind mounts (keep on `/home`). |
+| `MODERATION_NSFW_MODEL_PATH` / `MODERATION_VIOLENCE_MODEL_PATH` | no | — | ONNX model files. |
+| `MODERATION_NSFW_THRESHOLD` / `MODERATION_VIOLENCE_THRESHOLD` | no | `0.6` | |
+| `MODERATION_ALLOW_FALLBACK` | no | `false` | Dev-only escape hatch. |
+| `FEED_W_LIKE` / `FEED_W_WATCH` / `FEED_W_SHARE` / `FOLLOW_BOOST` | no | `1.0`/`1.5`/`2.0`/`0.75` | Feed scoring. |
+| `PUBLIC_APP_URL` | no | — | Base for share deep links. |
+| `SSE_KEEPALIVE_SECS` | no | `15` | SSE keep-alive interval. |
+| `TICKET_SECRET` | no | `JWT_SECRET` | Signing key for SSE/WS tickets. |
+| `I18N_CATALOG_PATH` | no | `{BASE_DIR}/frontend/src/i18n/catalog.json` | Build-time seed catalog. |
+| `CORS_ALLOWED_ORIGINS` | no | — | Comma-separated exact non-local origins. |
+| `RUST_LOG` | no | `backend=debug,tower_http=debug` | Tracing filter. |
+
+Frontend (`frontend/.env`):
+
+| Variable | Required | Notes |
+|---|---|---|
+| `VITE_GOOGLE_CLIENT_ID` | yes | Same Web Client ID as backend. |
+| `VITE_BACKEND_URL` | no | Vite dev-proxy target (default `http://localhost:8000`). |
+| `VITE_API_URL` | no | Direct API base; bypasses the Vite proxy. |
+| `VITE_USE_MOCK_FEED` | no | Dev mock feed toggle. |
+| `VITE_ENABLE_ADMIN_LOGIN` | no | Shows admin login toggle (backend must also allow it). |
 
 ### 3. Configure the frontend
 
@@ -325,6 +382,14 @@ API documentation is available at:
 http://localhost:8000/swagger-ui
 ```
 
+Note: `SwaggerUi` is mounted behind the JWT-protected router, so the browser UI
+cannot authenticate on its own. Fetch the spec with a bearer token instead:
+
+```bash
+curl -s -H 'Authorization: Bearer YOUR_ACCESS_TOKEN' \
+  http://localhost:8000/api-docs/openapi.json | jq .
+```
+
 ## Start with Docker
 
 Docker is the easiest way to start the complete application without installing Rust, Node.js, SQLite, or FFmpeg on the host. Install Docker Desktop or Docker Engine with the Compose plugin first:
@@ -532,40 +597,45 @@ The app also applies pending migrations automatically on startup. In development
 
 ```text
 backend/
-  migrations/              SQLite/SQLx migrations (foundation + wave-1 feature schema)
+  migrations/              SQLite/SQLx migrations (foundation + wave-1..4 schema)
   src/main.rs              application startup and server bootstrap
   src/core/
     config.rs              environment configuration and directories
-    db.rs                  SQLite pool and automatic migrations
+    db.rs                  SQLite pool and automatic migrations (WAL, FKs)
     middleware.rs          CORS, tracing, timeout, JWT middleware
-    router.rs              frozen route topology (public + JWT-protected mounts)
+    router.rs              route topology (public + JWT-protected mounts)
     security.rs            JWT and refresh-token primitives
     openapi.rs             OpenAPI document for the Swagger UI
-    storage/r2_client.rs   R2/S3 client and local fallback
+    storage/               R2/S3 client and local fallback (r2_client.rs)
     error/                 typed application errors and HTTP mapping
+    moderation.rs          ONNX image moderation (ImageInspector trait)
+    validation.rs          shared input validation helpers
+    types.rs               shared core types
   src/features/
     auth/                  Google login, admin login, refresh tokens
     content/               score-ranked feed, discover, search, trends
     upload/                upload sessions, multipart completion, jobs + SSE
     processing/            worker, moderation, ffmpeg/HLS pipeline
     telemetry/             authenticated event ingestion, interest updates
-    users/                 profiles and public user videos
-    social/                follows, friends, user search
-    interactions/          like/dislike/share/view/stats
+    users/                 profiles, settings, saved/liked lists, avatar/banner
+    social/                follows, friends, follow requests, user search
+    interactions/          like/dislike/share/view/stats/save
     comments/              comments, mentions, comment likes, image moderation
-    chat/                  conversations, messages, receipts, WebSocket hub
+    chat/                  conversations, messages, receipts, WebSocket hub, tickets
+    i18n/                  languages/translations, catalog import, bundle
+  tests/                   integration tests (require ffmpeg for pipeline tests)
 
 frontend/
   src/main.tsx             React entry point
   src/App.tsx              auth gate and authenticated application
-  src/core/                shared infrastructure (api client, auth, SSE/WS net
-                           helpers, telemetry, ui, layout, types, store)
-  src/features/            feature modules: auth, feed, discover, videos,
-                           interactions, comments, friends, profile,
-                           settings, upload, chat
+  src/core/                shared infrastructure (api client, auth, crypto, i18n,
+                           media, playback, ui, layout, types, net, telemetry)
+  src/features/            feature modules: feed, discover, interactions, comments,
+                           friends, profile, settings, upload, chat
   src/pages/               routed pages (Feed, Discover, VideoDetail, Friends,
                            Messages, Upload, Profile, Settings)
-  src/routes/              route table
+  src/i18n/catalog.json    build-time seed catalog (DB is runtime master)
+  scripts/                 dev helpers (init-local-s3.py, start-local-s3.sh)
 ```
 
 ## Authentication flow
@@ -627,7 +697,7 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Feed | `GET /api/feed/discover` | Discover list of public `ready` videos |
 | Feed | `GET /api/feed/discover/search` | Server-side video search |
 | Feed | `GET /api/feed/discover/trends` | Tag trends derived from `video_tags` |
-| Videos | `GET /api/videos/{id}` | Public video detail (share deep link) |
+| Videos | `GET /api/videos/{id}` | Public video detail (share deep link); returns `404` for locked private accounts unless the viewer follows |
 | Videos | `POST/DELETE /api/videos/{id}/like` | Toggle the caller's like (idempotent) |
 | Videos | `POST/DELETE /api/videos/{id}/dislike` | Toggle the caller's dislike |
 | Videos | `POST/DELETE /api/videos/{id}/save` | Toggle the caller's bookmark (saved videos) |
@@ -654,14 +724,19 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Social | `GET/POST /api/friends/requests` | List / send friend requests |
 | Social | `POST /api/friends/requests/{id}/accept` | Accept a friend request |
 | Social | `POST /api/friends/requests/{id}/decline` | Decline a friend request |
+| Social | `GET /api/users/me/follow-requests` | List incoming follow requests (private accounts) |
+| Social | `POST /api/users/me/follow-requests/{id}/accept` | Accept a follow request |
+| Social | `POST /api/users/me/follow-requests/{id}/decline` | Decline a follow request |
 | Users | `GET /api/users/me` | Current user profile |
-| Users | `PATCH /api/users/me` | Update own profile fields (name, username, bio, avatar key; explicit `null` clears) |
+| Users | `PATCH /api/users/me` | Update own profile fields (name, username, bio, avatar key, banner key; explicit `null` clears) |
 | Users | `DELETE /api/users/me` | Soft-delete the own account (login/refresh blocked, public profile returns 404) |
-| Users | `GET/PUT /api/users/me/settings` | Read/partially update settings (private account, DM policy, downloads, notifications, autoplay muted) |
+| Users | `GET/PUT /api/users/me/settings` | Read/partially update settings (private account, DM policy, downloads, notifications, autoplay muted, autoplay, loop) |
 | Users | `GET /api/users/me/saved` | Own saved videos in save order (paginated) |
 | Users | `GET /api/users/me/liked` | Own liked videos (paginated) |
 | Users | `POST /api/users/me/avatar/presign` | Avatar upload URL (presigned S3 or local PUT route) |
 | Users | `PUT /api/users/me/avatar/local/{key}` | Local-fallback avatar upload (moderated) |
+| Users | `POST /api/users/me/banner/presign` | Banner upload URL (presigned S3 or local PUT route, 8 MB, jpeg/png/webp) |
+| Users | `PUT /api/users/me/banner/local/{key}` | Local-fallback banner upload (moderated) |
 | Users | `POST /api/users/me/password` | Change password (current password required, revokes refresh tokens) |
 | Users | `PUT /api/users/me/public-key` | Publish the caller's E2E identity public key (base64url, alg `ecdh-p256`) |
 | Users | `GET /api/users/{id}/public-key` | E2E identity public key of a user (all fields `null` when unpublished) |
@@ -677,6 +752,11 @@ stream/WebSocket routes `GET /api/uploads/{id}/events` and `GET /api/chat/ws`.
 | Chat | `POST /api/chat/messages/{id}/delivered` | Delivered receipt |
 | Chat | `POST /api/chat/messages/{id}/read` | Read receipt |
 | Telemetry | `POST /api/telemetry/batch` | Store authenticated view/like/skip/watch-time events (no counter side effects) |
+| i18n | `GET /api/i18n/languages` | Active languages with `isDefault` flag (public) |
+| i18n | `GET /api/i18n/bundle/{code}` | Flat `key → value` map with version, ETag, Cache-Control (public) |
+| i18n | `GET /api/i18n/translations` | List/search translations (admin) |
+| i18n | `PUT /api/i18n/translations` | Upsert `{key, language, value}` (admin) |
+| i18n | `PUT /api/i18n/languages/{code}` | Activate/deactivate a language (admin) |
 
 The old client-controlled raw-file upload endpoint is intentionally not
 available. Video creation only happens after the server-created upload session
@@ -999,6 +1079,33 @@ On the frontend, `t('area.component.element')` resolves bundle → catalog → k
 the language switch under Settings → Language applies instantly without a
 reload. The active language is persisted in `localStorage 'swipe.lang'`.
 
+## Troubleshooting
+
+- `no such table: ...` / migration checksum errors: apply pending migrations
+  (`sqlx migrate run --source backend/migrations`) or delete the local SQLite file
+  and let the backend recreate it. Never edit an already-applied migration file.
+- Backend does not compile against the DB: set `SQLX_OFFLINE=true` or run
+  `cargo sqlx prepare` against a migrated database.
+- Upload stuck/failed with "ffmpeg not found": install `ffmpeg` and `ffprobe` and
+  ensure they are on `PATH`.
+- Uploads fail closed with moderation errors: set
+  `MODERATION_ALLOW_FALLBACK=true` only in local development; in production
+  provide the ONNX model files.
+- Empty feed: the video must be `status = 'ready'` and `visibility = 'public'`,
+  and the creator must not have a locked private account (or you must follow them).
+- Media 404 in fallback mode: pin `LOCAL_MEDIA_BASE_URL` to the backend origin
+  (e.g. `http://localhost:8000/media`); the startup repair rewrites stored URLs
+  to the configured base.
+- Moto restart loses objects: Moto is in-memory; rerun `scripts/init-local-s3.py`.
+- Refresh-cookie failures with `COOKIE_SECURE`: set `COOKIE_SECURE=false` for
+  plain-HTTP development, or terminate TLS in front of the backend.
+- Blocked non-local origin: add it to `CORS_ALLOWED_ORIGINS` (comma-separated).
+- "Encrypted message (cannot be decrypted on this device)": the browser profile
+  or site data that held the E2E private key was cleared; old ciphertexts are
+  unreadable by design.
+- Admin login returns `404`: both `ADMIN_LOGIN_ENABLED=true` (backend) and
+  `VITE_ENABLE_ADMIN_LOGIN=true` (frontend) must be set.
+
 ## Current scope and known limitations
 
 The working foundation includes Google login and JWT authentication with
@@ -1047,7 +1154,7 @@ Known limitations after wave 3:
 
 - Comment replies/threads are not implemented; reply counts are rendered as text only.
 - `.m4s` segments are served as `application/octet-stream` (`ServeDir` default). hls.js plays them fine; a custom content-type route is pending.
-- The private-account toggle persists but is not enforced for profile/video visibility yet.
+- Private accounts are enforced: a locked profile returns `404` for non-followers, and feed/discover/search/trends/video detail/comments hide content from non-followers. Follow requests (`GET /api/users/me/follow-requests`, accept/decline) gate access. The remaining gap is notification delivery for follow requests.
 - There are no background notifications while the app is closed (chat delivers offline messages on reconnect), and live streaming is out of scope for this cycle.
 - End-to-end encryption is an honest MVP: it covers text messages of one browser profile. There is no multi-device support (the identity key lives in one browser profile), no key verification (no safety numbers), no forward secrecy, and metadata (who, when, to whom, length, receipts) stays visible to the server. Losing the browser profile/site data makes old ciphertexts unreadable. Video messages stay unencrypted (video files are server-hosted), and while the peer has no published key text messages are sent as plaintext with a composer hint.
 

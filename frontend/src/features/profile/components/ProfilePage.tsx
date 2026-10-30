@@ -4,7 +4,7 @@ import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
 import { Avatar, Button, Icon, ImageCropModal, Tabs, useToast } from '../../../core/ui';
 import type { FollowResponse, FollowStatus } from '../../friends/api/friends';
-import { FollowButton } from '../../friends/components/FollowButton';
+import { FollowButton } from '../../../core/ui/FollowButton';
 import { MessageButton } from '../../friends/components/MessageButton';
 import { profileService } from '../api/profileService';
 import { useMediaUpload } from '../hooks/useMediaUpload';

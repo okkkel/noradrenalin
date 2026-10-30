@@ -1,3 +1,13 @@
+//! Authentication & session repository.
+//!
+//! Free functions over `SqlitePool` remain the implementation (audit B18).
+//! A trait `AuthRepository` is defined below (implemented for `SqlitePool`) so
+//! handlers/services can depend on the abstraction; `authenticate_google_user`
+//! is the first migrated call site. Other call sites still use free functions.
+//!
+//! `AdminUserRow` is a public row type returned by `find_admin_by_email`.
+
+use async_trait::async_trait;
 use crate::features::auth::types::User;
 use sqlx::SqlitePool;
 use tracing::{debug, info};
@@ -9,6 +19,133 @@ pub struct AdminUserRow {
     pub user_id: String,
     pub email: String,
     pub password_hash: String,
+}
+
+/// Abstraction over the auth persistence layer (audit B18).
+///
+/// Implemented for `SqlitePool` (see below). Handlers/services can depend on
+/// `&dyn AuthRepository` instead of a concrete pool, enabling mock
+/// implementations in unit tests.
+#[async_trait]
+pub trait AuthRepository: Send + Sync {
+    async fn get_or_create_user(
+        &self,
+        google_id: &str,
+        email: &str,
+        name: &str,
+        picture_url: &Option<String>,
+    ) -> Result<User, sqlx::Error>;
+
+    async fn find_user_by_token_hash(
+        &self,
+        token_hash: &str,
+    ) -> Result<Option<User>, sqlx::Error>;
+
+    async fn revoke_refresh_token(&self, token_hash: &str) -> Result<(), sqlx::Error>;
+
+    async fn save_refresh_token(
+        &self,
+        user_id: &str,
+        token_hash: &str,
+        expiration_days: u64,
+    ) -> Result<(), sqlx::Error>;
+
+    async fn count_admin_users(&self) -> Result<i64, sqlx::Error>;
+
+    async fn find_admin_by_email(
+        &self,
+        email: &str,
+    ) -> Result<Option<AdminUserRow>, sqlx::Error>;
+
+    async fn find_user_by_id(&self, user_id: &str) -> Result<Option<User>, sqlx::Error>;
+
+    async fn create_admin_user(
+        &self,
+        email: &str,
+        name: &str,
+        password_hash: &str,
+    ) -> Result<User, sqlx::Error>;
+
+    async fn touch_admin_login(&self, user_id: &str) -> Result<(), sqlx::Error>;
+
+    async fn rotate_refresh_token(
+        &self,
+        old_token_hash: &str,
+        user_id: &str,
+        new_token_hash: &str,
+        expiration_days: u64,
+    ) -> Result<bool, sqlx::Error>;
+}
+
+#[async_trait]
+impl AuthRepository for SqlitePool {
+    async fn get_or_create_user(
+        &self,
+        google_id: &str,
+        email: &str,
+        name: &str,
+        picture_url: &Option<String>,
+    ) -> Result<User, sqlx::Error> {
+        get_or_create_user(self, google_id, email, name, picture_url).await
+    }
+
+    async fn find_user_by_token_hash(
+        &self,
+        token_hash: &str,
+    ) -> Result<Option<User>, sqlx::Error> {
+        find_user_by_token_hash(self, token_hash).await
+    }
+
+    async fn revoke_refresh_token(&self, token_hash: &str) -> Result<(), sqlx::Error> {
+        revoke_refresh_token(self, token_hash).await
+    }
+
+    async fn save_refresh_token(
+        &self,
+        user_id: &str,
+        token_hash: &str,
+        expiration_days: u64,
+    ) -> Result<(), sqlx::Error> {
+        save_refresh_token(self, user_id, token_hash, expiration_days).await
+    }
+
+    async fn count_admin_users(&self) -> Result<i64, sqlx::Error> {
+        count_admin_users(self).await
+    }
+
+    async fn find_admin_by_email(
+        &self,
+        email: &str,
+    ) -> Result<Option<AdminUserRow>, sqlx::Error> {
+        find_admin_by_email(self, email).await
+    }
+
+    async fn find_user_by_id(&self, user_id: &str) -> Result<Option<User>, sqlx::Error> {
+        find_user_by_id(self, user_id).await
+    }
+
+    async fn create_admin_user(
+        &self,
+        email: &str,
+        name: &str,
+        password_hash: &str,
+    ) -> Result<User, sqlx::Error> {
+        create_admin_user(self, email, name, password_hash).await
+    }
+
+    async fn touch_admin_login(&self, user_id: &str) -> Result<(), sqlx::Error> {
+        touch_admin_login(self, user_id).await
+    }
+
+    async fn rotate_refresh_token(
+        &self,
+        old_token_hash: &str,
+        user_id: &str,
+        new_token_hash: &str,
+        expiration_days: u64,
+    ) -> Result<bool, sqlx::Error> {
+        rotate_refresh_token(self, old_token_hash, user_id, new_token_hash, expiration_days).await
+    }
 }
 
 pub async fn get_or_create_user(
@@ -43,7 +180,8 @@ pub async fn get_or_create_user(
             is_banned as "is_banned: bool",
             created_at,
             updated_at,
-            last_login_at
+            last_login_at,
+            deleted_at
         "#,
         new_id,
         google_id,
@@ -79,7 +217,8 @@ pub async fn find_user_by_token_hash(
             u.is_banned as "is_banned: bool",
             u.created_at,
             u.updated_at,
-            u.last_login_at
+            u.last_login_at,
+            u.deleted_at
         FROM users u
         JOIN refresh_tokens rt ON rt.user_id = u.id
         WHERE rt.token_hash = $1
@@ -118,6 +257,60 @@ pub async fn revoke_refresh_token(pool: &SqlitePool, token_hash: &str) -> Result
     debug!("Auth repository: Refresh token revoked successfully");
 
     Ok(())
+}
+
+/// Atomically rotates a refresh token: revokes the old hash (only if it is still
+/// active) and stores the new hash, all in one `BEGIN IMMEDIATE` transaction.
+///
+/// Returns `Ok(true)` if the old token was active and got revoked (rotation
+/// succeeded), `Ok(false)` if it had already been revoked/expired (replay or
+/// concurrent rotation — caller must reject), and `Err` on DB failure.
+pub async fn rotate_refresh_token(
+    pool: &SqlitePool,
+    old_token_hash: &str,
+    user_id: &str,
+    new_token_hash: &str,
+    expiration_days: u64,
+) -> Result<bool, sqlx::Error> {
+    use crate::core::db::begin_write;
+
+    let mut tx = begin_write(pool).await?;
+
+    // Atomic compare-and-swap: only revoke if still active.
+    let result = sqlx::query!(
+        r#"
+        UPDATE refresh_tokens
+        SET revoked = 1
+        WHERE token_hash = $1 AND revoked = 0
+        "#,
+        old_token_hash
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    if result.rows_affected() != 1 {
+        // Already revoked or unknown — abort, do not issue a new token.
+        tx.rollback().await?;
+        return Ok(false);
+    }
+
+    let record_id = uuid::Uuid::new_v4().to_string();
+    let expires_at = format!("+{expiration_days} days");
+    sqlx::query(
+        r#"
+        INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at)
+        VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
+        "#,
+    )
+    .bind(record_id)
+    .bind(user_id)
+    .bind(new_token_hash)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Stores the newly generated refresh token as a hash with its own UUID as the ID.
@@ -175,7 +368,7 @@ pub async fn find_admin_by_email(
     )
     .fetch_optional(pool)
     .await;
-    
+
     match &result {
         Ok(Some(_)) => debug!(email = %email, "Auth repository: Admin user found"),
         Ok(None) => debug!(email = %email, "Auth repository: Admin user not found"),
@@ -205,7 +398,8 @@ pub async fn find_user_by_id(
             is_banned as "is_banned: bool",
             created_at,
             updated_at,
-            last_login_at
+            last_login_at,
+            deleted_at
         FROM users
         WHERE id = $1
         "#,
@@ -213,7 +407,7 @@ pub async fn find_user_by_id(
     )
     .fetch_optional(pool)
     .await;
-    
+
     match &result {
         Ok(Some(_)) => debug!(user_id = %user_id, "Auth repository: User found by ID"),
         Ok(None) => debug!(user_id = %user_id, "Auth repository: User not found by ID"),
@@ -252,7 +446,8 @@ pub async fn create_admin_user(
             is_banned as "is_banned: bool",
             created_at,
             updated_at,
-            last_login_at
+            last_login_at,
+            deleted_at
         "#,
         user_id,
         google_id,

@@ -1,12 +1,15 @@
 use axum::{
     Extension, Json,
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
 };
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+
+use std::sync::Arc;
+
 use crate::core::error::AppError;
 use crate::features::comments::error::CommentError;
 use crate::features::comments::service;
@@ -32,7 +35,7 @@ use crate::features::comments::types::{
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn list(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
     Query(query): Query<ListCommentsQuery>,
@@ -56,7 +59,7 @@ pub async fn list(
 )]
 #[tracing::instrument(skip(state, request), fields(user_id = %user_id, video_id = %video_id))]
 pub async fn create(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(video_id): Path<String>,
     Json(request): Json<CreateCommentRequest>,
@@ -79,7 +82,7 @@ pub async fn create(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, comment_id = %comment_id))]
 pub async fn delete_comment(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(comment_id): Path<String>,
 ) -> Result<StatusCode, AppError> {
@@ -100,7 +103,7 @@ pub async fn delete_comment(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, comment_id = %comment_id))]
 pub async fn like(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(comment_id): Path<String>,
 ) -> Result<Json<CommentLikeResponse>, AppError> {
@@ -121,7 +124,7 @@ pub async fn like(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id, comment_id = %comment_id))]
 pub async fn unlike(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(comment_id): Path<String>,
 ) -> Result<Json<CommentLikeResponse>, AppError> {
@@ -143,7 +146,7 @@ pub async fn unlike(
 )]
 #[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
 pub async fn presign_image(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(request): Json<CommentImagePresignRequest>,
 ) -> Result<Json<CommentImagePresignResponse>, AppError> {
@@ -159,7 +162,7 @@ pub async fn presign_image(
 /// moderation answers `422 {"error":"image_rejected"}` and is not stored.
 #[tracing::instrument(skip(state, body), fields(user_id = %user_id, key = %object_key, bytes = body.len()))]
 pub async fn upload_local_image(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(object_key): Path<String>,
     body: Bytes,

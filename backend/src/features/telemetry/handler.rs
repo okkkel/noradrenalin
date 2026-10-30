@@ -1,7 +1,10 @@
-use axum::{Extension, Json, extract::State};
+use axum::{Extension, Json};
+
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+
 use crate::core::error::AppError;
 use crate::features::telemetry::service;
 use crate::features::telemetry::types::{TelemetryBatchRequest, TelemetryBatchResponse};
@@ -17,7 +20,7 @@ use crate::features::telemetry::types::{TelemetryBatchRequest, TelemetryBatchRes
 )]
 #[tracing::instrument(skip(state, payload), fields(user_id = %user_id, count = payload.events.len()))]
 pub async fn batch(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(mut payload): Json<TelemetryBatchRequest>,
 ) -> Result<Json<TelemetryBatchResponse>, AppError> {

@@ -1,11 +1,12 @@
 import { apiClient } from '../../../core/api-client';
 import type { Video } from '../../../core/types';
-import type { InteractionStats } from '../../interactions/components/InteractionRail';
+import type { VideoStatsResponse } from '../../interactions/types';
 
-/** Stats payload of `GET /api/videos/{id}/stats` (agent B). */
-export interface VideoStatsResponse extends InteractionStats {
-  viewCount: number;
-}
+/**
+ * Re-exported for callers that historically imported the stats DTO from here;
+ * the single definition lives in `features/interactions/types.ts`.
+ */
+export type { VideoStatsResponse } from '../../interactions/types';
 
 /**
  * Feature-local video endpoints.

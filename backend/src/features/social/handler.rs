@@ -1,10 +1,13 @@
 use axum::{
     Extension, Json,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
 };
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+
+use std::sync::Arc;
+
 use crate::features::social::error::SocialError;
 use crate::features::social::service;
 use crate::features::social::types::{
@@ -27,7 +30,7 @@ use crate::features::social::types::{
 )]
 #[tracing::instrument(skip(state))]
 pub async fn follow_user(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<FollowResponse>, SocialError> {
@@ -49,7 +52,7 @@ pub async fn follow_user(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn unfollow_user(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<FollowResponse>, SocialError> {
@@ -74,7 +77,7 @@ pub async fn unfollow_user(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn list_followers(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
     Query(query): Query<UserListQuery>,
@@ -100,7 +103,7 @@ pub async fn list_followers(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn list_following(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
     Query(query): Query<UserListQuery>,
@@ -122,7 +125,7 @@ pub async fn list_following(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn search_users(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Query(query): Query<UserSearchQuery>,
 ) -> Result<Json<Vec<UserSearchItem>>, SocialError> {
     let users = service::search_users(&state.db, &query.q, query.limit).await?;
@@ -140,7 +143,7 @@ pub async fn search_users(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn list_friends(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
 ) -> Result<Json<UserListResponse>, SocialError> {
     let response = service::list_friends(&state.db, &viewer_id.to_string()).await?;
@@ -158,7 +161,7 @@ pub async fn list_friends(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn list_friend_requests(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
 ) -> Result<Json<FriendRequestsResponse>, SocialError> {
     let response = service::list_friend_requests(&state.db, &viewer_id.to_string()).await?;
@@ -179,7 +182,7 @@ pub async fn list_friend_requests(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn send_friend_request(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Json(body): Json<FriendRequestBody>,
 ) -> Result<Json<FriendshipStatusResponse>, SocialError> {
@@ -203,7 +206,7 @@ pub async fn send_friend_request(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn accept_friend_request(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<FriendshipStatusResponse>, SocialError> {
@@ -226,7 +229,7 @@ pub async fn accept_friend_request(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn decline_friend_request(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<FriendshipStatusResponse>, SocialError> {
@@ -250,7 +253,7 @@ pub async fn decline_friend_request(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn list_follow_requests(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
 ) -> Result<Json<FollowRequestsResponse>, SocialError> {
     let response = service::list_follow_requests(&state.db, &viewer_id.to_string()).await?;
@@ -279,7 +282,7 @@ pub async fn list_follow_requests(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn accept_follow_request(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<FollowRequestStatusResponse>, SocialError> {
@@ -309,7 +312,7 @@ pub async fn accept_follow_request(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn decline_follow_request(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<FollowRequestStatusResponse>, SocialError> {

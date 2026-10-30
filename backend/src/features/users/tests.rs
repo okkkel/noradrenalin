@@ -12,9 +12,10 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AuthError};
 use crate::features::auth::repository as auth_repository;
 use crate::features::auth::{password, service as auth_service};
-use crate::features::interactions::tests::{
-    FakeImageInspector, seed_user, test_config, test_env, test_pool, test_state_with_moderator,
-};
+#[cfg(feature = "moderation")]
+use crate::features::interactions::tests::{FakeImageInspector, test_state_with_moderator};
+
+use crate::features::interactions::tests::{seed_user, test_config, test_env, test_pool};
 use crate::features::users::error::UsersError;
 use crate::features::users::types::{
     AvatarPresignRequest, BannerPresignRequest, ChangePasswordRequest, DmPolicy,
@@ -167,7 +168,7 @@ async fn update_profile_rejects_invalid_fields_and_duplicate_usernames() {
     )
     .await;
     assert!(
-        matches!(result, Err(UsersError::Validation(_))),
+        matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))),
         "empty displayName → 422"
     );
 
@@ -175,7 +176,7 @@ async fn update_profile_rejects_invalid_fields_and_duplicate_usernames() {
     let result =
         service::update_profile(&state, user_uuid, profile_request(r#"{"username":"ab"}"#)).await;
     assert!(
-        matches!(result, Err(UsersError::Validation(_))),
+        matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))),
         "short username → 422"
     );
     let result = service::update_profile(
@@ -185,7 +186,7 @@ async fn update_profile_rejects_invalid_fields_and_duplicate_usernames() {
     )
     .await;
     assert!(
-        matches!(result, Err(UsersError::Validation(_))),
+        matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))),
         "invalid username → 422"
     );
 
@@ -193,7 +194,7 @@ async fn update_profile_rejects_invalid_fields_and_duplicate_usernames() {
     let long_bio = format!(r#"{{"bio":"{}"}}"#, "x".repeat(161));
     let result = service::update_profile(&state, user_uuid, profile_request(&long_bio)).await;
     assert!(
-        matches!(result, Err(UsersError::Validation(_))),
+        matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))),
         "overlong bio → 422"
     );
 
@@ -281,7 +282,7 @@ async fn update_profile_clears_bio_avatar_and_banner_with_explicit_null() {
     )
     .await;
     assert!(
-        matches!(result, Err(UsersError::Validation(_))),
+        matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))),
         "non-http avatar URL → 422"
     );
 
@@ -292,7 +293,7 @@ async fn update_profile_clears_bio_avatar_and_banner_with_explicit_null() {
     )
     .await;
     assert!(
-        matches!(result, Err(UsersError::Validation(_))),
+        matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))),
         "non-http banner URL → 422"
     );
 }
@@ -462,11 +463,11 @@ async fn avatar_local_upload_writes_into_the_storage_root() {
     // A key scoped to another user must be rejected.
     let foreign_key = format!("avatars/{}/own.png", Uuid::new_v4());
     let result = service::store_local_avatar(&state, user_uuid, &foreign_key, b"bytes").await;
-    assert!(matches!(result, Err(UsersError::BadRequest(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::BadRequest(_)))));
 
     // Empty payloads are rejected before they hit the disk.
     let result = service::store_local_avatar(&state, user_uuid, &presign.key, b"").await;
-    assert!(matches!(result, Err(UsersError::BadRequest(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::BadRequest(_)))));
 }
 
 #[tokio::test]
@@ -574,21 +575,22 @@ async fn banner_local_upload_writes_into_the_storage_root() {
     // A key scoped to another user must be rejected.
     let foreign_key = format!("banners/{}/own.png", Uuid::new_v4());
     let result = service::store_local_banner(&state, user_uuid, &foreign_key, b"cover").await;
-    assert!(matches!(result, Err(UsersError::BadRequest(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::BadRequest(_)))));
 
     // An avatar key must never pass the banner prefix check.
     let avatar_key = format!("avatars/{user_uuid}/own.png");
     let result = service::store_local_banner(&state, user_uuid, &avatar_key, b"cover").await;
-    assert!(matches!(result, Err(UsersError::BadRequest(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::BadRequest(_)))));
 
     // Empty payloads are rejected before they hit the disk.
     let result = service::store_local_banner(&state, user_uuid, &presign.key, b"").await;
-    assert!(matches!(result, Err(UsersError::BadRequest(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::BadRequest(_)))));
 }
 
 /// Shared moderation contract of both local user-media paths: a flagged image
 /// is rejected (and a pre-existing object under the key removed), safe images
 /// store, and a model-less inspector is the documented skip.
+#[cfg(feature = "moderation")]
 #[tokio::test]
 async fn avatar_and_banner_local_uploads_are_moderated() {
     let tempdir = tempfile::tempdir().expect("tempdir");
@@ -659,6 +661,7 @@ async fn avatar_and_banner_local_uploads_are_moderated() {
 }
 
 /// Inference errors fail closed: nothing is written for any user-media path.
+#[cfg(feature = "moderation")]
 #[tokio::test]
 async fn avatar_local_upload_moderation_errors_fail_closed() {
     let tempdir = tempfile::tempdir().expect("tempdir");
@@ -681,6 +684,7 @@ async fn avatar_local_upload_moderation_errors_fail_closed() {
 }
 
 /// Frozen 422 body of a moderation rejection.
+#[cfg(feature = "moderation")]
 #[tokio::test]
 async fn moderation_rejection_uses_the_frozen_422_body() {
     use axum::http::StatusCode;
@@ -692,6 +696,24 @@ async fn moderation_rejection_uses_the_frozen_422_body() {
         .await
         .expect("body");
     assert_eq!(body.as_ref(), br#"{"error":"image_rejected"}"#);
+}
+
+/// `AppError::Auth(AuthError::Forbidden)` must surface as 403, not 500
+/// (audit B3: the users error mapping used to collapse it into `Internal`).
+#[tokio::test]
+async fn auth_forbidden_maps_to_403_not_500() {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+
+    let error = UsersError::from(AppError::Auth(AuthError::Forbidden));
+    assert!(matches!(error, UsersError::Api(AppError::Auth(AuthError::Forbidden))));
+
+    let response = error.into_response();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    assert_eq!(body.as_ref(), br#"{"code":"forbidden","error":"Access denied"}"#);
 }
 
 /// Full local-mode flow: presign → upload → PATCH `bannerUrl` → profile shows
@@ -781,7 +803,7 @@ async fn password_change_verifies_current_password_and_revokes_tokens() {
         },
     )
     .await;
-    assert!(matches!(google_only, Err(UsersError::BadRequest(_))));
+    assert!(matches!(google_only, Err(UsersError::Api(AppError::BadRequest(_)))));
 
     seed_admin_credentials(&pool, &user, "old-password").await;
     auth_repository::save_refresh_token(&state.db, &user, "hash-1", 30)
@@ -807,7 +829,7 @@ async fn password_change_verifies_current_password_and_revokes_tokens() {
         },
     )
     .await;
-    assert!(matches!(wrong, Err(UsersError::BadRequest(_))));
+    assert!(matches!(wrong, Err(UsersError::Api(AppError::BadRequest(_)))));
 
     let short = service::change_password(
         &state,
@@ -818,7 +840,7 @@ async fn password_change_verifies_current_password_and_revokes_tokens() {
         },
     )
     .await;
-    assert!(matches!(short, Err(UsersError::Validation(_))));
+    assert!(matches!(short, Err(UsersError::Api(AppError::UnprocessableEntity(_)))));
 
     service::change_password(
         &state,
@@ -862,9 +884,9 @@ async fn delete_account_soft_deletes_and_hides_the_user() {
     // Password accounts must confirm; the check fails without/with a bad password.
     seed_admin_credentials(&pool, &user, "secret-password").await;
     let missing = service::delete_account(&state, user_uuid, None).await;
-    assert!(matches!(missing, Err(UsersError::BadRequest(_))));
+    assert!(matches!(missing, Err(UsersError::Api(AppError::BadRequest(_)))));
     let wrong = service::delete_account(&state, user_uuid, Some("nope".to_string())).await;
-    assert!(matches!(wrong, Err(UsersError::BadRequest(_))));
+    assert!(matches!(wrong, Err(UsersError::Api(AppError::BadRequest(_)))));
 
     auth_repository::save_refresh_token(&state.db, &user, "hash-delete", 30)
         .await
@@ -889,7 +911,7 @@ async fn delete_account_soft_deletes_and_hides_the_user() {
     );
     assert!(matches!(
         service::get_user_videos(&state.db, &user, None, None).await,
-        Err(UsersError::NotFound(_))
+        Err(UsersError::Api(AppError::NotFound(_)))
     ));
     let revoked: i64 =
         sqlx::query_scalar("SELECT revoked FROM refresh_tokens WHERE token_hash = 'hash-delete'")
@@ -1201,7 +1223,7 @@ async fn public_key_validation_rejects_bad_shapes() {
         public_key_request("", E2E_PUBLIC_KEY_ALG),
     )
     .await;
-    assert!(matches!(result, Err(UsersError::Validation(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))));
 
     // Overlong key → 422 (boundary: exactly the limit passes).
     let overlong = "a".repeat(MAX_PUBLIC_KEY_CHARS + 1);
@@ -1211,7 +1233,7 @@ async fn public_key_validation_rejects_bad_shapes() {
         public_key_request(&overlong, E2E_PUBLIC_KEY_ALG),
     )
     .await;
-    assert!(matches!(result, Err(UsersError::Validation(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))));
     let at_limit = "a".repeat(MAX_PUBLIC_KEY_CHARS);
     service::set_public_key(
         &state,
@@ -1236,7 +1258,7 @@ async fn public_key_validation_rejects_bad_shapes() {
         )
         .await;
         assert!(
-            matches!(result, Err(UsersError::Validation(_))),
+            matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))),
             "'{invalid}' must be rejected"
         );
     }
@@ -1244,7 +1266,7 @@ async fn public_key_validation_rejects_bad_shapes() {
     // Unknown algorithms → 422 (whitelist).
     let result =
         service::set_public_key(&state, user_uuid, public_key_request("AQID", "rsa-2048")).await;
-    assert!(matches!(result, Err(UsersError::Validation(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::UnprocessableEntity(_)))));
 
     // Nothing invalid was persisted: the last valid key is still stored.
     let stored = service::get_public_key(&state.db, &user)
@@ -1260,7 +1282,7 @@ async fn public_key_lookup_404s_for_unknown_and_deleted_users() {
 
     // Unknown id → 404 semantics.
     let result = service::get_public_key(&state.db, "no-such-user").await;
-    assert!(matches!(result, Err(UsersError::NotFound(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::NotFound(_)))));
 
     // Soft-deleted users disappear exactly like on `GET /users/{id}`.
     sqlx::query("UPDATE users SET deleted_at = 999 WHERE id = ?")
@@ -1269,14 +1291,14 @@ async fn public_key_lookup_404s_for_unknown_and_deleted_users() {
         .await
         .expect("soft delete");
     let result = service::get_public_key(&state.db, &user).await;
-    assert!(matches!(result, Err(UsersError::NotFound(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::NotFound(_)))));
     let result = service::set_public_key(
         &state,
         Uuid::parse_str(&user).unwrap(),
         public_key_request("AQID", E2E_PUBLIC_KEY_ALG),
     )
     .await;
-    assert!(matches!(result, Err(UsersError::NotFound(_))));
+    assert!(matches!(result, Err(UsersError::Api(AppError::NotFound(_)))));
 }
 
 /// Top-5 private account: the profile keeps the mini card visible (name,

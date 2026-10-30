@@ -6,8 +6,8 @@ import { logger } from '../../../core/logger';
 import { formatCount } from '../../../core/utils/format';
 import { interactionsApi } from '../api';
 import { applyOptimisticReaction } from '../optimistic';
-import type { ReactionSlot } from '../types';
-import { saveApi } from './saveApi';
+import type { InteractionStats, ReactionSlot } from '../types';
+import { saveApi } from '../api/saveApi';
 
 /**
  * Wave-1 implementation extended in wave 2 (icons via `core/ui/Icon`, broken
@@ -15,20 +15,10 @@ import { saveApi } from './saveApi';
  * existing prop names stay frozen (see CONTRACTS.md); `author` and `shareUrl`
  * are additive optional props.
  */
-export interface InteractionStats {
-  likeCount: number;
-  dislikeCount: number;
-  shareCount: number;
-  commentCount: number;
-  myReaction: 'like' | 'dislike' | null;
-  /** Wave-2 addendum: viewer's bookmark state (`GET /stats`). */
-  saved?: boolean;
-  /**
-   * Total number of saves. Added by the backend alongside `saved`; optional so
-   * the rail renders `0` until the field is delivered (no hard dependency).
-   */
-  savesCount?: number;
-}
+
+// Kept as a re-export for consumers that imported the stats contract from the
+// component; the definition lives in `features/interactions/types.ts`.
+export type { InteractionStats } from '../types';
 
 /** Minimal creator info shown pinned at the top of the rail. */
 export interface RailAuthor {

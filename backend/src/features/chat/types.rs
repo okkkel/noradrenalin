@@ -19,6 +19,7 @@
 //! Existing frames are unchanged.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::features::content::types::VideoAuthor;
 
@@ -168,7 +169,7 @@ pub struct MessagesPage {
 }
 
 /// Body of `POST /api/chat/conversations`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateConversationRequest {
     /// Id of the other (1:1) conversation member.
@@ -176,7 +177,7 @@ pub struct CreateConversationRequest {
 }
 
 /// Body of `POST /api/chat/conversations/{id}/messages` (offline fallback).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PostMessageRequest {
     pub kind: String,

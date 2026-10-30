@@ -1,5 +1,4 @@
-import { apiClient, getAccessToken, setAccessToken } from '../../../core/api-client';
-import { logger } from '../../../core/logger';
+import { apiClient } from '../../../core/api-client';
 import type { ApiResult } from '../../../core/types';
 
 /** Direct-message policy (`user_settings.dm_policy`). */
@@ -23,8 +22,6 @@ export interface UserSettingsDto {
 
 /** Partial update of `PUT /api/users/me/settings` (omitted fields unchanged). */
 export type UpdateSettingsPatch = Partial<UserSettingsDto>;
-
-const REFRESH_PATH = '/api/auth/refresh';
 
 /** Extracts a human-readable message from a JSON `{ "error": … }` body. */
 function errorMessage(body: string, fallback: string): string {
@@ -51,69 +48,16 @@ function unwrap<T>(result: ApiResult<T>): T {
   return result.data;
 }
 
-/** Builds headers with the stored access token (when present). */
-function authHeaders(): Headers {
-  const headers = new Headers();
-  const token = getAccessToken();
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-  return headers;
-}
-
-/** Refreshes the access token via the HttpOnly refresh cookie (mirrors `apiClient`). */
-async function refreshAccessToken(): Promise<boolean> {
-  const response = await fetch(REFRESH_PATH, { method: 'POST', credentials: 'include' });
-  if (!response.ok) {
-    setAccessToken(null);
-    return false;
-  }
-  const body = (await response.json()) as { access_token?: string };
-  if (!body.access_token) {
-    setAccessToken(null);
-    return false;
-  }
-  setAccessToken(body.access_token);
-  return true;
-}
-
 /**
- * JSON request with the same 401-refresh-retry behaviour as `apiClient`.
+ * JSON-body `PUT` through the shared client.
  *
- * `core/api-client.ts` is frozen for this wave (no JSON-bearing PUT, no
- * DELETE), so the settings feature uses this local helper.
+ * `apiClient.put` forwards a raw `BodyInit`, so the JSON content type is set
+ * here; the 401-refresh-retry behaviour comes from the shared client.
  */
-async function jsonRequest<T>(
-  method: 'PUT' | 'DELETE',
-  path: string,
-  body?: string,
-): Promise<T> {
-  const send = (): Promise<Response> => {
-    const headers = authHeaders();
-    if (body !== undefined) {
-      headers.set('Content-Type', 'application/json');
-    }
-    return fetch(path, {
-      method,
-      credentials: 'include',
-      headers,
-      ...(body === undefined ? {} : { body }),
-    });
-  };
-
-  let response = await send();
-  if (response.status === 401 && (await refreshAccessToken())) {
-    logger.debug('[Swipe] settingsService', 'Retrying after token refresh', { path });
-    response = await send();
-  }
-
-  if (!response.ok) {
-    throw new Error(errorMessage(await response.text(), `Request failed (${response.status})`));
-  }
-  if (response.status === 204) {
-    return undefined as T;
-  }
-  return (await response.json()) as T;
+function putJson<T>(path: string, body: unknown): Promise<ApiResult<T>> {
+  return apiClient.put<T>(path, JSON.stringify(body), {
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
 /** API client for the account settings endpoints (all JWT-protected). */
@@ -125,7 +69,7 @@ export const settingsService = {
 
   /** Partial settings update; returns the full stored settings. */
   async updateSettings(patch: UpdateSettingsPatch): Promise<UserSettingsDto> {
-    return jsonRequest<UserSettingsDto>('PUT', '/api/users/me/settings', JSON.stringify(patch));
+    return unwrap(await putJson<UserSettingsDto>('/api/users/me/settings', patch));
   },
 
   /**
@@ -147,7 +91,6 @@ export const settingsService = {
    * delete without one.
    */
   async deleteAccount(password?: string): Promise<void> {
-    const body = password ? JSON.stringify({ password }) : undefined;
-    return jsonRequest<void>('DELETE', '/api/users/me', body);
+    return unwrap(await apiClient.delete<void>('/api/users/me', password ? { password } : undefined));
   },
 };

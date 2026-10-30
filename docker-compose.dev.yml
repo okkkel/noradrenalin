@@ -50,6 +50,7 @@ services:
       R2_BUCKET_NAME: ${R2_BUCKET_NAME:-swipe-videos}
       R2_PUBLIC_URL_PREFIX: http://localhost:9200/${R2_BUCKET_NAME:-swipe-videos}
       MODERATION_ALLOW_FALLBACK: ${MODERATION_ALLOW_FALLBACK:-true}
+      COOKIE_SECURE: "false"
     volumes:
       - ./backend:/app
       - cargo_registry:/usr/local/cargo/registry

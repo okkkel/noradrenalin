@@ -1,22 +1,35 @@
 import type { ApiResult } from './types';
 import { logger } from './logger';
 
-const ACCESS_TOKEN_KEY = 'swipe.access_token';
-const REFRESH_PATH = '/api/auth/refresh';
+// Optional direct API base (VITE_API_URL). Empty in dev so Vite's proxy handles /api.
+const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const REFRESH_PATH = `${API_BASE}/api/auth/refresh`;
 let refreshPromise: Promise<boolean> | null = null;
+let onAuthFailure: (() => void) | null = null;
 
-/** Retrieves the stored access token from localStorage. */
-export function getAccessToken(): string | null {
-  return window.localStorage.getItem(ACCESS_TOKEN_KEY);
+// Access token is kept in memory only (never persisted to localStorage) to
+// reduce XSS exposure. Persistence across reloads relies on the HttpOnly
+// refresh cookie via a silent refresh on load.
+let accessTokenMemory: string | null = null;
+
+/**
+ * Registers a callback invoked when the session can no longer be refreshed
+ * (i.e. the refresh cookie is missing/expired/revoked). Pass `null` to clear.
+ *
+ * `AuthContext` uses this to drop its in-memory user; core stays React-free.
+ */
+export function setAuthFailureHandler(cb: (() => void) | null): void {
+  onAuthFailure = cb;
 }
 
-/** Stores or removes the access token in localStorage. */
+/** Retrieves the in-memory access token. */
+export function getAccessToken(): string | null {
+  return accessTokenMemory;
+}
+
+/** Stores or removes the in-memory access token. */
 export function setAccessToken(token: string | null): void {
-  if (token) {
-    window.localStorage.setItem(ACCESS_TOKEN_KEY, token);
-  } else {
-    window.localStorage.removeItem(ACCESS_TOKEN_KEY);
-  }
+  accessTokenMemory = token;
 }
 
 /** Interface for the API client with automatic token refresh. */
@@ -27,6 +40,10 @@ export interface ApiClient {
   post<T>(path: string, body: unknown, options?: RequestInit): Promise<ApiResult<T>>;
   /** Performs a PUT request. */
   put<T>(path: string, body: BodyInit, options?: RequestInit): Promise<ApiResult<T>>;
+  /** Performs a PATCH request with JSON body. */
+  patch<T>(path: string, body: unknown, options?: RequestInit): Promise<ApiResult<T>>;
+  /** Performs a DELETE request with an optional JSON body. */
+  delete<T>(path: string, body?: unknown, options?: RequestInit): Promise<ApiResult<T>>;
 }
 
 /** Main API client with automatic access token refresh on 401 responses. */
@@ -46,6 +63,25 @@ export const apiClient: ApiClient = {
   async put<T>(path: string, body: BodyInit, options?: RequestInit): Promise<ApiResult<T>> {
     return requestWithRefresh<T>(path, 'PUT', options, body);
   },
+  async patch<T>(path: string, body: unknown, options?: RequestInit): Promise<ApiResult<T>> {
+    return requestWithRefresh<T>(
+      path,
+      'PATCH',
+      options,
+      JSON.stringify(body),
+      'application/json',
+    );
+  },
+  async delete<T>(path: string, body?: unknown, options?: RequestInit): Promise<ApiResult<T>> {
+    const hasBody = body !== undefined;
+    return requestWithRefresh<T>(
+      path,
+      'DELETE',
+      options,
+      hasBody ? JSON.stringify(body) : undefined,
+      hasBody ? 'application/json' : undefined,
+    );
+  },
 };
 
 /**
@@ -63,11 +99,12 @@ async function requestWithRefresh<T>(
   contentType?: string,
 ): Promise<ApiResult<T>> {
   logger.debug('API request', { method, path });
-  let response = await fetch(path, requestOptions(method, options, body, contentType));
+  const url = `${API_BASE}${path}`;
+  let response = await fetch(url, requestOptions(method, options, body, contentType));
 
   if (response.status === 401 && canRefresh(path) && await refreshAccessToken()) {
     logger.debug('API retry after token refresh', { method, path });
-    response = await fetch(path, requestOptions(method, options, body, contentType));
+    response = await fetch(url, requestOptions(method, options, body, contentType));
   }
 
   const result = await parseResponse<T>(response);
@@ -86,7 +123,7 @@ function canRefresh(path: string): boolean {
  * Uses a promise cache to prevent multiple simultaneous refresh attempts.
  * Returns true if refresh succeeded, false otherwise.
  */
-async function refreshAccessToken(): Promise<boolean> {
+export async function refreshAccessToken(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = performRefresh().finally(() => {
       refreshPromise = null;
@@ -98,27 +135,42 @@ async function refreshAccessToken(): Promise<boolean> {
 /** Performs the actual token refresh request. */
 async function performRefresh(): Promise<boolean> {
   logger.auth('Attempting token refresh');
-  const response = await fetch(REFRESH_PATH, {
-    method: 'POST',
-    credentials: 'include',
-  });
+  let response: Response;
+  try {
+    response = await fetch(REFRESH_PATH, {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch (error) {
+    logger.auth('Token refresh failed', { error });
+    return false;
+  }
 
   if (!response.ok) {
     logger.auth('Token refresh failed', { status: response.status });
-    setAccessToken(null);
+    notifyAuthFailure();
     return false;
   }
 
   const tokenResponse = (await response.json()) as { access_token?: string };
   if (!tokenResponse.access_token) {
     logger.auth('Token refresh failed: no access_token in response');
-    setAccessToken(null);
+    notifyAuthFailure();
     return false;
   }
 
   setAccessToken(tokenResponse.access_token);
   logger.auth('Token refresh successful');
   return true;
+}
+
+/**
+ * Clears the stored access token and notifies the registered auth-failure
+ * handler (if any), so UI state can be reset without core importing React.
+ */
+function notifyAuthFailure(): void {
+  setAccessToken(null);
+  onAuthFailure?.();
 }
 
 /** Builds request options with auth headers and credentials. */

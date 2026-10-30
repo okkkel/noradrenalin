@@ -1,4 +1,3 @@
-use crate::core::config::AppState;
 use axum::Router;
 use axum::routing::{get, post};
 
@@ -10,7 +9,7 @@ use axum::routing::{get, post};
 /// `WebSocket` cannot send an `Authorization` header). This router therefore
 /// works when mounted outside the globally JWT-protected route group, while
 /// still reusing an already validated user id when it is mounted inside it.
-pub fn router() -> Router<AppState> {
+pub fn router() -> Router {
     Router::new()
         .route("/ws", get(super::ws::ws_handler))
         .route("/ws-ticket", post(super::handler::ws_ticket))

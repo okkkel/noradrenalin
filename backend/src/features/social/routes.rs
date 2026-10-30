@@ -1,4 +1,3 @@
-use crate::core::config::AppState;
 use crate::features::social::handler;
 use axum::{
     Router,
@@ -6,7 +5,7 @@ use axum::{
 };
 
 /// Social routes (follows, friends, user search) — mounted under `/api`.
-pub fn router() -> Router<AppState> {
+pub fn router() -> Router {
     Router::new()
         .route(
             "/users/{id}/follow",

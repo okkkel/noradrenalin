@@ -1,4 +1,4 @@
-import { apiClient, getAccessToken, setAccessToken } from '../../../core/api-client';
+import { apiClient } from '../../../core/api-client';
 import type { VideoAuthor } from '../../../core/types';
 
 /**
@@ -70,53 +70,13 @@ export interface FollowRequestStatusResponse {
   status: string;
 }
 
-const REFRESH_PATH = '/api/auth/refresh';
-
-/** Builds auth headers for the feature-local fetch helpers. */
-function authHeaders(): Headers {
-  const headers = new Headers();
-  const token = getAccessToken();
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-  return headers;
-}
-
-/** Refreshes the access token via the HttpOnly refresh cookie (mirrors `apiClient`). */
-async function refreshAccessToken(): Promise<boolean> {
-  const response = await fetch(REFRESH_PATH, { method: 'POST', credentials: 'include' });
-  if (!response.ok) return false;
-
-  const body = (await response.json()) as { access_token?: string };
-  if (!body.access_token) return false;
-
-  setAccessToken(body.access_token);
-  return true;
-}
-
-/**
- * DELETE request with the same 401-refresh-retry behaviour as `apiClient`.
- *
- * `core/api-client.ts` is out of scope for agent A and exposes no `delete`
- * method, so the unfollow call uses this small feature-local helper.
- */
+/** DELETE helper that unwraps `ApiResult` and throws on failure. */
 async function deleteJson<T>(path: string): Promise<T> {
-  const request = (): Promise<Response> =>
-    fetch(path, { method: 'DELETE', credentials: 'include', headers: authHeaders() });
-
-  let response = await request();
-  if (response.status === 401 && (await refreshAccessToken())) {
-    response = await request();
+  const result = await apiClient.delete<T>(path);
+  if (!result.ok) {
+    throw new Error(result.error.message || `Request failed (${result.error.statusCode})`);
   }
-
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(message || `Request failed (${response.status})`);
-  }
-  if (response.status === 204) {
-    return undefined as T;
-  }
-  return (await response.json()) as T;
+  return result.data as T;
 }
 
 /** GET helper that unwraps `ApiResult` and throws on failure. */

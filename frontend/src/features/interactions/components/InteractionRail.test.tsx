@@ -7,7 +7,7 @@ import { InteractionRail } from './InteractionRail';
 import type { InteractionRailProps, InteractionStats } from './InteractionRail';
 import { applyOptimisticReaction } from '../optimistic';
 import { interactionsApi } from '../api';
-import { saveApi } from './saveApi';
+import { saveApi } from '../api/saveApi';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
 // registered; unmount between tests explicitly.
@@ -23,7 +23,7 @@ vi.mock('../api', () => ({
   },
 }));
 
-vi.mock('./saveApi', () => ({
+vi.mock('../api/saveApi', () => ({
   saveApi: {
     save: vi.fn(),
     unsave: vi.fn(),

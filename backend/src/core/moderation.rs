@@ -1,3 +1,5 @@
+#![cfg(feature = "moderation")]
+
 //! Shared image moderation for user-uploaded pictures.
 //!
 //! The NSFW and violence ONNX models and their load/session handling live in
@@ -127,9 +129,10 @@ fn warn_skip_once(reason: SkipReason) {
 
 /// Decides whether an uploaded image may be stored.
 ///
-/// Synchronous on purpose: the ONNX session is CPU-bound and the local upload
-/// endpoints are low-frequency, matching the video-frame pipeline. Model
-/// errors never panic; they fail closed as [`Verdict::Rejected`].
+/// Synchronous on purpose: the ONNX session is CPU-bound, so async request
+/// paths must call [`check_image_blocking`] (which moves the work to the
+/// blocking pool) rather than blocking the async executor. Model errors never
+/// panic; they fail closed as [`Verdict::Rejected`].
 pub fn check_image(state: &AppState, bytes: &[u8]) -> Verdict {
     let Some(inspector) = state.moderator.as_deref() else {
         if state.config.moderation_allow_fallback {
@@ -180,6 +183,26 @@ pub fn check_image(state: &AppState, bytes: &[u8]) -> Verdict {
             scores: ImageScores::ZERO,
             reason: format!("image inspection failed: {error}"),
         },
+    }
+}
+
+/// Async wrapper around [`check_image`] for request paths.
+///
+/// ONNX inference is CPU-bound and would otherwise block the async executor,
+/// so the call is moved to the blocking pool. A panicking task fails closed
+/// exactly like an inspection error (the caller answers `422 image_rejected`).
+pub async fn check_image_blocking(state: &AppState, bytes: &[u8]) -> Verdict {
+    let state = state.clone();
+    let bytes = bytes.to_vec();
+    match tokio::task::spawn_blocking(move || check_image(&state, &bytes)).await {
+        Ok(verdict) => verdict,
+        Err(err) => {
+            tracing::error!(error = %err, "image moderation task failed");
+            Verdict::Rejected {
+                scores: ImageScores::ZERO,
+                reason: format!("image inspection task failed: {err}"),
+            }
+        }
     }
 }
 

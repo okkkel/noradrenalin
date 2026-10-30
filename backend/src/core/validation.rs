@@ -1,5 +1,14 @@
 //! Shared validation helpers used by more than one feature.
 
+/// Escapes the special characters of a SQL `LIKE` pattern (`%`, `_`, `\`)
+/// so that user input is matched literally when wrapped in `%...%`.
+pub fn escape_like(input: &str) -> String {
+    input
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
 /// Maximum accepted length of a user-supplied media URL (`avatarUrl`,
 /// `bannerUrl`, comment `imageUrl`).
 ///

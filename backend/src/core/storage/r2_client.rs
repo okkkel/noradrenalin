@@ -76,9 +76,27 @@ impl R2Client {
 
             Some(Client::from_conf(s3_config))
         } else {
-            tracing::info!(
-                "R2 credentials not set or incomplete; running in local storage fallback mode"
-            );
+            // Distinguish "intentionally unset" (all three None) from a
+            // misconfigured partial setup so operators notice typos.
+            let set_count = [
+                config.r2_endpoint_url.is_some(),
+                config.r2_access_key_id.is_some(),
+                config.r2_secret_access_key.is_some(),
+            ]
+            .iter()
+            .filter(|b| **b)
+            .count();
+            if set_count > 0 && set_count < 3 {
+                tracing::warn!(
+                    set = set_count,
+                    "R2 storage configuration is partial ({} of 3 required fields set); \
+                     falling back to local storage. Set all of R2_ENDPOINT_URL, \
+                     R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to enable remote storage.",
+                    set_count
+                );
+            } else {
+                tracing::info!("R2 credentials not set; running in local storage fallback mode");
+            }
             None
         };
 

@@ -52,13 +52,13 @@ async fn seed_admin(pool: &sqlx::SqlitePool) -> Uuid {
 }
 
 fn public_app(state: crate::core::config::AppState) -> axum::Router {
-    crate::features::i18n::public_router().with_state(state)
+    crate::features::i18n::public_router().layer(axum::Extension(std::sync::Arc::new(state)))
 }
 
 fn admin_app(state: crate::core::config::AppState, user_id: Uuid) -> axum::Router {
     crate::features::i18n::admin_router()
         .layer(Extension(user_id))
-        .with_state(state)
+        .layer(axum::Extension(std::sync::Arc::new(state)))
 }
 
 fn get(uri: &str) -> Request<Body> {

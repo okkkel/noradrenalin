@@ -3,6 +3,7 @@ use crate::core::{
     error::{AppError, AuthError},
     security,
 };
+use crate::features::auth::repository::AuthRepository;
 use crate::features::auth::types::{RefreshedTokens, User};
 use crate::features::auth::{password, repository};
 use tracing::{debug, info, warn};
@@ -37,7 +38,11 @@ async fn is_deleted(state: &AppState, user_id: &str) -> Result<bool, AppError> {
 /// # Errors
 /// Returns `AuthError::InvalidToken` if token validation fails or required
 /// claims (email, name) are missing.
-pub async fn authenticate_google_user(state: &AppState, id_token: &str) -> Result<User, AppError> {
+pub async fn authenticate_google_user(
+    state: &AppState,
+    repo: &dyn AuthRepository,
+    id_token: &str,
+) -> Result<User, AppError> {
     debug!("Auth service: Validating Google ID token");
 
     let claims = state
@@ -61,9 +66,9 @@ pub async fn authenticate_google_user(state: &AppState, id_token: &str) -> Resul
 
     debug!(email = %email, name = %name, "Auth service: Getting or creating user");
 
-    let user =
-        repository::get_or_create_user(&state.db, &claims.sub, &email, &name, &claims.picture)
-            .await?;
+    let user = repo
+        .get_or_create_user(&claims.sub, &email, &name, &claims.picture)
+        .await?;
 
     // Wave-2 soft delete: deleted accounts must not log back in (the row still
     // exists, so `get_or_create_user` would otherwise resurrect the session).
@@ -142,6 +147,32 @@ pub async fn authenticate_admin_user(
     info!(user_id = %user.id, email = %email, "Auth service: Admin authentication successful");
 
     Ok(user)
+}
+
+/// Issues a fresh access + refresh token pair for an already-authenticated user
+/// and persists the hashed refresh token. Centralises the token-issuing logic so
+/// handlers never touch the repository directly (layering: handler -> service).
+pub async fn issue_session_tokens(
+    state: &AppState,
+    user: &User,
+) -> Result<(String, String), AppError> {
+    let access_token =
+        crate::core::security::create_access_token(&user.id, &user.email, &state.config)?;
+    let refresh_token = crate::core::security::create_refresh_token();
+    let token_hash = crate::core::security::hash_token(&refresh_token);
+    crate::features::auth::repository::save_refresh_token(
+        &state.db,
+        &user.id,
+        &token_hash,
+        state.config.jwt_refresh_expiration_days,
+    )
+    .await?;
+    Ok((access_token, refresh_token))
+}
+
+/// Best-effort revocation of a refresh token (used by logout).
+pub async fn revoke_refresh_token(state: &AppState, token_hash: &str) {
+    let _ = crate::features::auth::repository::revoke_refresh_token(&state.db, token_hash).await;
 }
 
 /// Creates the first admin from ADMIN_EMAIL / ADMIN_PASSWORD if none exist.
@@ -226,22 +257,25 @@ pub async fn refresh_tokens(
         return Err(AuthError::Forbidden.into());
     }
 
-    // 4. Revoke the old token (revoked = 1)
-    repository::revoke_refresh_token(&state.db, &old_token_hash).await?;
-
-    // 5. Generate new tokens
+    // 4. Generate new tokens
     let new_access_token = security::create_access_token(&user.id, &user.email, &state.config)?;
     let new_refresh_token = security::create_refresh_token();
     let new_token_hash = security::hash_token(&new_refresh_token);
 
-    // 6. Store the new token hash in the database
-    repository::save_refresh_token(
+    // 5. Atomically revoke the old token and store the new one (compare-and-swap
+    //    guards against concurrent replays of a single refresh token).
+    let rotated = repository::rotate_refresh_token(
         &state.db,
+        &old_token_hash,
         &user.id,
         &new_token_hash,
         state.config.jwt_refresh_expiration_days,
     )
     .await?;
+    if !rotated {
+        warn!(user_id = %user.id, "Auth service: Refresh token replay detected");
+        return Err(AuthError::InvalidRefreshToken.into());
+    }
 
     // 7. Return the raw, unhashed token to the handler for the cookie
     info!(user_id = %user.id, "Auth service: Token refresh successful");

@@ -7,13 +7,15 @@ use utoipa::OpenApi;
         crate::features::auth::handler::google_login,
         crate::features::auth::handler::admin_login,
         crate::features::auth::handler::refresh_token,
-        // Upload: multipart flow (wave 0). NOTE: the wave-1 upload job
-        // endpoints (`/api/uploads/{id}/…`, agent C) and the chat REST/WS
-        // routes are intentionally not listed yet — their handlers carry no
-        // `#[utoipa::path]` annotation (reported as an open point).
+        crate::features::auth::handler::logout,
+        // Upload: multipart flow (wave 0).
         crate::features::upload::handler::initiate_upload,
         crate::features::upload::handler::complete_upload,
         crate::features::upload::handler::abort_upload,
+        // Upload jobs (wave 1)
+        crate::features::upload::sse::status,
+        crate::features::upload::sse::event_ticket,
+        crate::features::upload::sse::events,
         // Content (wave 0 + wave 1 search/trends by agent A)
         crate::features::content::handler::feed,
         crate::features::content::handler::discover,
@@ -73,6 +75,16 @@ use utoipa::OpenApi;
         crate::features::social::handler::decline_friend_request,
         // Telemetry (wave 0)
         crate::features::telemetry::handler::batch,
+        // Chat (wave 1)
+        crate::features::chat::handler::ws_ticket,
+        crate::features::chat::handler::create_conversation,
+        crate::features::chat::handler::list_conversations,
+        crate::features::chat::handler::get_conversation,
+        crate::features::chat::handler::unread_count,
+        crate::features::chat::handler::list_messages,
+        crate::features::chat::handler::post_message,
+        crate::features::chat::handler::mark_delivered,
+        crate::features::chat::handler::mark_read,
         // i18n (wave 4 by agent E1)
         crate::features::i18n::handler::languages,
         crate::features::i18n::handler::bundle,
@@ -169,7 +181,8 @@ use utoipa::OpenApi;
         (name = "comments", description = "Video comments and comment images"),
         (name = "social", description = "Follows and friend requests"),
         (name = "telemetry", description = "Telemetry ingestion endpoints"),
-        (name = "i18n", description = "Languages and DB-backed translations")
+        (name = "i18n", description = "Languages and DB-backed translations"),
+        (name = "chat", description = "Chat conversations and messages")
     )
 )]
 pub struct ApiDoc;

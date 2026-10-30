@@ -10,7 +10,7 @@ import { useFollowRequests, type FollowRequestItem } from '../hooks/useFollowReq
 import { useFriends } from '../hooks/useFriends';
 import { useStartConversation } from '../hooks/useStartConversation';
 import { apiErrorMessage } from '../utils/errorMessages';
-import { FollowButton } from './FollowButton';
+import { FollowButton } from '../../../core/ui/FollowButton';
 
 const MIN_SEARCH_LENGTH = 2;
 

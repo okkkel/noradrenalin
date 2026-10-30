@@ -34,7 +34,7 @@ pub fn normalize_hashtags(raw: &[String]) -> Vec<String> {
 /// `video_tags` is the source of truth for feed score/trends/user interests
 /// (agent A reads it, agent C writes it on upload — wave-0 contract).
 pub async fn insert_video(pool: &SqlitePool, video: &Video) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::core::db::begin_write(pool).await?;
     insert_video_conn(&mut tx, video).await?;
     tx.commit().await
 }
@@ -104,7 +104,10 @@ mod tests {
 
     #[test]
     fn test_normalize_hashtag() {
-        assert_eq!(normalize_hashtag("  #RustLang "), Some("rustlang".to_string()));
+        assert_eq!(
+            normalize_hashtag("  #RustLang "),
+            Some("rustlang".to_string())
+        );
         assert_eq!(normalize_hashtag("##Tag"), Some("tag".to_string()));
         assert_eq!(normalize_hashtag("plain"), Some("plain".to_string()));
         assert_eq!(normalize_hashtag("   "), None);

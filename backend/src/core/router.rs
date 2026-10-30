@@ -1,7 +1,13 @@
+use axum::Extension;
 use axum::Router;
+
+use axum::http::StatusCode;
 use axum::middleware::from_fn;
+use axum::response::IntoResponse;
 use axum::routing::get;
+use std::sync::Arc;
 use utoipa::OpenApi;
+#[cfg(feature = "swagger")]
 use utoipa_swagger_ui::SwaggerUi;
 
 use crate::core::config::AppState;
@@ -25,7 +31,15 @@ use crate::core::openapi::ApiDoc;
 /// | `/api/i18n`     | i18n (public bundle + admin edits)    |
 /// | `/api/telemetry`| telemetry                             |
 /// | `/api/users`    | users                                 |
-pub fn build_app_router() -> Router<AppState> {
+/// Public health probe: verifies the database is reachable.
+async fn health_check(Extension(state): Extension<Arc<AppState>>) -> impl IntoResponse {
+    match sqlx::query_scalar!("SELECT 1").fetch_one(&state.db).await {
+        Ok(_) => (StatusCode::OK, "OK"),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "DB unavailable"),
+    }
+}
+
+pub fn build_app_router() -> Router {
     // Public routes: reachable without a JWT (login flow + health probe).
     //
     // `/api/uploads` and `/api/chat` are mounted publicly by design: their REST
@@ -36,7 +50,7 @@ pub fn build_app_router() -> Router<AppState> {
     // `GET /api/videos/{id}` is public for share deep links (agent-B brief).
     let public_routes = Router::new()
         .nest("/api/auth", crate::features::auth::router())
-        .route("/health", get(|| async { "OK" }))
+        .route("/health", get(health_check))
         .nest(
             "/api/videos",
             crate::features::interactions::public_router(),
@@ -58,8 +72,13 @@ pub fn build_app_router() -> Router<AppState> {
         .nest("/api/feed", crate::features::content::router())
         .nest("/api/i18n", crate::features::i18n::admin_router())
         .nest("/api/telemetry", crate::features::telemetry::router())
-        .nest("/api/users", crate::features::users::router())
-        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        .nest("/api/users", crate::features::users::router());
+
+    #[cfg(feature = "swagger")]
+    let protected_routes = protected_routes
+        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()));
+
+    let protected_routes = protected_routes
         // `route_layer` (not `layer`): unknown paths under /api stay 404 instead of
         // running the auth middleware for the fallback.
         .route_layer(from_fn(require_jwt));
@@ -128,11 +147,10 @@ mod tests {
             processing_queue: tokio::sync::mpsc::channel(1).0,
             job_events: tokio::sync::broadcast::channel(1).0,
             chat_hub: Arc::new(crate::features::chat::ChatHub::new()),
+            #[cfg(feature = "moderation")]
             moderator: None,
         };
-        build_app_router()
-            .layer(axum::Extension(Arc::new(state.clone())))
-            .with_state(state)
+        build_app_router().layer(axum::Extension(Arc::new(state.clone())))
     }
 
     async fn test_app() -> Router {
@@ -169,7 +187,10 @@ mod tests {
     #[tokio::test]
     async fn test_protected_route_requires_jwt() {
         let app = test_app().await;
-        assert_eq!(get_status(&app, "/api/users/me").await, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            get_status(&app, "/api/users/me").await,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     /// Building the router must not panic (guards against `matchit` conflicts
@@ -187,11 +208,11 @@ mod tests {
         let app = test_app().await;
 
         for uri in [
-            "/api/friends",                                             // social
-            "/api/comments/some-id",                                    // comments
-            "/api/videos/00000000-0000-0000-0000-000000000000/stats",   // interactions
-            "/api/uploads/some-id/events",                              // upload jobs
-            "/api/chat/conversations",                                  // chat
+            "/api/friends",                                           // social
+            "/api/comments/some-id",                                  // comments
+            "/api/videos/00000000-0000-0000-0000-000000000000/stats", // interactions
+            "/api/uploads/some-id/events",                            // upload jobs
+            "/api/chat/conversations",                                // chat
         ] {
             let status = get_status(&app, uri).await;
             assert!(

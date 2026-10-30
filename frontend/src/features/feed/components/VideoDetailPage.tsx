@@ -11,7 +11,7 @@ import type { Video } from '../../../core/types';
 import { useTelemetry } from '../../../core/telemetry/useTelemetry';
 import { InteractionRail } from '../../interactions/components/InteractionRail';
 import { CommentsDrawer } from '../../comments/components/CommentsDrawer';
-import { FollowButton } from '../../friends/components/FollowButton';
+import { FollowButton } from '../../../core/ui/FollowButton';
 import { logger } from '../../../core/logger';
 import { formatDuration, formatTimeAgo, formatCount } from '../../../core/utils/format';
 

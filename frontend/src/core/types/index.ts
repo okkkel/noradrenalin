@@ -42,27 +42,6 @@ export interface FeedResponse {
   nextCursor: string | null;
 }
 
-export interface InitiateUploadResponse {
-  session_id: string;
-  upload_id: string;
-  object_key: string;
-  part_size: number;
-  part_count: number;
-  parts: Array<{ part_number: number; url: string }>;
-  local_mode: boolean;
-}
-
-export interface CompleteUploadRequest {
-  session_id: string;
-  parts: Array<{ part_number: number; etag: string }>;
-  title: string;
-  description?: string;
-  hashtags: string[];
-  visibility?: 'public' | 'private' | 'unlisted';
-  allow_comments?: boolean;
-  language?: string;
-}
-
 export type TelemetryEventType = 'view' | 'like' | 'unlike' | 'skip' | 'watch_time';
 
 export interface TelemetryEvent {

@@ -8,6 +8,31 @@ use tokio::sync::mpsc;
 mod core;
 mod features;
 
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl+C handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    tracing::info!("Shutdown signal received, draining connections");
+}
+
 // Returns anyhow::Result<()> so we can use .context() for readable startup errors
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -37,11 +62,12 @@ async fn main() -> anyhow::Result<()> {
     let r2_client = Arc::new(core::storage::R2Client::new(&config).await);
 
     // 4. Create background processing queue channel
-    let (tx, rx) = mpsc::channel(100);
+    let (tx, rx) = mpsc::channel(features::processing::PROCESSING_QUEUE_CAPACITY);
 
     // 5. Frozen wave-0 additions: upload job event bus, chat hub, optional moderator.
     //    Moderator init failure only warns; processing keeps its own fail-closed check.
     let (job_events, _) = tokio::sync::broadcast::channel(128);
+    #[cfg(feature = "moderation")]
     let moderator: Option<Arc<dyn core::moderation::ImageInspector>> =
         match features::processing::moderation::ContentModerator::new(&config) {
             Ok(moderator) => Some(Arc::new(moderator)),
@@ -59,6 +85,7 @@ async fn main() -> anyhow::Result<()> {
         processing_queue: tx.clone(),
         job_events,
         chat_hub: Arc::new(features::chat::ChatHub::new()),
+        #[cfg(feature = "moderation")]
         moderator,
     };
 
@@ -115,8 +142,7 @@ async fn main() -> anyhow::Result<()> {
             "/media/comments",
             tower_http::services::ServeDir::new(public_comments_dir)
                 .append_index_html_on_directories(false),
-        )
-        .with_state(state.clone());
+        );
 
     let app = core::middleware::apply_middleware(app, &state.config);
 
@@ -133,6 +159,7 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("Failed to bind TCP listener to {bind_address}"))?;
 
     axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
         .await
         .context("Axum server encountered a fatal runtime error")?;
 

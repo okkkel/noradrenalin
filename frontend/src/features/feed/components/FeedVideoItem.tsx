@@ -9,11 +9,9 @@ import { formatDuration } from '../../../core/utils/format';
 import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
 import { useVideoFrameInsets } from '../hooks/useVideoFrameInsets';
 import { useVideoOrientation } from '../hooks/useVideoOrientation';
-import {
-  InteractionRail,
-  type InteractionStats,
-} from '../../interactions/components/InteractionRail';
-import { FollowButton } from '../../friends/components/FollowButton';
+import { InteractionRail } from '../../interactions/components/InteractionRail';
+import type { InteractionStats } from '../../interactions/types';
+import { FollowButton } from '../../../core/ui/FollowButton';
 import { videoApi } from '../api/videos';
 import { absoluteShareUrl, countShare, shareExternally } from '../share';
 import { ShareMenu } from './ShareMenu';

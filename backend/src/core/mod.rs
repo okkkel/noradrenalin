@@ -2,6 +2,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod middleware;
+#[cfg(feature = "moderation")]
 pub mod moderation;
 pub mod openapi;
 pub mod router;

@@ -10,41 +10,44 @@
 //! `require_jwt` middleware, the user id is already present as an extension and
 //! is reused without a second token validation.
 
+use axum::Json;
 use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::core::config::AppState;
 use crate::core::security;
 use crate::features::auth::repository as auth_repository;
+use std::sync::Arc;
 
 /// Authenticated user id extracted from the `Authorization: Bearer …` header.
 #[derive(Debug, Clone, Copy)]
 pub struct AuthedUser(pub Uuid);
 
-impl FromRequestParts<AppState> for AuthedUser {
+impl FromRequestParts<()> for AuthedUser {
     type Rejection = Response;
 
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, _state: &()) -> Result<Self, Self::Rejection> {
+        // Shared state travels as an extension (Extension<Arc<AppState>> layer).
+        let Some(state) = parts.extensions.get::<Arc<AppState>>().cloned() else {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Application state unavailable" })),
+            )
+                .into_response());
+        };
+
         // Fast path: global `require_jwt` middleware already validated the token.
         if let Some(user_id) = parts.extensions.get::<Uuid>() {
             return Ok(Self(*user_id));
         }
 
         let unauthorized = |message: &str| {
-            (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({ "error": message })),
-            )
-                .into_response()
+            (StatusCode::UNAUTHORIZED, Json(json!({ "error": message }))).into_response()
         };
 
         let Some(header) = parts.headers.get(AUTHORIZATION) else {
@@ -54,9 +57,7 @@ impl FromRequestParts<AppState> for AuthedUser {
             return Err(unauthorized("Invalid Authorization header"));
         };
         let Some(token) = header.strip_prefix("Bearer ") else {
-            return Err(unauthorized(
-                "Authorization header must use Bearer token",
-            ));
+            return Err(unauthorized("Authorization header must use Bearer token"));
         };
 
         let claims = match security::validate_access_token(token, &state.config) {

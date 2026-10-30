@@ -35,7 +35,10 @@ pub async fn get_feed(
     viewer_id: &str,
     query: FeedQuery,
 ) -> Result<FeedResponse, AppError> {
-    let limit = query.limit.unwrap_or(DEFAULT_FEED_LIMIT).clamp(1, MAX_FEED_LIMIT);
+    let limit = query
+        .limit
+        .unwrap_or(DEFAULT_FEED_LIMIT)
+        .clamp(1, MAX_FEED_LIMIT);
     let weights = weights_from(config);
     let share_base = share_base(config);
 
@@ -117,8 +120,11 @@ pub async fn search_videos(
         });
     };
 
-    let limit = query.limit.unwrap_or(DEFAULT_SEARCH_LIMIT).clamp(1, MAX_SEARCH_LIMIT);
-    let pattern = format!("%{}%", escape_like(q));
+    let limit = query
+        .limit
+        .unwrap_or(DEFAULT_SEARCH_LIMIT)
+        .clamp(1, MAX_SEARCH_LIMIT);
+    let pattern = format!("%{}%", crate::core::validation::escape_like(q));
     let share_base = share_base(config);
 
     let cursor = query.cursor.as_deref().and_then(parse_search_cursor);
@@ -146,18 +152,19 @@ pub async fn search_videos(
         None
     };
 
-    Ok(FeedResponse { videos, next_cursor })
+    Ok(FeedResponse {
+        videos,
+        next_cursor,
+    })
 }
 
 /// Trending tags of the requested window (`24h` default, clamped 1h…30d).
-pub async fn get_trends(
-    pool: &SqlitePool,
-    query: TrendsQuery,
-) -> Result<TrendsResponse, AppError> {
+pub async fn get_trends(pool: &SqlitePool, query: TrendsQuery) -> Result<TrendsResponse, AppError> {
     let window_secs = parse_window_secs(query.window.as_deref());
     let since_ts = chrono::Utc::now().timestamp() - window_secs;
 
-    let trends: Vec<TrendItem> = repository::get_trending_tags(pool, since_ts, TRENDS_LIMIT).await?;
+    let trends: Vec<TrendItem> =
+        repository::get_trending_tags(pool, since_ts, TRENDS_LIMIT).await?;
 
     Ok(TrendsResponse { trends })
 }
@@ -240,12 +247,6 @@ fn parse_window_secs(raw: Option<&str>) -> i64 {
 }
 
 /// Escapes LIKE wildcards so user input matches literally (`ESCAPE '\'`).
-fn escape_like(input: &str) -> String {
-    input
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_")
-}
 
 /// Parses an RFC3339 timestamp back to epoch seconds (for cursor round-trips).
 fn created_at_epoch(created_at: &str) -> i64 {
@@ -303,8 +304,14 @@ mod tests {
 
     #[test]
     fn test_escape_like() {
-        assert_eq!(escape_like("100%"), "100\\%");
-        assert_eq!(escape_like("under_score"), "under\\_score");
-        assert_eq!(escape_like("back\\slash"), "back\\\\slash");
+        assert_eq!(crate::core::validation::escape_like("100%"), "100\\%");
+        assert_eq!(
+            crate::core::validation::escape_like("under_score"),
+            "under\\_score"
+        );
+        assert_eq!(
+            crate::core::validation::escape_like("back\\slash"),
+            "back\\\\slash"
+        );
     }
 }

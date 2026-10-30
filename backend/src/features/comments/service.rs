@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 use crate::core::config::AppState;
 use crate::core::error::{AppError, AuthError, UploadError};
-use crate::core::moderation::{Verdict, check_image, discard_rejected_object};
+#[cfg(feature = "moderation")]
+use crate::core::moderation::{Verdict, check_image_blocking, discard_rejected_object};
 use crate::core::types::MediaUploadMode;
 use crate::core::validation::normalize_media_url;
 use crate::features::comments::error::CommentError;
@@ -250,7 +251,7 @@ pub async fn create_comment(
     let comment_id = Uuid::new_v4().to_string();
     let author_id = user_id.to_string();
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::core::db::begin_write(&state.db).await?;
     repository::insert_comment(
         &mut tx,
         &comment_id,
@@ -311,7 +312,7 @@ pub async fn delete_comment(
     }
 
     let now = chrono::Utc::now().timestamp();
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::core::db::begin_write(&state.db).await?;
 
     let changed = repository::soft_delete_comment(&mut *tx, comment_id, now).await?;
     if changed > 0 {
@@ -432,7 +433,8 @@ pub async fn store_local_image(
         .into());
     }
 
-    if let Verdict::Rejected { reason, scores } = check_image(state, body) {
+    #[cfg(feature = "moderation")]
+    if let Verdict::Rejected { reason, scores } = check_image_blocking(state, body).await {
         discard_rejected_object(state, object_key).await;
         tracing::info!(
             object_key = %object_key,

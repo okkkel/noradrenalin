@@ -1,3 +1,66 @@
+//! User profile / settings / identity-key repository (free functions over
+//! `SqlitePool`).
+//!
+//! # TODO (audit B18 — "No DI / mockability")
+//! Repositories are currently free functions taking `&SqlitePool`. The intended
+//! design is a `UsersRepository` trait (documentation-only for now; no refactor
+//! yet) implemented by a Sqlite-backed struct. Pure helpers (`parse_created_at`)
+//! and row types (`ProfileRow`, `VideoRow`) stay private.
+//!
+//! ```rust,ignore
+//! use async_trait::async_trait;
+//!
+//! #[async_trait]
+//! pub trait UsersRepository: Send + Sync {
+//!     async fn find_user_profile_by_id(
+//!         &self, user_id: &str, viewer_id: Option<&str>,
+//!     ) -> Result<Option<UserProfile>, sqlx::Error>;
+//!     async fn find_user_profile_by_id_full(
+//!         &self, user_id: &str, viewer_id: Option<&str>,
+//!     ) -> Result<Option<UserProfile>, sqlx::Error>;
+//!     async fn update_user_profile(
+//!         &self, user_id: &str, display_name: Option<&str>, username: Option<&str>,
+//!         bio: Option<Option<&str>>, avatar_url: Option<Option<&str>>,
+//!         banner_url: Option<Option<&str>>,
+//!     ) -> Result<u64, sqlx::Error>;
+//!     async fn username_taken(&self, username: &str, exclude_user_id: &str) -> Result<bool, sqlx::Error>;
+//!     async fn active_user_exists(&self, user_id: &str) -> Result<bool, sqlx::Error>;
+//!     async fn user_content_visibility(
+//!         &self, user_id: &str, viewer_id: Option<&str>,
+//!     ) -> Result<Option<bool>, sqlx::Error>;
+//!     async fn upsert_identity_public_key(
+//!         &self, user_id: &str, public_key: &str, alg: &str, now: i64,
+//!     ) -> Result<u64, sqlx::Error>;
+//!     async fn find_identity_public_key(
+//!         &self, user_id: &str,
+//!     ) -> Result<Option<IdentityKeyRow>, sqlx::Error>;
+//!     async fn get_or_create_settings(
+//!         &self, user_id: &str, now: i64,
+//!     ) -> Result<SettingsRow, sqlx::Error>;
+//!     async fn update_settings(
+//!         &self, user_id: &str, patch: &SettingsPatch, now: i64,
+//!     ) -> Result<(), sqlx::Error>;
+//!     async fn find_admin_credentials(
+//!         &self, user_id: &str,
+//!     ) -> Result<Option<AdminCredentials>, sqlx::Error>;
+//!     async fn update_admin_password_hash(
+//!         &self, user_id: &str, password_hash: &str,
+//!     ) -> Result<u64, sqlx::Error>;
+//!     async fn revoke_all_refresh_tokens(&self, user_id: &str) -> Result<u64, sqlx::Error>;
+//!     async fn soft_delete_user(&self, user_id: &str, now: i64) -> Result<u64, sqlx::Error>;
+//!     async fn get_user_videos(
+//!         &self, user_id: &str, is_owner: bool, share_base: &str,
+//!     ) -> Result<Vec<FeedVideo>, sqlx::Error>;
+//! }
+//!
+//! // pub struct SqliteUsersRepository { pool: SqlitePool }
+//! // impl UsersRepository for SqliteUsersRepository { ... }
+//! ```
+//!
+//! Row types exposed by this module: `IdentityKeyRow`, `SettingsRow`,
+//! `SettingsPatch`, `AdminCredentials`. Migration is deliberately deferred.
+//! See `ARCHITECTURE_AUDIT.md` (B18, "documented, deferred").
+
 use sqlx::SqlitePool;
 use tracing::{debug, instrument};
 

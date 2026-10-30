@@ -2,13 +2,16 @@
 
 use axum::{
     Extension, Json,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+
+use std::sync::Arc;
+
 use crate::features::i18n::error::I18nError;
 use crate::features::i18n::service;
 use crate::features::i18n::types::{
@@ -28,7 +31,9 @@ const CACHE_CONTROL_VALUE: &str = "public, max-age=300";
     ),
     tag = "i18n"
 )]
-pub async fn languages(State(state): State<AppState>) -> Result<Json<Vec<LanguageDto>>, I18nError> {
+pub async fn languages(
+    Extension(state): Extension<Arc<AppState>>,
+) -> Result<Json<Vec<LanguageDto>>, I18nError> {
     Ok(Json(service::list_languages(&state).await?))
 }
 
@@ -50,7 +55,7 @@ pub async fn languages(State(state): State<AppState>) -> Result<Json<Vec<Languag
     tag = "i18n"
 )]
 pub async fn bundle(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Path(code): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, I18nError> {
@@ -87,7 +92,7 @@ pub async fn bundle(
     tag = "i18n"
 )]
 pub async fn list_translations(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Query(query): Query<TranslationsQuery>,
 ) -> Result<Json<TranslationListResponse>, I18nError> {
@@ -112,7 +117,7 @@ pub async fn list_translations(
     tag = "i18n"
 )]
 pub async fn upsert_translation(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(request): Json<UpsertTranslationRequest>,
 ) -> Result<Json<TranslationItem>, I18nError> {
@@ -141,7 +146,7 @@ pub async fn upsert_translation(
     tag = "i18n"
 )]
 pub async fn update_language(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(code): Path<String>,
     Json(request): Json<UpdateLanguageRequest>,

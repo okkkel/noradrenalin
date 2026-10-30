@@ -1,12 +1,15 @@
 use axum::{
     Extension, Json,
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
 };
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+
+use std::sync::Arc;
+
 use crate::core::error::AppError;
 use crate::features::users::error::UsersError;
 use crate::features::users::service;
@@ -32,7 +35,7 @@ use crate::features::users::types::{
 )]
 #[tracing::instrument(skip(state))]
 pub async fn me(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
 ) -> Result<Json<UserProfile>, AppError> {
     let profile = service::get_my_profile(&state.db, &user_id.to_string())
@@ -64,7 +67,7 @@ pub async fn me(
 )]
 #[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
 pub async fn update_profile(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(request): Json<UpdateProfileRequest>,
 ) -> Result<Json<UserProfile>, UsersError> {
@@ -94,7 +97,7 @@ pub async fn update_profile(
 )]
 #[tracing::instrument(skip(state, body), fields(user_id = %user_id))]
 pub async fn delete_me(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     body: Bytes,
 ) -> Result<StatusCode, UsersError> {
@@ -110,7 +113,7 @@ fn parse_optional_delete_body(body: &[u8]) -> Result<DeleteAccountRequest, Users
     }
 
     serde_json::from_slice(body)
-        .map_err(|_| UsersError::BadRequest("Invalid request body".to_string()))
+        .map_err(|_| UsersError::Api(AppError::BadRequest("Invalid request body".to_string())))
 }
 
 #[utoipa::path(
@@ -127,7 +130,7 @@ fn parse_optional_delete_body(body: &[u8]) -> Result<DeleteAccountRequest, Users
 )]
 #[tracing::instrument(skip(state))]
 pub async fn get_user(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<UserProfile>, AppError> {
@@ -152,7 +155,7 @@ pub async fn get_user(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn my_videos(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
 ) -> Result<Json<UserVideosResponse>, UsersError> {
     let user_id = user_id.to_string();
@@ -183,7 +186,7 @@ pub async fn my_videos(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn user_videos(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(viewer_id): Extension<Uuid>,
     Path(id): Path<String>,
 ) -> Result<Json<UserVideosResponse>, UsersError> {
@@ -215,7 +218,7 @@ pub async fn user_videos(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn get_settings(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
 ) -> Result<Json<UserSettingsDto>, UsersError> {
     let settings = service::get_settings(&state, user_id).await?;
@@ -239,7 +242,7 @@ pub async fn get_settings(
 )]
 #[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
 pub async fn update_settings(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(request): Json<UpdateSettingsRequest>,
 ) -> Result<Json<UserSettingsDto>, UsersError> {
@@ -263,7 +266,7 @@ pub async fn update_settings(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id))]
 pub async fn saved_videos(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Query(query): Query<VideoListQuery>,
 ) -> Result<Json<VideoListResponse>, UsersError> {
@@ -287,7 +290,7 @@ pub async fn saved_videos(
 )]
 #[tracing::instrument(skip(state), fields(user_id = %user_id))]
 pub async fn liked_videos(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Query(query): Query<VideoListQuery>,
 ) -> Result<Json<VideoListResponse>, UsersError> {
@@ -317,7 +320,7 @@ pub async fn liked_videos(
 )]
 #[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
 pub async fn presign_avatar(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(request): Json<AvatarPresignRequest>,
 ) -> Result<Json<AvatarPresignResponse>, UsersError> {
@@ -332,7 +335,7 @@ pub async fn presign_avatar(
 /// A flagged image answers `422 {"error":"image_rejected"}` and is not stored.
 #[tracing::instrument(skip(state, body), fields(user_id = %user_id, key = %object_key, bytes = body.len()))]
 pub async fn upload_local_avatar(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(object_key): Path<String>,
     body: Bytes,
@@ -362,7 +365,7 @@ pub async fn upload_local_avatar(
 )]
 #[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
 pub async fn presign_banner(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(request): Json<BannerPresignRequest>,
 ) -> Result<Json<BannerPresignResponse>, UsersError> {
@@ -378,7 +381,7 @@ pub async fn presign_banner(
 /// not stored.
 #[tracing::instrument(skip(state, body), fields(user_id = %user_id, key = %object_key, bytes = body.len()))]
 pub async fn upload_local_banner(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Path(object_key): Path<String>,
     body: Bytes,
@@ -406,7 +409,7 @@ pub async fn upload_local_banner(
 )]
 #[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
 pub async fn change_password(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(request): Json<ChangePasswordRequest>,
 ) -> Result<StatusCode, UsersError> {
@@ -436,7 +439,7 @@ pub async fn change_password(
 )]
 #[tracing::instrument(skip(state, request), fields(user_id = %user_id))]
 pub async fn put_public_key(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
     Json(request): Json<PutPublicKeyRequest>,
 ) -> Result<StatusCode, UsersError> {
@@ -467,7 +470,7 @@ pub async fn put_public_key(
 )]
 #[tracing::instrument(skip(state))]
 pub async fn get_public_key(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<PublicKeyResponse>, UsersError> {
     let response = service::get_public_key(&state.db, &id).await?;

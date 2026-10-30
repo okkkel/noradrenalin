@@ -83,7 +83,7 @@ async fn create_pending_video(
         updated_at: now,
     };
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = crate::core::db::begin_write(&state.db).await?;
     repository::insert_video_conn(&mut tx, &video).await?;
     let job_id = jobs::insert_job_conn(
         &mut tx,
@@ -315,14 +315,10 @@ pub async fn complete_multipart_upload(
     )
     .await?;
 
-    state
-        .processing_queue
-        .send(video.id)
-        .await
-        .map_err(|_| {
-            warn!(video_id = %video.id, "Upload service: Processing queue full");
-            UploadError::QueueFull
-        })?;
+    state.processing_queue.send(video.id).await.map_err(|_| {
+        warn!(video_id = %video.id, "Upload service: Processing queue full");
+        UploadError::QueueFull
+    })?;
 
     info!(
         user_id = %user_id,

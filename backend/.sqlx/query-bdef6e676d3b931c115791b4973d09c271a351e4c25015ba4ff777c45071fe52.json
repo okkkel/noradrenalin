@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n        SELECT\n            id,\n            google_id,\n            email,\n            name,\n            picture_url,\n            role,\n            is_banned as \"is_banned: bool\",\n            created_at,\n            updated_at,\n            last_login_at\n        FROM users\n        WHERE id = $1\n        ",
+  "query": "\n        SELECT\n            id,\n            google_id,\n            email,\n            name,\n            picture_url,\n            role,\n            is_banned as \"is_banned: bool\",\n            created_at,\n            updated_at,\n            last_login_at,\n            deleted_at\n        FROM users\n        WHERE id = $1\n        ",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,17 @@
             "name": "last_login_at"
           }
         }
+      },
+      {
+        "name": "deleted_at",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "deleted_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -127,8 +138,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "d87dfee4a84fb1ea07269c4373572b61fe7e666fc041bef4cedad4a0af5f3810"
+  "hash": "bdef6e676d3b931c115791b4973d09c271a351e4c25015ba4ff777c45071fe52"
 }

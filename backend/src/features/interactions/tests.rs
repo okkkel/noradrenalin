@@ -14,6 +14,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use uuid::Uuid;
 
 use crate::core::config::{AppState, Config};
+#[cfg(feature = "moderation")]
 use crate::core::moderation::{ImageDecision, ImageInspector, ImageScores};
 use crate::core::storage::R2Client;
 use crate::features::interactions::types::{Reaction, SaveResponse, VideoStatsResponse};
@@ -127,10 +128,12 @@ pub(crate) async fn test_state_with(config: Config, pool: SqlitePool) -> AppStat
         processing_queue: tokio::sync::mpsc::channel(1).0,
         job_events: tokio::sync::broadcast::channel(1).0,
         chat_hub: Arc::new(crate::features::chat::ChatHub::new()),
+        #[cfg(feature = "moderation")]
         moderator: None,
     }
 }
 
+#[cfg(feature = "moderation")]
 /// Like [`test_state_with`] but with a deterministic moderator injected, so
 /// moderation tests never need ONNX model files.
 pub(crate) async fn test_state_with_moderator(
@@ -143,6 +146,7 @@ pub(crate) async fn test_state_with_moderator(
     state
 }
 
+#[cfg(feature = "moderation")]
 /// Deterministic [`ImageInspector`] for moderation tests.
 ///
 /// `has_model = false` reproduces a moderator without loaded ONNX models;
@@ -152,6 +156,7 @@ pub(crate) struct FakeImageInspector {
     pub(crate) decision: Result<Option<ImageDecision>, String>,
 }
 
+#[cfg(feature = "moderation")]
 impl FakeImageInspector {
     /// Accepts every image (safe scores).
     pub(crate) fn accepting() -> Self {
@@ -192,6 +197,7 @@ impl FakeImageInspector {
     }
 }
 
+#[cfg(feature = "moderation")]
 impl ImageInspector for FakeImageInspector {
     fn has_image_model(&self) -> bool {
         self.has_model
@@ -749,7 +755,8 @@ async fn public_router_serves_video_detail_without_jwt() {
     let (state, pool) = test_env().await;
     let (_, video) = seed_video_with_creator(&pool).await;
 
-    let app = crate::features::interactions::public_router().with_state(state);
+    let app = crate::features::interactions::public_router()
+        .layer(axum::Extension(std::sync::Arc::new(state)));
 
     let found = app
         .clone()

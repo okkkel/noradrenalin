@@ -6,10 +6,13 @@
 //! [`ChatHub`], so the offline catch-up and this connection share one path.
 //! Tickets are never logged.
 
+use axum::Extension;
+use axum::extract::Query;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+
 use axum::response::Response;
 use futures::{SinkExt, StreamExt};
+use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
@@ -22,7 +25,7 @@ use crate::features::auth::repository as auth_repository;
 
 /// `GET /api/chat/ws?ticket=…` — verifies the ticket and upgrades to WebSocket.
 pub async fn ws_handler(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     Query(query): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ChatError> {
@@ -55,7 +58,7 @@ pub async fn ws_handler(
 }
 
 /// Drives one WebSocket connection: hub → socket writer plus socket → handler loop.
-async fn handle_socket(state: AppState, socket: WebSocket, user_id: Uuid) {
+async fn handle_socket(state: Arc<AppState>, socket: WebSocket, user_id: Uuid) {
     // Subscribe **before** the offline catch-up so frames committed in between
     // are never lost (duplicates are deduplicated client-side by message id).
     let mut receiver = state.chat_hub.subscribe(user_id);

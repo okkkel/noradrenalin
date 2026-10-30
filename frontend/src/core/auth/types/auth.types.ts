@@ -1,8 +1,4 @@
-export interface TokenResponse {
-  access_token: string;
-  token_type: 'Bearer';
-}
-
+export type { TokenResponse } from '../../validation/schemas';
 export interface AdminLoginRequest {
   email: string;
   password: string;

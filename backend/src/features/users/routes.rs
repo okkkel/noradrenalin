@@ -1,4 +1,3 @@
-use crate::core::config::AppState;
 use crate::features::users::handler;
 use crate::features::users::types::{MAX_AVATAR_BYTES, MAX_BANNER_BYTES};
 use axum::Router;
@@ -16,7 +15,7 @@ use axum::routing::{get, post, put};
 /// * The local avatar/banner uploads are the approved local-fallback extension
 ///   (mirrors the comment-image flow): the body cap sits one kilobyte above
 ///   the media limit so the service can answer a clean 413.
-pub fn router() -> Router<AppState> {
+pub fn router() -> Router {
     Router::new()
         .route(
             "/me",

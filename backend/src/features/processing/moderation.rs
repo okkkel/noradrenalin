@@ -1,3 +1,5 @@
+#![cfg(feature = "moderation")]
+
 use std::path::{Path, PathBuf};
 use tract_onnx::prelude::*;
 

@@ -53,7 +53,11 @@ pub async fn user_exists(pool: &SqlitePool, user_id: &str) -> Result<bool, sqlx:
 /// Top-5: a pending follow request for the same direction is resolved to
 /// `accepted` (direct follow wins when the target is public / became public).
 #[instrument(skip(pool))]
-pub async fn follow(pool: &SqlitePool, follower_id: &str, following_id: &str) -> Result<(), sqlx::Error> {
+pub async fn follow(
+    pool: &SqlitePool,
+    follower_id: &str,
+    following_id: &str,
+) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"
         INSERT OR IGNORE INTO follows (follower_id, following_id, created_at)
@@ -299,7 +303,7 @@ pub async fn accept_follow_request(
     requester_id: &str,
     target_id: &str,
 ) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::core::db::begin_write(pool).await?;
 
     sqlx::query!(
         r#"

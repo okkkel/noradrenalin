@@ -8,6 +8,10 @@ use crate::core::config::AppState;
 use crate::features::processing::service::process_video_pipeline;
 use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
 
+/// Delay before the startup recovery sweep runs, so the HTTP server and DB
+/// pool are fully initialised first.
+pub const RECOVERY_POLL_INTERVAL_MS: u64 = 500;
+
 /// Spawns the background video processing worker and startup recovery task.
 ///
 /// This function launches two independent tokio tasks:
@@ -111,7 +115,10 @@ pub fn start_processing_worker(
     let recovery_state = state.clone();
     tokio::spawn(async move {
         // Short delay to let startup complete
-        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+        tokio::time::sleep(tokio::time::Duration::from_millis(
+            RECOVERY_POLL_INTERVAL_MS,
+        ))
+        .await;
 
         // 2a. Pull up job rows for legacy videos that predate the upload_jobs table.
         match jobs::reconcile_missing_jobs(&recovery_state.db).await {

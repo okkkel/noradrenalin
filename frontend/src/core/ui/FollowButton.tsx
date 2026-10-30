@@ -1,10 +1,10 @@
 import { useCallback } from 'react';
-import { useAuth } from '../../../core/auth/context/AuthContext';
-import { useTranslation } from '../../../core/i18n';
-import { useToast } from '../../../core/ui';
-import type { FollowResponse, FollowStatus } from '../api/friends';
-import { useFollow } from '../hooks/useFollow';
-import { apiErrorMessage } from '../utils/errorMessages';
+import { useAuth } from '../auth/context/AuthContext';
+import { useTranslation } from '../i18n';
+import { useToast } from './Toast';
+import type { FollowResponse, FollowStatus } from '../../features/friends/api/friends';
+import { useFollow } from '../../features/friends/hooks/useFollow';
+import { apiErrorMessage } from '../../features/friends/utils/errorMessages';
 
 /** Props for {@link FollowButton}. */
 export interface FollowButtonProps {

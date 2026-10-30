@@ -1,4 +1,3 @@
-use crate::core::config::AppState;
 use crate::features::comments::handler;
 use crate::features::comments::types::MAX_COMMENT_IMAGE_BYTES;
 use axum::Router;
@@ -15,7 +14,7 @@ use axum::routing::{delete, get, post, put};
 /// endpoint points here and the body is capped one kilobyte above the image
 /// limit so the service can answer with a clean 413 instead of a body-limit
 /// rejection.
-pub fn router() -> Router<AppState> {
+pub fn router() -> Router {
     Router::new()
         .route(
             "/videos/{id}/comments",

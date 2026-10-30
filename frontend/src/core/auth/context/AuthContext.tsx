@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getAccessToken, setAccessToken } from '../../api-client';
+import { getAccessToken, refreshAccessToken, setAccessToken, setAuthFailureHandler } from '../../api-client';
 import { authApi } from '../api/authApi';
 import { usersApi } from '../../api/users';
 import { logger } from '../../logger';
@@ -32,8 +32,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     isMountedRef.current = true;
+    // Drop the in-memory session when the API client can no longer refresh
+    // (expired/revoked cookie). Keeps AuthContext in sync with api-client.
+    setAuthFailureHandler(() => {
+      if (!isMountedRef.current) return;
+      setToken(null);
+      setCurrentUser(null);
+    });
     return () => {
       isMountedRef.current = false;
+      setAuthFailureHandler(null);
+    };
+  }, []);
+
+  // Silent refresh on mount: access token lives in memory only, so on a fresh
+  // load (or reload) we attempt to restore the session from the HttpOnly
+  // refresh cookie before giving up.
+  useEffect(() => {
+    let cancelled = false;
+    const restoreSession = async () => {
+      if (getAccessToken()) return;
+      const ok = await refreshAccessToken();
+      if (!cancelled && ok && isMountedRef.current) {
+        setToken(getAccessToken());
+      }
+    };
+    void restoreSession();
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -102,6 +128,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       logout() {
         logger.auth('User logout');
+        // Best-effort server-side revoke; local state is cleared regardless.
+        void authApi.logout();
         setAccessToken(null);
         setToken(null);
         setCurrentUser(null);

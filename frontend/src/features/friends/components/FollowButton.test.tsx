@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ToastHost, clearToasts } from '../../../core/ui';
-import { FollowButton } from './FollowButton';
+import { FollowButton } from '../../../core/ui/FollowButton';
 import { socialApi } from '../api/friends';
 
 // Vitest globals are disabled: unmount between tests explicitly.

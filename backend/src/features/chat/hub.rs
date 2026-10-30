@@ -18,6 +18,10 @@ use super::types::ServerFrame;
 const CHANNEL_CAPACITY: usize = 128;
 
 pub struct ChatHub {
+    // TODO: `users` grows one broadcast channel per user that ever
+    // subscribed and is never evicted; long-lived processes accumulate empty
+    // entries (and their senders). Add eviction of channels without receivers
+    // (e.g. on `send_to_user` returning 0 / when `receiver_count()` hits 0).
     users: Mutex<HashMap<Uuid, broadcast::Sender<ServerFrame>>>,
 }
 
@@ -30,7 +34,13 @@ impl ChatHub {
 
     /// Subscribes to the frame stream of one user, creating the channel on first use.
     pub fn subscribe(&self, user_id: Uuid) -> broadcast::Receiver<ServerFrame> {
-        let mut users = self.users.lock().expect("chat hub mutex poisoned");
+        // A poisoned lock only means a previous holder panicked mid-operation;
+        // the map itself is still usable, so recover instead of panicking the
+        // web request/socket task as well.
+        let mut users = self
+            .users
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         users
             .entry(user_id)
             .or_insert_with(|| broadcast::channel(CHANNEL_CAPACITY).0)
@@ -43,7 +53,11 @@ impl ChatHub {
     /// means "user currently offline" and is handled by the callers (chat
     /// history stays complete in the database).
     pub fn send_to_user(&self, user_id: Uuid, frame: ServerFrame) -> usize {
-        let users = self.users.lock().expect("chat hub mutex poisoned");
+        // Recover from a poisoned lock instead of propagating the panic.
+        let users = self
+            .users
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         match users.get(&user_id) {
             Some(sender) => sender.send(frame).unwrap_or(0),
             None => 0,

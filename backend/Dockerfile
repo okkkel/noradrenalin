@@ -27,7 +27,7 @@ ENV HOST=0.0.0.0 \
     PORT=8000 \
     BASE_DIR=/app \
     DATABASE_URL=sqlite:///app/storage/app.db \
-    COOKIE_SECURE=false \
+    COOKIE_SECURE=true \
     R2_PUBLIC_URL_PREFIX=http://localhost:8000/media
 
 RUN mkdir -p /app/storage/uploads /app/storage/hls /app/storage/processing

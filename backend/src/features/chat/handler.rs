@@ -4,11 +4,16 @@
 //! they work whether `/api/chat` is mounted inside or outside the globally
 //! JWT-protected route group (see `upload/auth.rs` for the rationale).
 
+use axum::Extension;
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
+
 use axum::http::StatusCode;
 use serde_json::json;
+use std::sync::Arc;
 use uuid::Uuid;
+
+use crate::core::config::AppState;
 
 use super::error::ChatError;
 use super::service;
@@ -17,7 +22,6 @@ use super::types::{
     ConversationDto, CreateConversationRequest, MessageDto, MessagesPage, MessagesQuery,
     PostMessageRequest, UnreadCountResponse, WsTicketResponse,
 };
-use crate::core::config::AppState;
 use crate::features::upload::auth::AuthedUser;
 
 fn parse_message_id(message_id: &str) -> Result<(), ChatError> {
@@ -27,17 +31,29 @@ fn parse_message_id(message_id: &str) -> Result<(), ChatError> {
     Ok(())
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/chat/ws-ticket",
+    responses((status = 200, description = "WebSocket ticket")),
+    tag = "chat"
+)]
 /// `POST /api/chat/ws-ticket` — issues a 60 s single-use WebSocket ticket.
 pub async fn ws_ticket(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
 ) -> Result<Json<WsTicketResponse>, ChatError> {
     Ok(Json(tickets::create_ws_ticket(&state.config, user_id)?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/chat/conversations",
+    responses((status = 200, description = "Conversation created")),
+    tag = "chat"
+)]
 /// `POST /api/chat/conversations` — idempotently creates the 1:1 conversation.
 pub async fn create_conversation(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
     Json(request): Json<CreateConversationRequest>,
 ) -> Result<Json<serde_json::Value>, ChatError> {
@@ -48,17 +64,29 @@ pub async fn create_conversation(
     Ok(Json(json!({ "id": id })))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/chat/conversations",
+    responses((status = 200, description = "Conversation list")),
+    tag = "chat"
+)]
 /// `GET /api/chat/conversations` — conversation list with peer, last message and unread count.
 pub async fn list_conversations(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
 ) -> Result<Json<Vec<ConversationDto>>, ChatError> {
     Ok(Json(service::list_conversations(&state, user_id).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/chat/conversations/{id}",
+    responses((status = 200, description = "Conversation")),
+    tag = "chat"
+)]
 /// `GET /api/chat/conversations/{id}` — one conversation (membership checked, else 404).
 pub async fn get_conversation(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
     Path(conversation_id): Path<String>,
 ) -> Result<Json<ConversationDto>, ChatError> {
@@ -67,18 +95,30 @@ pub async fn get_conversation(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/chat/unread",
+    responses((status = 200, description = "Unread count")),
+    tag = "chat"
+)]
 /// `GET /api/chat/unread` — total unread messages across all conversations.
 pub async fn unread_count(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
 ) -> Result<Json<UnreadCountResponse>, ChatError> {
     let total = service::unread_total(&state, user_id).await?;
     Ok(Json(UnreadCountResponse { total }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/chat/conversations/{id}/messages",
+    responses((status = 200, description = "Message page")),
+    tag = "chat"
+)]
 /// `GET /api/chat/conversations/{id}/messages?cursor=` — paged message history.
 pub async fn list_messages(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
     Path(conversation_id): Path<String>,
     Query(query): Query<MessagesQuery>,
@@ -87,9 +127,15 @@ pub async fn list_messages(
     Ok(Json(page))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/chat/conversations/{id}/messages",
+    responses((status = 200, description = "Message sent")),
+    tag = "chat"
+)]
 /// `POST /api/chat/conversations/{id}/messages` — REST fallback for offline sends.
 pub async fn post_message(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
     Path(conversation_id): Path<String>,
     Json(request): Json<PostMessageRequest>,
@@ -107,9 +153,15 @@ pub async fn post_message(
     Ok((StatusCode::CREATED, Json(message)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/chat/messages/{id}/delivered",
+    responses((status = 200, description = "Delivered")),
+    tag = "chat"
+)]
 /// `POST /api/chat/messages/{id}/delivered` — delivery acknowledgement.
 pub async fn mark_delivered(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
     Path(message_id): Path<String>,
 ) -> Result<StatusCode, ChatError> {
@@ -118,9 +170,15 @@ pub async fn mark_delivered(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/chat/messages/{id}/read",
+    responses((status = 200, description = "Read")),
+    tag = "chat"
+)]
 /// `POST /api/chat/messages/{id}/read` — read acknowledgement (implies delivered).
 pub async fn mark_read(
-    State(state): State<AppState>,
+    Extension(state): Extension<Arc<AppState>>,
     AuthedUser(user_id): AuthedUser,
     Path(message_id): Path<String>,
 ) -> Result<StatusCode, ChatError> {

@@ -15,21 +15,20 @@ pub async fn begin_write(pool: &SqlitePool) -> Result<Transaction<'static, Sqlit
 }
 
 pub async fn init_db_pool(database_url: &str) -> Result<SqlitePool, sqlx::Error> {
+    // Enable foreign keys at the connection level so EVERY pooled connection
+    // enforces them (PRAGMA foreign_keys is per-connection; running it once
+    // through the pool only affects a single checked-out connection).
     let options = SqliteConnectOptions::from_str(database_url)?
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
         // WAL allows one writer at a time. Without a busy timeout a second
-        // writer fails immediately with SQLITE_BUSY instead of waiting for
-        // the current commit (10 s leaves headroom for the short interaction
+        // writer fails immediately with SQLITE_BUSY instead of waiting for the
+        // current commit (10 s leaves headroom for the short interaction
         // writes; SQLITE_BUSY_SNAPSHOT is fixed separately in `record_view`).
         .busy_timeout(Duration::from_secs(10));
 
     let pool = SqlitePool::connect_with(options).await?;
-
-    // Activate foreign_keys in Sqlite
-    sqlx::query("PRAGMA foreign_keys = ON;")
-        .execute(&pool)
-        .await?;
 
     // Runs all .sql files from the ./migrations folder
     sqlx::migrate!("./migrations").run(&pool).await?;

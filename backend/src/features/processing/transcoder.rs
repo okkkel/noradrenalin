@@ -26,8 +26,20 @@ pub struct VideoTranscoder;
 
 impl VideoTranscoder {
     /// Inspects the video metadata using ffprobe.
+    ///
+    /// `ffprobe` is spawned synchronously via [`std::process::Command`], which
+    /// blocks the calling thread until the child exits; the work therefore runs
+    /// on the blocking pool instead of the async executor.
     #[tracing::instrument(fields(video = ?video_path))]
-    pub fn probe_video(video_path: &Path) -> Result<VideoProbeInfo, ProcessingError> {
+    pub async fn probe_video(video_path: &Path) -> Result<VideoProbeInfo, ProcessingError> {
+        let path = video_path.to_path_buf();
+        tokio::task::spawn_blocking(move || Self::probe_video_blocking(&path))
+            .await
+            .map_err(|err| ProcessingError::FfmpegError(format!("ffprobe task failed: {err}")))?
+    }
+
+    /// Blocking ffprobe implementation; only call from [`tokio::task::spawn_blocking`].
+    fn probe_video_blocking(video_path: &Path) -> Result<VideoProbeInfo, ProcessingError> {
         let output = Command::new("ffprobe")
             .arg("-v")
             .arg("error")
@@ -89,7 +101,7 @@ impl VideoTranscoder {
         count: usize,
     ) -> Result<Vec<PathBuf>, ProcessingError> {
         fs::create_dir_all(output_dir).await?;
-        let probe = Self::probe_video(video_path)?;
+        let probe = Self::probe_video(video_path).await?;
         let duration = probe.duration_seconds.max(1.0);
 
         let mut frame_paths = Vec::new();
@@ -183,7 +195,7 @@ impl VideoTranscoder {
         output_dir: &Path,
     ) -> Result<HlsArtifacts, ProcessingError> {
         fs::create_dir_all(output_dir).await?;
-        let probe = Self::probe_video(video_path)?;
+        let probe = Self::probe_video(video_path).await?;
 
         let playlist_path = output_dir.join("playlist.m3u8");
         let init_segment_path = output_dir.join("init.mp4");

@@ -3,19 +3,24 @@ name = "backend"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["moderation", "swagger"]
+moderation = ["dep:tract-onnx", "dep:image"]
+swagger = ["dep:utoipa-swagger-ui"]
+
 [dependencies]
 # Async Runtime & Web Server
 tokio = { version = "1", features = ["full"] }
 axum = { version = "0.8", features = ["multipart", "ws"] }
 tower = { version = "0.5", features = ["timeout"] }
+tower_governor = "0.8"
 tower-http = { version = "0.6", features = ["cors", "fs", "limit", "trace"] }
-tokio-util = { version = "0.7", features = ["io"] }
 futures = "0.3"
 tokio-stream = "0.1"
 
 # Google OAuth & Security
 google-oauth = "1.0"
-jsonwebtoken = { version = "10", features = ["rust_crypto"] }
+jsonwebtoken = { version = "11", features = ["rust_crypto"] }
 
 # Database & serialization (SQLite)
 sqlx = { version = "0.9.0", features = ["runtime-tokio", "sqlite", "chrono", "uuid", "migrate"] }
@@ -24,9 +29,12 @@ serde_json = "1.0"
 uuid = { version = "1.0", features = ["v4", "serde"] }
 
 # OpenAPI / Swagger Documentation
-utoipa = { version = "5", features = ["axum_extras", "uuid"] }
-utoipa-swagger-ui = { version = "9", features = ["axum"] }
+utoipa = { version = "6", features = ["axum_extras", "uuid"] }
+utoipa-swagger-ui = { version = "10", features = ["axum"], optional = true }
 
+
+# Async trait objects (DI / mockability — audit B18)
+async-trait = "0.1"
 
 # Logging & Environment
 tracing = "0.1"
@@ -45,10 +53,9 @@ aws-config = "1.12"
 aws-sdk-s3 = "1.152"
 
 # AI Moderation & ONNX Inference
-tract-onnx = "0.23.8"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tract-onnx = { version = "0.23.8", optional = true }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
 
 # Temporary directory management for transcoding
 tempfile = "3"
 argon2 = { version = "0.6.0", features = ["password-hash"] }
-password-hash = "0.6.1"

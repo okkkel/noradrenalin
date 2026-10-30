@@ -14,7 +14,7 @@
  *   badge follows live activity.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useReducer } from 'react';
 
 import { isEnvelope } from '../../core/crypto/e2e';
 import { useTranslation } from '../../core/i18n';
@@ -45,6 +45,8 @@ import {
 import {
   applyFrameToConversations,
   applyFrameToThread,
+  chatReducer,
+  initialChatState,
   isServerFrame,
   markConversationRead,
   mergeOlderMessages,
@@ -104,20 +106,7 @@ const E2E_ERROR_KEYS: Record<string, string> = {
 };
 
 export function useChat(selfUserId: string): UseChatResult {
-  const [conversations, setConversations] = useState<ConversationDto[]>([]);
-  const [conversationsLoading, setConversationsLoading] = useState(true);
-  const [conversationsError, setConversationsError] = useState<string | null>(null);
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<MessageDto[]>([]);
-  const [messagesLoading, setMessagesLoading] = useState(false);
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [socketStatus, setSocketStatus] = useState<SocketStatus>('connecting');
-  const [lastError, setLastError] = useState<string | null>(null);
-  const [decryptedBodies, setDecryptedBodies] = useState<ReadonlyMap<string, string | null>>(
-    () => new Map(),
-  );
-  const [peerEncryptionAvailable, setPeerEncryptionAvailable] = useState<boolean | null>(null);
+  const [state, dispatch] = useReducer(chatReducer, initialChatState());
 
   const socketRef = useRef<ReconnectingSocket | null>(null);
   const activeRef = useRef<string | null>(null);
@@ -126,6 +115,7 @@ export function useChat(selfUserId: string): UseChatResult {
   const openRequestRef = useRef(0);
   const frameHandlerRef = useRef<(frame: unknown) => void>(() => {});
   const conversationsRef = useRef<ConversationDto[]>([]);
+  const messagesRef = useRef<MessageDto[]>([]);
   const decryptedBodiesRef = useRef<ReadonlyMap<string, string | null>>(new Map());
   const decryptingRef = useRef(new Set<string>());
 
@@ -138,12 +128,16 @@ export function useChat(selfUserId: string): UseChatResult {
   useEffect(() => {
     // Synced in an effect so `openConversation`/`sendText` always resolve the
     // peer of the latest conversation list without re-creating callbacks.
-    conversationsRef.current = conversations;
-  }, [conversations]);
+    conversationsRef.current = state.conversations;
+  }, [state.conversations]);
 
   useEffect(() => {
-    decryptedBodiesRef.current = decryptedBodies;
-  }, [decryptedBodies]);
+    messagesRef.current = state.messages;
+  }, [state.messages]);
+
+  useEffect(() => {
+    decryptedBodiesRef.current = state.decryptedBodies;
+  }, [state.decryptedBodies]);
 
   // Latest translator for UI copy (errors, hints); the ref keeps the socket
   // frame handler and the send callbacks stable across language switches.
@@ -183,12 +177,13 @@ export function useChat(selfUserId: string): UseChatResult {
   const refreshConversations = useCallback(async () => {
     try {
       const list = await fetchConversations();
-      setConversations(list);
-      setConversationsError(null);
+      conversationsRef.current = list;
+      dispatch({ type: 'SET_CONVERSATIONS', payload: list });
+      dispatch({ type: 'SET_CONVERSATIONS_ERROR', payload: null });
     } catch (error) {
-      setConversationsError(errorMessageOf(error));
+      dispatch({ type: 'SET_CONVERSATIONS_ERROR', payload: errorMessageOf(error) });
     } finally {
-      setConversationsLoading(false);
+      dispatch({ type: 'SET_CONVERSATIONS_LOADING', payload: false });
     }
   }, [errorMessageOf]);
 
@@ -197,16 +192,17 @@ export function useChat(selfUserId: string): UseChatResult {
    * not part of the locally loaded list). Never overwrites a known entry.
    */
   const adoptConversation = useCallback((conversation: ConversationDto) => {
-    setConversations((previous) => {
-      if (previous.some((existing) => existing.id === conversation.id)) return previous;
-      return [conversation, ...previous];
-    });
+    const previous = conversationsRef.current;
+    if (previous.some((existing) => existing.id === conversation.id)) return;
+    const next = [conversation, ...previous];
+    conversationsRef.current = next;
+    dispatch({ type: 'SET_CONVERSATIONS', payload: next });
   }, []);
 
   // Keep the sidebar NavBadge in sync with the aggregated unread count.
   useEffect(() => {
-    emitChatUnread(totalUnread(conversations));
-  }, [conversations]);
+    emitChatUnread(totalUnread(state.conversations));
+  }, [state.conversations]);
 
   // Frame handling uses a ref so the socket (created once) always sees the
   // latest state closures without being torn down on every render.
@@ -221,24 +217,27 @@ export function useChat(selfUserId: string): UseChatResult {
         case 'message': {
           const message = raw.message;
           if (message.conversationId === activeRef.current) {
-            setMessages((previous) => applyFrameToThread(previous, raw, nowSec()));
+            const nextMessages = applyFrameToThread(messagesRef.current, raw, nowSec());
+            messagesRef.current = nextMessages;
+            dispatch({ type: 'SET_MESSAGES', payload: nextMessages });
           }
 
-          setConversations((previous) => {
-            const known = previous.some((c) => c.id === message.conversationId);
-            if (!known) {
-              // New conversation started by a peer — reload the list once.
-              void refreshConversations();
-              return previous;
-            }
-            return applyFrameToConversations(
-              previous,
+          const previousConversations = conversationsRef.current;
+          const known = previousConversations.some((c) => c.id === message.conversationId);
+          if (!known) {
+            // New conversation started by a peer — reload the list once.
+            void refreshConversations();
+          } else {
+            const nextConversations = applyFrameToConversations(
+              previousConversations,
               raw,
               selfIdRef.current,
               activeRef.current,
               nowSec(),
             );
-          });
+            conversationsRef.current = nextConversations;
+            dispatch({ type: 'SET_CONVERSATIONS', payload: nextConversations });
+          }
 
           if (message.senderId !== selfIdRef.current) {
             const markRead = message.conversationId === activeRef.current;
@@ -257,16 +256,19 @@ export function useChat(selfUserId: string): UseChatResult {
           break;
         }
         case 'receipt': {
-          setMessages((previous) => applyFrameToThread(previous, raw, nowSec()));
-          setConversations((previous) =>
-            applyFrameToConversations(
-              previous,
-              raw,
-              selfIdRef.current,
-              activeRef.current,
-              nowSec(),
-            ),
+          const nextMessages = applyFrameToThread(messagesRef.current, raw, nowSec());
+          messagesRef.current = nextMessages;
+          dispatch({ type: 'SET_MESSAGES', payload: nextMessages });
+
+          const nextConversations = applyFrameToConversations(
+            conversationsRef.current,
+            raw,
+            selfIdRef.current,
+            activeRef.current,
+            nowSec(),
           );
+          conversationsRef.current = nextConversations;
+          dispatch({ type: 'SET_CONVERSATIONS', payload: nextConversations });
           break;
         }
         case 'conversations-changed': {
@@ -277,7 +279,7 @@ export function useChat(selfUserId: string): UseChatResult {
         }
         case 'error': {
           logger.warn('chat: server error frame', raw.code, raw.message);
-          setLastError(raw.message);
+          dispatch({ type: 'SET_LAST_ERROR', payload: raw.message });
           break;
         }
         case 'pong':
@@ -302,7 +304,7 @@ export function useChat(selfUserId: string): UseChatResult {
       ticketUrl: '/api/chat/ws-ticket',
       url: '/api/chat/ws',
       onFrame: (frame) => frameHandlerRef.current(frame),
-      onStatusChange: setSocketStatus,
+      onStatusChange: (status) => dispatch({ type: 'SET_SOCKET_STATUS', payload: status }),
     });
     socketRef.current = socket;
 
@@ -321,13 +323,18 @@ export function useChat(selfUserId: string): UseChatResult {
       activePeerIdRef.current =
         conversationsRef.current.find((conversation) => conversation.id === conversationId)?.peer
           .id ?? null;
-      setActiveConversationId(conversationId);
-      setConversations((previous) => markConversationRead(previous, conversationId));
-      setMessages([]);
-      setNextCursor(null);
-      setMessagesLoading(true);
-      setLastError(null);
-      setPeerEncryptionAvailable(null);
+      dispatch({ type: 'SET_ACTIVE_ID', payload: conversationId });
+      const readConversations = markConversationRead(conversationsRef.current, conversationId);
+      conversationsRef.current = readConversations;
+      dispatch({ type: 'MARK_CONVERSATION_READ', payload: conversationId });
+      // ensure ref matches reducer output (markConversationRead is pure & idempotent)
+      conversationsRef.current = readConversations;
+      messagesRef.current = [];
+      dispatch({ type: 'SET_MESSAGES', payload: [] });
+      dispatch({ type: 'SET_NEXT_CURSOR', payload: null });
+      dispatch({ type: 'SET_MESSAGES_LOADING', payload: true });
+      dispatch({ type: 'SET_LAST_ERROR', payload: null });
+      dispatch({ type: 'SET_PEER_ENCRYPTION', payload: null });
 
       // Wave 3: refresh the peer's key state for this thread (a key published
       // after the cache entry was created must be picked up on re-open).
@@ -335,19 +342,20 @@ export function useChat(selfUserId: string): UseChatResult {
       if (peerId) {
         void getPeerPublicKey(peerId, { refresh: true })
           .then((key) => {
-            if (openRequestRef.current === requestId) setPeerEncryptionAvailable(key !== null);
+            if (openRequestRef.current === requestId) dispatch({ type: 'SET_PEER_ENCRYPTION', payload: key !== null });
           })
           .catch((error) => {
             logger.warn('chat: peer public key lookup failed', error);
-            if (openRequestRef.current === requestId) setPeerEncryptionAvailable(null);
+            if (openRequestRef.current === requestId) dispatch({ type: 'SET_PEER_ENCRYPTION', payload: null });
           });
       }
 
       try {
         const page = await fetchMessages(conversationId);
         if (openRequestRef.current !== requestId) return;
-        setMessages(page.messages);
-        setNextCursor(page.nextCursor);
+        messagesRef.current = page.messages;
+        dispatch({ type: 'SET_MESSAGES', payload: page.messages });
+        dispatch({ type: 'SET_NEXT_CURSOR', payload: page.nextCursor });
 
         // Mark unread incoming messages as read (WS preferred, REST fallback).
         for (const message of page.messages) {
@@ -360,9 +368,9 @@ export function useChat(selfUserId: string): UseChatResult {
         }
       } catch (error) {
         if (openRequestRef.current !== requestId) return;
-        setLastError(errorMessageOf(error));
+        dispatch({ type: 'SET_LAST_ERROR', payload: errorMessageOf(error) });
       } finally {
-        if (openRequestRef.current === requestId) setMessagesLoading(false);
+        if (openRequestRef.current === requestId) dispatch({ type: 'SET_MESSAGES_LOADING', payload: false });
       }
     },
     [socketSend, errorMessageOf],
@@ -372,28 +380,30 @@ export function useChat(selfUserId: string): UseChatResult {
     openRequestRef.current += 1;
     activeRef.current = null;
     activePeerIdRef.current = null;
-    setActiveConversationId(null);
-    setMessages([]);
-    setNextCursor(null);
-    setMessagesLoading(false);
-    setPeerEncryptionAvailable(null);
+    dispatch({ type: 'SET_ACTIVE_ID', payload: null });
+    messagesRef.current = [];
+    dispatch({ type: 'RESET_THREAD' });
+    dispatch({ type: 'SET_NEXT_CURSOR', payload: null });
+    dispatch({ type: 'SET_MESSAGES_LOADING', payload: false });
+    dispatch({ type: 'SET_PEER_ENCRYPTION', payload: null });
   }, []);
 
   const loadOlder = useCallback(async () => {
     const conversationId = activeRef.current;
-    if (!conversationId || !nextCursor || loadingOlder) return;
-    setLoadingOlder(true);
+    if (!conversationId || !state.nextCursor || state.loadingOlder) return;
+    dispatch({ type: 'SET_LOADING_OLDER', payload: true });
     try {
-      const page = await fetchMessages(conversationId, nextCursor);
+      const page = await fetchMessages(conversationId, state.nextCursor as string);
       if (activeRef.current !== conversationId) return;
-      setMessages((previous) => mergeOlderMessages(previous, page.messages));
-      setNextCursor(page.nextCursor);
+      messagesRef.current = mergeOlderMessages(messagesRef.current, page.messages);
+      dispatch({ type: 'APPEND_OLDER_MESSAGES', payload: page.messages });
+      dispatch({ type: 'SET_NEXT_CURSOR', payload: page.nextCursor });
     } catch (error) {
-      setLastError(errorMessageOf(error));
+      dispatch({ type: 'SET_LAST_ERROR', payload: errorMessageOf(error) });
     } finally {
-      setLoadingOlder(false);
+      dispatch({ type: 'SET_LOADING_OLDER', payload: false });
     }
-  }, [nextCursor, loadingOlder, errorMessageOf]);
+  }, [state.nextCursor, state.loadingOlder, errorMessageOf]);
 
   /**
    * Decrypts `enc:v1:` bodies (thread messages and conversation previews)
@@ -413,26 +423,27 @@ export function useChat(selfUserId: string): UseChatResult {
     for (const target of targets) {
       const plaintext = await decryptChatBody(target.body).catch(() => null);
       decryptingRef.current.delete(target.id);
-      setDecryptedBodies((previous) => {
-        if (previous.has(target.id)) return previous;
+      const previous = decryptedBodiesRef.current;
+      if (!previous.has(target.id)) {
         const next = new Map(previous);
         next.set(target.id, plaintext);
-        return next;
-      });
+        decryptedBodiesRef.current = next;
+        dispatch({ type: 'SET_DECRYPTED_BODIES', payload: next });
+      }
     }
   }, []);
 
   useEffect(() => {
     // Deferred to a microtask so the async state updates do not run directly
     // inside the effect body.
-    void Promise.resolve().then(() => runDecryption(messages));
-  }, [messages, runDecryption]);
+    void Promise.resolve().then(() => runDecryption(state.messages));
+  }, [state.messages, runDecryption]);
 
   useEffect(() => {
     void Promise.resolve().then(() =>
-      runDecryption(conversations.map((conversation) => conversation.lastMessage)),
+      runDecryption(state.conversations.map((conversation) => conversation.lastMessage)),
     );
-  }, [conversations, runDecryption]);
+  }, [state.conversations, runDecryption]);
 
   /** Sends via WebSocket when open, otherwise tries REST and queues on failure. */
   const dispatchSend = useCallback(
@@ -448,24 +459,24 @@ export function useChat(selfUserId: string): UseChatResult {
           frame.body,
           frame.videoId,
         );
-        setMessages((previous) =>
-          frame.conversationId === activeRef.current
-            ? upsertMessage(previous, message)
-            : previous,
+        if (frame.conversationId === activeRef.current) {
+          const nextMessages = upsertMessage(messagesRef.current, message);
+          messagesRef.current = nextMessages;
+          dispatch({ type: 'UPSERT_MESSAGE', payload: message });
+        }
+        const nextConversations = applyFrameToConversations(
+          conversationsRef.current,
+          { type: 'message', message },
+          selfIdRef.current,
+          activeRef.current,
+          nowSec(),
         );
-        setConversations((previous) =>
-          applyFrameToConversations(
-            previous,
-            { type: 'message', message },
-            selfIdRef.current,
-            activeRef.current,
-            nowSec(),
-          ),
-        );
+        conversationsRef.current = nextConversations;
+        dispatch({ type: 'SET_CONVERSATIONS', payload: nextConversations });
       } catch (error) {
         logger.warn('chat: REST fallback failed, queueing frame', error);
         socketSend(frame);
-        setLastError(tRef.current('chat.error.queued'));
+        dispatch({ type: 'SET_LAST_ERROR', payload: tRef.current('chat.error.queued') });
       }
     },
     [socketSend],
@@ -481,7 +492,7 @@ export function useChat(selfUserId: string): UseChatResult {
       const peerId = activePeerIdRef.current;
       if (!peerId) {
         // Without a known peer the recipient's key cannot be verified.
-        setLastError(tRef.current('chat.error.recipient_key_missing'));
+        dispatch({ type: 'SET_LAST_ERROR', payload: tRef.current('chat.error.recipient_key_missing') });
         return;
       }
 
@@ -491,17 +502,17 @@ export function useChat(selfUserId: string): UseChatResult {
         if (envelope === null) {
           // Peer has not enabled encryption: plaintext plus a composer hint.
           if (!fitsMessageLimit(text)) {
-            setLastError(tRef.current('chat.error.too_long', { max: MAX_MESSAGE_CHARS }));
+            dispatch({ type: 'SET_LAST_ERROR', payload: tRef.current('chat.error.too_long', { max: MAX_MESSAGE_CHARS }) });
             return;
           }
-          setPeerEncryptionAvailable(false);
+          dispatch({ type: 'SET_PEER_ENCRYPTION', payload: false });
           outgoingBody = text;
         } else {
-          setPeerEncryptionAvailable(true);
+          dispatch({ type: 'SET_PEER_ENCRYPTION', payload: true });
           outgoingBody = envelope;
         }
       } catch (error) {
-        setLastError(errorMessageOf(error));
+        dispatch({ type: 'SET_LAST_ERROR', payload: errorMessageOf(error) });
         return;
       }
 
@@ -524,39 +535,39 @@ export function useChat(selfUserId: string): UseChatResult {
     [dispatchSend],
   );
 
-  const clearLastError = useCallback(() => setLastError(null), []);
+  const clearLastError = useCallback(() => dispatch({ type: 'SET_LAST_ERROR', payload: null }), []);
 
   // Re-mark loaded messages as read after a reconnect: messages already
   // delivered before the drop are not re-pushed by the catch-up.
   useEffect(() => {
-    if (socketStatus !== 'open' || !activeConversationId) return;
-    for (const message of messages) {
+    if (state.socketStatus !== 'open' || !state.activeConversationId) return;
+    for (const message of state.messages) {
       if (message.senderId === selfIdRef.current || message.receipt.readAt !== null) continue;
       socketSend({ type: 'read', messageId: message.id });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [socketStatus, activeConversationId]);
+  }, [state.socketStatus, state.activeConversationId]);
 
   return {
-    conversations,
-    conversationsLoading,
-    conversationsError,
+    conversations: state.conversations,
+    conversationsLoading: state.conversationsLoading,
+    conversationsError: state.conversationsError,
     refreshConversations,
     adoptConversation,
-    activeConversationId,
+    activeConversationId: state.activeConversationId,
     openConversation,
     closeConversation,
-    messages,
-    messagesLoading,
-    loadingOlder,
-    nextCursor,
+    messages: state.messages,
+    messagesLoading: state.messagesLoading,
+    loadingOlder: state.loadingOlder,
+    nextCursor: state.nextCursor,
     loadOlder,
     sendText,
     sendVideo,
-    socketStatus,
-    lastError,
+    socketStatus: state.socketStatus,
+    lastError: state.lastError,
     clearLastError,
-    decryptedBodies,
-    peerEncryptionAvailable,
+    decryptedBodies: state.decryptedBodies,
+    peerEncryptionAvailable: state.peerEncryptionAvailable,
   };
 }

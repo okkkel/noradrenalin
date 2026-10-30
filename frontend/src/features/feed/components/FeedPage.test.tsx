@@ -48,7 +48,7 @@ vi.mock('../../../core/telemetry/useTelemetry', () => ({
     trackWatchTime: vi.fn(),
   }),
 }));
-vi.mock('../../friends/components/FollowButton', () => ({ FollowButton: () => null }));
+vi.mock('../../../core/ui/FollowButton', () => ({ FollowButton: () => null }));
 vi.mock('../../comments/components/CommentsDrawer', () => ({ CommentsDrawer: () => null }));
 vi.mock('../../interactions/api', () => ({
   interactionsApi: {
@@ -59,7 +59,7 @@ vi.mock('../../interactions/api', () => ({
     share: vi.fn(),
   },
 }));
-vi.mock('../../interactions/components/saveApi', () => ({
+vi.mock('../../interactions/api/saveApi', () => ({
   saveApi: { save: vi.fn(), unsave: vi.fn() },
 }));
 

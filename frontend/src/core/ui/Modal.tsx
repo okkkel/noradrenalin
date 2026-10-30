@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useId, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Button } from './Button';
@@ -55,6 +55,7 @@ export function Modal({
   className = '',
   closeLabel = 'Close',
 }: ModalProps) {
+  const titleId = useId();
   const overlayRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<HTMLElement | null>(null);
@@ -105,7 +106,7 @@ export function Modal({
       onClick={handleOverlayClick}
       role="dialog"
       aria-modal="true"
-      aria-labelledby={title ? 'modal-title' : undefined}
+      aria-labelledby={title ? titleId : undefined}
     >
       <div
         ref={contentRef}
@@ -115,7 +116,7 @@ export function Modal({
         {(title || showCloseButton) && (
           <div className="modal__header">
             {title && (
-              <h2 id="modal-title" className="modal__title">
+              <h2 id={titleId} className="modal__title">
                 {title}
               </h2>
             )}

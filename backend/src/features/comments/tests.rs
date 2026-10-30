@@ -14,9 +14,12 @@ use crate::features::comments::types::{
     CommentImagePresignRequest, CommentSort, CreateCommentRequest, ListCommentsQuery,
     MAX_COMMENT_IMAGE_BYTES,
 };
+#[cfg(feature = "moderation")]
+use crate::features::interactions::tests::{FakeImageInspector, test_state_with_moderator};
+
 use crate::features::interactions::tests::{
-    FakeImageInspector, seed_user, seed_video, seed_video_with_creator, test_config, test_env,
-    test_pool, test_state_with, test_state_with_moderator,
+    seed_user, seed_video, seed_video_with_creator, test_config, test_env, test_pool,
+    test_state_with,
 };
 
 /// Raw comment insert with explicit ordering keys for pagination tests.
@@ -703,6 +706,7 @@ async fn local_upload_is_rejected_when_r2_is_configured() {
 
 /// Moderation runs before the write: a rejected image answers
 /// `422 image_rejected` and a pre-existing object under the key is removed.
+#[cfg(feature = "moderation")]
 #[tokio::test]
 async fn local_upload_moderation_rejects_unsafe_images() {
     let tempdir = tempfile::tempdir().expect("tempdir");
@@ -736,6 +740,7 @@ async fn local_upload_moderation_rejects_unsafe_images() {
 }
 
 /// An inspection error fails closed (no model decision → no storage).
+#[cfg(feature = "moderation")]
 #[tokio::test]
 async fn local_upload_moderation_errors_fail_closed() {
     let tempdir = tempfile::tempdir().expect("tempdir");
@@ -759,6 +764,7 @@ async fn local_upload_moderation_errors_fail_closed() {
 /// Safe verdicts store; a moderator without an image model is the documented
 /// skip (accept) — while `moderator = None` + fallback is covered by the
 /// roundtrip test above.
+#[cfg(feature = "moderation")]
 #[tokio::test]
 async fn local_upload_moderation_stores_safe_images_and_skips_model_less_inspectors() {
     let tempdir = tempfile::tempdir().expect("tempdir");
@@ -797,6 +803,7 @@ async fn local_upload_moderation_stores_safe_images_and_skips_model_less_inspect
 }
 
 /// Frozen 422 body of a moderation rejection.
+#[cfg(feature = "moderation")]
 #[tokio::test]
 async fn moderation_rejection_uses_the_frozen_422_body() {
     use axum::http::StatusCode;

@@ -14,6 +14,11 @@ use crate::features::interactions::{repository, view_dedup};
 /// directly usable outside the app.  When `public_app_url` is not configured
 /// the fallback is the existing relative `/video/{id}` path plus a warning
 /// (the frontend then prefixes `window.location.origin`).
+/// Best-effort viewer resolution for the public deep-link route.
+pub async fn resolve_active_viewer(state: &AppState, user_id: &str) -> bool {
+    repository::is_active_viewer(&state.db, user_id).await.unwrap_or(false)
+}
+
 pub fn public_share_url(config: &Config, video_id: &str) -> String {
     match config
         .public_app_url
