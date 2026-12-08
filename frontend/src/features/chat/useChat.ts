@@ -53,7 +53,7 @@ import {
   totalUnread,
   upsertMessage,
 } from './chatState';
-import { emitChatUnread } from './unreadEvents';
+import { useUnread } from './unreadEvents';
 import type { ClientFrame, ConversationDto, MessageDto, MyVideo } from './types';
 
 /** State and actions returned by {@link useChat}. */
@@ -107,6 +107,7 @@ const E2E_ERROR_KEYS: Record<string, string> = {
 
 export function useChat(selfUserId: string): UseChatResult {
   const [state, dispatch] = useReducer(chatReducer, initialChatState());
+  const { setUnreadTotal } = useUnread();
 
   const socketRef = useRef<ReconnectingSocket | null>(null);
   const activeRef = useRef<string | null>(null);
@@ -201,8 +202,8 @@ export function useChat(selfUserId: string): UseChatResult {
 
   // Keep the sidebar NavBadge in sync with the aggregated unread count.
   useEffect(() => {
-    emitChatUnread(totalUnread(state.conversations));
-  }, [state.conversations]);
+    setUnreadTotal(totalUnread(state.conversations));
+  }, [state.conversations, setUnreadTotal]);
 
   // Frame handling uses a ref so the socket (created once) always sees the
   // latest state closures without being torn down on every render.

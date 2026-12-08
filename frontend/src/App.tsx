@@ -10,6 +10,8 @@ import { ErrorBoundary } from './core/ui/ErrorBoundary';
 import { MockPage } from './components/MockPage';
 import { NavigationProvider } from './core/navigation/NavigationContext';
 import { routes } from './constants/routes';
+import { UnreadProvider } from './features/chat/unreadEvents';
+import { PlaybackSettingsProvider } from './core/playback/PlaybackSettingsContext';
 import { config } from './config';
 import { useTranslation } from './core/i18n';
 
@@ -130,13 +132,17 @@ export function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <BrowserRouter>
-          <NavigationProvider>
-            <AppShell />
-          </NavigationProvider>
-        </BrowserRouter>
-        {/* Toast viewport: one instance for the whole app (login included). */}
-        <ToastHost />
+        <UnreadProvider>
+          <PlaybackSettingsProvider>
+            <BrowserRouter>
+              <NavigationProvider>
+                <AppShell />
+              </NavigationProvider>
+            </BrowserRouter>
+            {/* Toast viewport: one instance for the whole app (login included). */}
+            <ToastHost />
+          </PlaybackSettingsProvider>
+        </UnreadProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

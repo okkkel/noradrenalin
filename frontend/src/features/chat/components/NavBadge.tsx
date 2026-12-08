@@ -19,7 +19,7 @@ import { useLocation } from 'react-router-dom';
 import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
 import { getUnreadCount } from '../api';
-import { onChatUnread } from '../unreadEvents';
+import { useUnread } from '../unreadEvents';
 
 export interface NavBadgeProps {
   className?: string;
@@ -35,6 +35,12 @@ export function NavBadge({ className = '' }: NavBadgeProps) {
   const { t } = useTranslation();
   const [total, setTotal] = useState(0);
   const location = useLocation();
+  const { unreadTotal } = useUnread();
+
+  // Sync live updates pushed through UnreadContext (replaces the event bus).
+  useEffect(() => {
+    setTotal(unreadTotal);
+  }, [unreadTotal]);
 
   const refresh = useCallback(async () => {
     try {
@@ -59,12 +65,11 @@ export function NavBadge({ className = '' }: NavBadgeProps) {
     window.addEventListener('focus', handleFocus);
 
     // Instant updates while the chat socket is live (messages page mounted).
-    const unsubscribe = onChatUnread(setTotal);
+    // (Driven by UnreadContext instead of the legacy event bus.)
 
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
-      unsubscribe();
     };
   }, [refresh]);
 
