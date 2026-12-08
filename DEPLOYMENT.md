@@ -441,9 +441,9 @@ one rule) as protection against scrapers and broken client loops:
 - Action: *Block* (or *Managed Challenge*)
 
 Keep an eye on **R2 → Overview** usage and the billing notification. If usage
-nears a limit, lower `STORAGE_QUOTA_MB` (e.g. `5000`) or raise
-`UPLOAD_RATE_LIMIT_PER_MINUTE` awareness accordingly — both take effect on the
-next backend restart.
+nears a limit, lower `STORAGE_QUOTA_MB` (e.g. `5000`) or tighten
+`UPLOAD_RATE_LIMIT_PER_MINUTE`. Both take effect after the next backend
+restart.
 
 > Want a *stricter* cap for a staging box? Set `STORAGE_QUOTA_MB=1000`.
 > Want *no* cap for local development? Set `STORAGE_QUOTA_MB=0` and
