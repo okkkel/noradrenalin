@@ -66,15 +66,6 @@ pub enum ReceiptStatus {
     Read,
 }
 
-impl ReceiptStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Delivered => "delivered",
-            Self::Read => "read",
-        }
-    }
-}
-
 /// A frame pushed by the server to all sockets of one user.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]

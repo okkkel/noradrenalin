@@ -94,6 +94,8 @@ impl VideoTranscoder {
     }
 
     /// Extracts sample frames evenly spaced across the video duration for AI moderation.
+    // Only the moderation path uses frame extraction today.
+    #[cfg_attr(not(feature = "moderation"), allow(dead_code))]
     #[tracing::instrument(skip(output_dir), fields(video = ?video_path, count = %count))]
     pub async fn extract_sample_frames(
         video_path: &Path,

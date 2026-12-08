@@ -3,6 +3,7 @@
 //! Reuses the in-memory database helpers from `features::interactions::tests`.
 
 use sqlx::SqlitePool;
+#[cfg(feature = "moderation")]
 use std::sync::Arc;
 use uuid::Uuid;
 

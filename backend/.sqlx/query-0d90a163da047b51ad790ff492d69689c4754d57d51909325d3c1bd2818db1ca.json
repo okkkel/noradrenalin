@@ -1,0 +1,214 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        WITH scored AS (\n            SELECT\n                v.id AS id,\n                v.title AS title,\n                v.description AS description,\n                v.duration_seconds AS duration_seconds,\n                v.hls_playlist_url AS hls_playlist_url,\n                v.thumbnail_url AS thumbnail_url,\n                v.status AS status,\n                v.created_at AS created_at,\n                u.id AS author_id,\n                u.name AS author_name,\n                u.username AS author_username,\n                u.picture_url AS author_picture_url,\n                COALESCE(vs.view_count, 0) AS view_count,\n                COALESCE(vs.like_count, 0) AS like_count,\n                COALESCE(vs.comment_count, 0) AS comment_count,\n                COALESCE(vs.share_count, 0) AS share_count,\n                COALESCE(vs.save_count, 0) AS save_count,\n                COALESCE((\n                    SELECT GROUP_CONCAT(vt.tag, char(31))\n                    FROM video_tags vt\n                    WHERE vt.video_id = v.id\n                ), '') AS tags,\n                EXISTS(\n                    SELECT 1 FROM follows f\n                    WHERE f.follower_id = ? AND f.following_id = v.creator_id\n                ) AS follow_boost,\n                COALESCE((\n                    SELECT SUM(ui.weight)\n                    FROM user_interests ui\n                    JOIN video_tags vt2 ON vt2.video_id = v.id AND vt2.tag = ui.tag\n                    WHERE ui.user_id = ?\n                ), 0) AS interest_match,\n                (1.0 / (1.0 + MAX(? - v.created_at, 0) / 3600.0)) AS recency,\n                COALESCE(vs2.quality_score, 0) AS quality_score,\n                COALESCE(vs2.completion_score, 0) AS completion_rate,\n                COALESCE(vs2.trending_score, 0) AS trending_score\n            FROM videos v\n            JOIN users u ON u.id = v.creator_id\n            LEFT JOIN video_stats vs ON vs.video_id = v.id\n            LEFT JOIN video_scores vs2 ON vs2.video_id = v.id\n            WHERE v.status = 'ready'\n              AND v.visibility = 'public'\n              AND u.is_banned = 0\n              AND u.deleted_at IS NULL\n              AND (? IS NULL OR v.creator_id IN (\n                  SELECT following_id FROM follows WHERE follower_id = ?\n              ))\n              AND (\n                  COALESCE((\n                      SELECT us.private_account FROM user_settings us\n                      WHERE us.user_id = u.id\n                  ), 0) = 0\n                  OR u.id = ?\n                  OR EXISTS (\n                      SELECT 1 FROM follows pf\n                      WHERE pf.follower_id = ? AND pf.following_id = u.id\n                  )\n              )\n        ),\n        ranked AS (\n            SELECT\n                scored.*,\n                (0.30 * recency\n                 + 0.25 * quality_score\n                 + 0.20 * interest_match\n                 + 0.15 * trending_score\n                 + 0.10 * follow_boost) AS score\n            FROM scored\n        )\n        SELECT\n            id,\n            title,\n            description,\n            duration_seconds,\n            hls_playlist_url,\n            thumbnail_url,\n            status,\n            created_at,\n            author_id,\n            author_name,\n            author_username,\n            author_picture_url,\n            view_count AS \"view_count!: i64\",\n            like_count AS \"like_count!: i64\",\n            comment_count AS \"comment_count!: i64\",\n            share_count AS \"share_count!: i64\",\n            save_count AS \"save_count!: i64\",\n            tags AS \"tags!: String\",\n            follow_boost AS \"follow_boost!: bool\",\n            score AS \"score!: f64\"\n        FROM ranked\n        WHERE (? IS NULL OR score < ? OR (score = ? AND id < ?))\n        ORDER BY score DESC, id DESC\n        LIMIT ?\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "duration_seconds",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "duration_seconds"
+          }
+        }
+      },
+      {
+        "name": "hls_playlist_url",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "hls_playlist_url"
+          }
+        }
+      },
+      {
+        "name": "thumbnail_url",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "thumbnail_url"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "author_id",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "author_name",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "author_username",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "author_picture_url",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "picture_url"
+          }
+        }
+      },
+      {
+        "name": "view_count!: i64",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "like_count!: i64",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "comment_count!: i64",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "share_count!: i64",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "save_count!: i64",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "tags!: String",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "follow_boost!: bool",
+        "ordinal": 18,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "score!: f64",
+        "ordinal": 19,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0d90a163da047b51ad790ff492d69689c4754d57d51909325d3c1bd2818db1ca"
+}

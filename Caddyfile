@@ -1,0 +1,32 @@
+# Public entry point: terminates TLS and takes care of the path routing.
+#
+# - /api, /media, /health and the docs go straight to the backend.
+# - Everything else is the React SPA served by the frontend nginx container.
+#
+# Caddy obtains and renews the Let's Encrypt certificate automatically as soon
+# as the domain's DNS A/AAAA record points at this server.
+{$DOMAIN} {
+	encode gzip zstd
+
+	# WebSocket (chat) and SSE (upload job events) pass through Caddy as-is.
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle /media/* {
+		reverse_proxy backend:8000
+	}
+	handle /health {
+		reverse_proxy backend:8000
+	}
+	handle /swagger-ui/* {
+		reverse_proxy backend:8000
+	}
+	handle /api-docs/* {
+		reverse_proxy backend:8000
+	}
+
+	# SPA fallback (client-side routes like /for-you, /video/:id).
+	handle {
+		reverse_proxy frontend:80
+	}
+}

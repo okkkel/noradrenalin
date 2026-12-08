@@ -14,7 +14,7 @@
 //! #[async_trait]
 //! pub trait ContentRepository: Send + Sync {
 //!     async fn get_ranked_feed(
-//!         &self, viewer_id: &str, following_only: bool, weights: FeedWeights,
+//!         &self, viewer_id: &str, following_only: bool,
 //!         ref_ts: i64, cursor: Option<&ScoreCursor>, share_base: &str, limit: i64,
 //!     ) -> Result<Vec<ScoredFeedVideo>, sqlx::Error>;
 //!     async fn search_videos(
@@ -45,15 +45,15 @@ mod common;
 mod discover;
 mod feed;
 mod lists;
+mod scoring;
 mod trends;
 
 pub use common::*;
 pub use discover::*;
 pub use feed::*;
 pub use lists::*;
+pub use scoring::*;
 pub use trends::*;
-
-use sqlx::SqlitePool;
 
 #[cfg(test)]
 mod tests;

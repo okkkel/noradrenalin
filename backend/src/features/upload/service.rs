@@ -99,7 +99,6 @@ async fn create_pending_video(
     let outcome = TransitionOutcome {
         job_id,
         user_id: creator_id.to_string(),
-        video_id: video.id.to_string(),
         status: UploadJobStatus::Queued,
         detail: None,
     };
@@ -137,6 +136,44 @@ pub async fn initiate_multipart_upload(
     if req.file_size == 0 || req.file_size > max_bytes {
         warn!(user_id = %user_id, file_size = req.file_size, max_bytes = max_bytes, "Upload service: File size exceeds limit");
         return Err(UploadError::FileTooLarge(state.config.max_file_size_mb).into());
+    }
+
+    // Storage quota (0 = unlimited): protects the R2 free tier / local disk.
+    let quota_bytes = state.config.storage_quota_mb * 1024 * 1024;
+    if quota_bytes > 0 {
+        let used = current_storage_usage_bytes(state).await;
+        if used.saturating_add(req.file_size) > quota_bytes {
+            warn!(
+                user_id = %user_id,
+                used, quota_bytes, requested = req.file_size,
+                "Upload service: Storage quota exhausted"
+            );
+            return Err(AppError::InsufficientStorage(format!(
+                "storage quota of {} MB is exhausted",
+                state.config.storage_quota_mb
+            )));
+        }
+    }
+
+    // Per-user upload rate limit (0 = unlimited). Bounds Class A write
+    // operations and abuse without depending on client IPs (proxy-safe).
+    let rate_limit = state.config.upload_rate_limit_per_minute;
+    if rate_limit > 0 {
+        let since = chrono::Utc::now().timestamp() - 60;
+        match session_repository::count_sessions_since(&state.db, &user_id.to_string(), since).await
+        {
+            Ok(recent) if recent >= rate_limit as i64 => {
+                warn!(user_id = %user_id, recent, rate_limit, "Upload service: Upload rate limit hit");
+                return Err(AppError::TooManyRequests(format!(
+                    "upload limit of {rate_limit} per minute reached"
+                )));
+            }
+            Ok(_) => {}
+            Err(err) => {
+                // Fail open: the quota guard still protects storage.
+                warn!(error = %err, "Upload service: Could not check upload rate limit");
+            }
+        }
     }
 
     let extension = std::path::Path::new(&req.filename)
@@ -182,7 +219,7 @@ pub async fn initiate_multipart_upload(
         part_count: part_count as i64,
         status: "initiated".to_string(),
         created_at: now,
-        expires_at: now + 3600,
+        expires_at: now + (state.config.upload_session_ttl_minutes as i64) * 60,
     };
     session_repository::insert_session(&state.db, &session).await?;
 
@@ -369,6 +406,38 @@ pub async fn abort_multipart_upload(
     Ok(())
 }
 
+/// Expires stale multipart sessions and aborts them in remote storage.
+///
+/// Runs periodically from the background worker. Aborting the multipart upload
+/// is what actually frees the invisible storage that half-finished uploads
+/// occupy in the bucket; the database rows stay for auditing.
+pub async fn cleanup_expired_sessions(state: &AppState) {
+    let expired = match session_repository::expire_stale_sessions(&state.db).await {
+        Ok(rows) => rows,
+        Err(err) => {
+            warn!(error = %err, "Upload service: Failed to expire stale sessions");
+            return;
+        }
+    };
+
+    for (session_id, object_key, s3_upload_id) in expired {
+        if state.r2_client.is_remote() {
+            if let Err(err) = state
+                .r2_client
+                .abort_multipart_upload(&object_key, &s3_upload_id)
+                .await
+            {
+                warn!(
+                    session_id = %session_id,
+                    error = %err,
+                    "Upload service: Failed to abort stale multipart upload in storage"
+                );
+            }
+        }
+        info!(session_id = %session_id, "Upload service: Expired stale upload session");
+    }
+}
+
 /// Stores a single upload part in local storage mode (development fallback).
 ///
 /// Only available when `R2Client::is_remote()` returns false. Validates part
@@ -477,6 +546,53 @@ async fn load_owned_active_session(
     Ok(session)
 }
 
+/// Approximate number of bytes this instance currently stores.
+///
+/// * Local mode: actual on-disk usage of the storage root (exact, cheap enough
+///   for a per-upload check; runs on a blocking thread).
+/// * Remote (R2) mode: sum of tracked upload session sizes. This avoids
+///   `ListObjects` (Class A) calls entirely, keeping the R2 free tier intact.
+async fn current_storage_usage_bytes(state: &AppState) -> u64 {
+    if state.r2_client.is_remote() {
+        match session_repository::sum_tracked_file_sizes(&state.db).await {
+            Ok(bytes) => bytes.max(0) as u64,
+            Err(err) => {
+                warn!(error = %err, "Upload service: Could not read tracked storage usage");
+                0
+            }
+        }
+    } else {
+        let root = state.r2_client.local_storage_root().to_path_buf();
+        tokio::task::spawn_blocking(move || dir_size_bytes(&root))
+            .await
+            .unwrap_or(0)
+    }
+}
+
+/// Recursively sums file sizes below `root`, ignoring unreadable entries.
+fn dir_size_bytes(root: &std::path::Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                stack.push(entry.path());
+            } else if file_type.is_file() {
+                if let Ok(meta) = entry.metadata() {
+                    total = total.saturating_add(meta.len());
+                }
+            }
+        }
+    }
+    total
+}
+
 fn validate_content_type(content_type: &str) -> Result<(), AppError> {
     let normalized = content_type
         .split(';')
@@ -541,5 +657,79 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(stored.as_deref(), Some(expected.as_str()));
+    }
+
+    fn session(
+        id: &str,
+        user: Uuid,
+        file_size: i64,
+        status: &str,
+        created_at: i64,
+        expires_at: i64,
+    ) -> UploadSession {
+        UploadSession {
+            id: id.to_string(),
+            user_id: user.to_string(),
+            object_key: format!("uploads/{id}.mp4"),
+            s3_upload_id: format!("s3-{id}"),
+            content_type: "video/mp4".to_string(),
+            file_size,
+            part_size: PART_SIZE_BYTES as i64,
+            part_count: 1,
+            status: status.to_string(),
+            created_at,
+            expires_at,
+        }
+    }
+
+    /// The quota guard counts completed uploads and still-valid in-flight
+    /// sessions, but not expired or aborted ones.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_tracked_storage_sums_only_relevant_sessions(pool: SqlitePool) {
+        let user = Uuid::new_v4();
+        seed_user(&pool, user, "Uploader").await;
+        let now = chrono::Utc::now().timestamp();
+
+        for s in [
+            session("completed", user, 100, "completed", now - 600, now - 300),
+            session("inflight", user, 200, "initiated", now - 10, now + 600),
+            session("expired", user, 400, "initiated", now - 600, now - 1),
+            session("aborted", user, 800, "aborted", now - 10, now + 600),
+        ] {
+            session_repository::insert_session(&pool, &s).await.unwrap();
+        }
+
+        assert_eq!(
+            session_repository::sum_tracked_file_sizes(&pool)
+                .await
+                .unwrap(),
+            300
+        );
+    }
+
+    /// The per-user upload limit counts only sessions from the last minute and
+    /// never other users.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_upload_rate_limit_counter_is_per_user_and_window(pool: SqlitePool) {
+        let user = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        seed_user(&pool, user, "Uploader").await;
+        seed_user(&pool, other, "Other").await;
+        let now = chrono::Utc::now().timestamp();
+
+        for s in [
+            session("recent", user, 1, "initiated", now - 5, now + 600),
+            session("old", user, 1, "completed", now - 120, now - 60),
+            session("other", other, 1, "initiated", now - 5, now + 600),
+        ] {
+            session_repository::insert_session(&pool, &s).await.unwrap();
+        }
+
+        assert_eq!(
+            session_repository::count_sessions_since(&pool, &user.to_string(), now - 60)
+                .await
+                .unwrap(),
+            1
+        );
     }
 }

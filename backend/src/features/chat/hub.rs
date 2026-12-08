@@ -18,10 +18,8 @@ use super::types::ServerFrame;
 const CHANNEL_CAPACITY: usize = 128;
 
 pub struct ChatHub {
-    // TODO: `users` grows one broadcast channel per user that ever
-    // subscribed and is never evicted; long-lived processes accumulate empty
-    // entries (and their senders). Add eviction of channels without receivers
-    // (e.g. on `send_to_user` returning 0 / when `receiver_count()` hits 0).
+    // Empty channels (no connected sockets) are evicted on each subscribe so
+    // long-lived processes do not accumulate senders for users that went away.
     users: Mutex<HashMap<Uuid, broadcast::Sender<ServerFrame>>>,
 }
 
@@ -41,6 +39,9 @@ impl ChatHub {
             .users
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Drop channels whose last receiver has disconnected before creating
+        // (or reusing) the entry for this subscriber.
+        users.retain(|_, sender| sender.receiver_count() > 0);
         users
             .entry(user_id)
             .or_insert_with(|| broadcast::channel(CHANNEL_CAPACITY).0)

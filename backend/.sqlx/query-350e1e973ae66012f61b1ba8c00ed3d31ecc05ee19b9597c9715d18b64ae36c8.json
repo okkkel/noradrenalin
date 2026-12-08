@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE upload_sessions\n        SET status = 'expired'\n        WHERE status = 'initiated' AND expires_at <= strftime('%s', 'now')\n        RETURNING id, object_key, s3_upload_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "object_key",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "object_key"
+          }
+        }
+      },
+      {
+        "name": "s3_upload_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_sessions",
+            "name": "s3_upload_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "350e1e973ae66012f61b1ba8c00ed3d31ecc05ee19b9597c9715d18b64ae36c8"
+}

@@ -5,6 +5,7 @@
 //! video lists. Reuses the in-memory database helpers from
 //! `features::interactions::tests`.
 
+#[cfg(feature = "moderation")]
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -15,7 +16,9 @@ use crate::features::auth::{password, service as auth_service};
 #[cfg(feature = "moderation")]
 use crate::features::interactions::tests::{FakeImageInspector, test_state_with_moderator};
 
-use crate::features::interactions::tests::{seed_user, test_config, test_env, test_pool};
+use crate::features::interactions::tests::{seed_user, test_env};
+#[cfg(feature = "moderation")]
+use crate::features::interactions::tests::{test_config, test_pool};
 use crate::features::users::error::UsersError;
 use crate::features::users::types::{
     AvatarPresignRequest, BannerPresignRequest, ChangePasswordRequest, DmPolicy,
@@ -431,8 +434,12 @@ async fn avatar_presign_validates_type_and_size_and_scopes_keys() {
         Some(format!("/api/users/me/avatar/local/{}", response.key).as_str())
     );
     assert!(response.public_url.contains(&response.key));
-    assert!(service::valid_avatar_key(&response.key, user));
-    assert!(!service::valid_avatar_key(&response.key, Uuid::new_v4()));
+    assert!(service::valid_user_media_key(&response.key, user, "avatars"));
+    assert!(!service::valid_user_media_key(
+        &response.key,
+        Uuid::new_v4(),
+        "avatars"
+    ));
 }
 
 #[tokio::test]
@@ -536,13 +543,13 @@ async fn banner_presign_validates_type_and_size_and_scopes_keys() {
         Some(format!("/api/users/me/banner/local/{}", response.key).as_str())
     );
     assert!(response.public_url.contains(&response.key));
-    assert!(service::valid_banner_key(&response.key, user));
+    assert!(service::valid_user_media_key(&response.key, user, "banners"));
     assert!(
-        !service::valid_banner_key(&response.key, Uuid::new_v4()),
+        !service::valid_user_media_key(&response.key, Uuid::new_v4(), "banners"),
         "banners are scoped to their owner"
     );
     assert!(
-        !service::valid_avatar_key(&response.key, user),
+        !service::valid_user_media_key(&response.key, user, "avatars"),
         "a banner key must never validate as an avatar key"
     );
 }
@@ -904,11 +911,13 @@ async fn delete_account_soft_deletes_and_hides_the_user() {
             .is_none(),
         "deleted users must resolve as 404"
     );
-    assert!(
-        !repository::active_user_exists(&state.db, &user)
+    let still_active: Option<String> =
+        sqlx::query_scalar("SELECT id FROM users WHERE id = ? AND deleted_at IS NULL")
+            .bind(&user)
+            .fetch_optional(&pool)
             .await
-            .expect("exists check"),
-    );
+            .expect("exists check");
+    assert!(still_active.is_none());
     assert!(matches!(
         service::get_user_videos(&state.db, &user, None, None).await,
         Err(UsersError::Api(AppError::NotFound(_)))

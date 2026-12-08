@@ -9,12 +9,15 @@ pub enum ProcessingError {
     #[error("FFmpeg execution error: {0}")]
     FfmpegError(String),
 
+    #[cfg_attr(not(feature = "moderation"), allow(dead_code))]
     #[error("AI moderation error: {0}")]
     ModerationError(String),
 
+    #[cfg_attr(not(feature = "moderation"), allow(dead_code))]
     #[error("AI moderation is unavailable: {0}")]
     ModerationUnavailable(String),
 
+    #[cfg_attr(not(feature = "moderation"), allow(dead_code))]
     #[error(
         "Content flagged by safety filter: {reason} (violence score: {violence_score:.2}, nsfw score: {nsfw_score:.2})"
     )]
@@ -29,9 +32,6 @@ pub enum ProcessingError {
 
     #[error("Video record not found: {0}")]
     NotFound(String),
-
-    #[error("Invalid video state: {0}")]
-    InvalidState(String),
 
     #[error("I/O error during video processing: {0}")]
     Io(#[from] std::io::Error),

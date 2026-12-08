@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../../core/auth/context/AuthContext';
 import { useTranslation } from '../../../core/i18n';
-import { Avatar, Badge, Button, Icon, Input, Modal, Select, Textarea, Toggle } from '../../../core/ui';
+import { Avatar, Button, Icon, Input, Modal, Select, Textarea, Toggle } from '../../../core/ui';
 import packageJson from '../../../../package.json';
 import {
   settingsService,
@@ -562,9 +562,6 @@ export function SettingsPage() {
           <SettingsSection
             id="notifications"
             title={t('settings.section.notifications')}
-            badge={
-              <Badge variant="outline" size="sm">{t('settings.notifications.soon')}</Badge>
-            }
             status={status.notifications}
             error={errors.notifications}
           >
@@ -578,6 +575,7 @@ export function SettingsPage() {
             >
               <Toggle
                 checked={settings.notifyPush}
+                disabled
                 onChange={(checked) => void updateSettings('notifications', { notifyPush: checked })}
                 ariaLabel={t('settings.notifications.push')}
               />
@@ -588,6 +586,7 @@ export function SettingsPage() {
             >
               <Toggle
                 checked={settings.notifyEmail}
+                disabled
                 onChange={(checked) => void updateSettings('notifications', { notifyEmail: checked })}
                 ariaLabel={t('settings.notifications.email')}
               />

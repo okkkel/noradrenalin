@@ -5,13 +5,6 @@ use tracing::warn;
 /// Base URL used for absolute share/deep links when `public_app_url` is unset.
 pub const DEFAULT_PUBLIC_APP_URL: &str = "http://localhost:5173";
 
-/// Weight of the recency term. Fixed in code: `core/config.rs` (frozen) only
-/// exposes the interaction weights + follow boost.
-pub const RECENCY_WEIGHT: f64 = 1.0;
-
-/// Weight of the viewer-interest match term. Fixed in code (see above).
-pub const INTEREST_WEIGHT: f64 = 1.0;
-
 /// Separator used with `GROUP_CONCAT` to encode tag lists in a single column.
 const TAG_SEPARATOR: char = '\u{1f}';
 

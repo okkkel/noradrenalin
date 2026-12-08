@@ -12,7 +12,7 @@ use crate::features::users::types::{
 };
 
 /// Validates ownership and format of an avatar/banner object key.
-fn valid_user_media_key(object_key: &str, user_id: Uuid, kind: &str) -> bool {
+pub(crate) fn valid_user_media_key(object_key: &str, user_id: Uuid, kind: &str) -> bool {
     let expected_prefix = format!("{kind}/{user_id}/");
     if object_key.len() > 256 || !object_key.starts_with(&expected_prefix) {
         return false;
@@ -24,16 +24,6 @@ fn valid_user_media_key(object_key: &str, user_id: Uuid, kind: &str) -> bool {
         && suffix.chars().all(|character| {
             character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
         })
-}
-
-/// Validates ownership and format of an avatar object key (`avatars/{user}/…`).
-pub fn valid_avatar_key(object_key: &str, user_id: Uuid) -> bool {
-    valid_user_media_key(object_key, user_id, "avatars")
-}
-
-/// Validates ownership and format of a banner object key (`banners/{user}/…`).
-pub fn valid_banner_key(object_key: &str, user_id: Uuid) -> bool {
-    valid_user_media_key(object_key, user_id, "banners")
 }
 
 /// Fields shared by the avatar/banner presign responses.

@@ -2,7 +2,6 @@ use uuid::Uuid;
 
 use super::messages::send_message;
 use super::receipts::{mark_delivered, mark_read};
-use super::super::error::ChatError;
 use super::super::types::{ClientFrame, ServerFrame};
 use crate::core::config::AppState;
 

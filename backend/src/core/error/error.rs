@@ -39,11 +39,21 @@ pub enum AppError {
     #[error("Bad request: {0}")]
     BadRequest(String),
 
+    /// Reserved for feature-level 409 mapping.
+    #[allow(dead_code)]
     #[error("Conflict: {0}")]
     Conflict(String),
 
     #[error("Unprocessable entity: {0}")]
     UnprocessableEntity(String),
+
+    /// The configured storage quota is exhausted (507 Insufficient Storage).
+    #[error("Insufficient storage: {0}")]
+    InsufficientStorage(String),
+
+    /// Client is sending requests faster than allowed (429 Too Many Requests).
+    #[error("Too many requests: {0}")]
+    TooManyRequests(String),
 
     // --- Unexpected / Anyhow ---
     #[error("Internal server error: {0}")]
@@ -65,7 +75,6 @@ impl AppError {
         match self {
             // --- 4xx: auth ---
             AppError::Auth(AuthError::InvalidToken(_)) => "invalid_token",
-            AppError::Auth(AuthError::TokenExpired) => "token_expired",
             AppError::Auth(AuthError::InvalidRefreshToken) => "invalid_refresh_token",
             AppError::Auth(AuthError::Forbidden) => "forbidden",
             AppError::Auth(AuthError::InvalidCredentials) => "invalid_credentials",
@@ -74,10 +83,8 @@ impl AppError {
             AppError::Upload(UploadError::InvalidPayload(_)) => "invalid_payload",
             AppError::Upload(UploadError::SessionNotFound) => "not_found",
             AppError::Upload(UploadError::SessionInvalid) => "session_invalid",
-            AppError::Upload(UploadError::FileTooLarge(_))
-            | AppError::Storage(StorageError::FileTooLarge(_)) => "payload_too_large",
-            AppError::Upload(UploadError::InvalidContentType(_))
-            | AppError::Storage(StorageError::InvalidFileType(_)) => "unsupported_content_type",
+            AppError::Upload(UploadError::FileTooLarge(_)) => "payload_too_large",
+            AppError::Upload(UploadError::InvalidContentType(_)) => "unsupported_content_type",
             AppError::Upload(UploadError::QueueFull) => "queue_full",
 
             // --- 4xx: processing / generic ---
@@ -87,6 +94,8 @@ impl AppError {
             AppError::BadRequest(_) => "bad_request",
             AppError::Conflict(_) => "conflict",
             AppError::UnprocessableEntity(_) => "unprocessable_entity",
+            AppError::InsufficientStorage(_) => "insufficient_storage",
+            AppError::TooManyRequests(_) => "too_many_requests",
             // --- 5xx: never leak details, only the coarse code ---
             AppError::Auth(AuthError::SystemTime(_))
             | AppError::Upload(UploadError::Serialization(_))
@@ -107,9 +116,6 @@ impl IntoResponse for AppError {
             // --- 1. Client-Side HTTP Errors (4xx) ---
             AppError::Auth(AuthError::InvalidToken(err)) => {
                 (StatusCode::UNAUTHORIZED, err.to_string())
-            }
-            AppError::Auth(AuthError::TokenExpired) => {
-                (StatusCode::UNAUTHORIZED, "Token has expired".to_string())
             }
             AppError::Auth(AuthError::InvalidRefreshToken) => (
                 StatusCode::UNAUTHORIZED,
@@ -147,15 +153,6 @@ impl IntoResponse for AppError {
                 "Processing queue is full, try again later".to_string(),
             ),
 
-            AppError::Storage(StorageError::FileTooLarge(max_mb)) => (
-                StatusCode::PAYLOAD_TOO_LARGE,
-                format!("File size exceeds maximum limit of {max_mb} MB"),
-            ),
-            AppError::Storage(StorageError::InvalidFileType(fmt)) => (
-                StatusCode::BAD_REQUEST,
-                format!("File type '{fmt}' is not supported"),
-            ),
-
             AppError::Processing(ProcessingError::ContentFlagged { reason, .. }) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("Content rejected: {reason}"),
@@ -170,6 +167,12 @@ impl IntoResponse for AppError {
             AppError::Conflict(message) => (StatusCode::CONFLICT, message.clone()),
             AppError::UnprocessableEntity(message) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, message.clone())
+            }
+            AppError::InsufficientStorage(message) => {
+                (StatusCode::INSUFFICIENT_STORAGE, message.clone())
+            }
+            AppError::TooManyRequests(message) => {
+                (StatusCode::TOO_MANY_REQUESTS, message.clone())
             }
 
             // --- 2. Technical / Server Errors (500) ---
@@ -242,10 +245,6 @@ mod tests {
         let (status, body) = body_of(AppError::Auth(AuthError::Forbidden)).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(body["code"], "forbidden");
-
-        let (status, body) = body_of(AppError::Auth(AuthError::TokenExpired)).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-        assert_eq!(body["code"], "token_expired");
     }
 
     #[tokio::test]

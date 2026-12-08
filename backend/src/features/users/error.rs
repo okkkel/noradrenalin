@@ -5,7 +5,8 @@ use axum::{
 };
 use serde_json::json;
 
-use crate::core::error::{AppError, AuthError};
+use crate::core::error::AppError;
+use crate::core::types::IMAGE_REJECTION_CODE;
 
 /// Feature-local error type of the users feature.
 ///
@@ -27,6 +28,7 @@ pub enum UsersError {
     /// Uploaded avatar/banner exceeds the size limit (413).
     FileTooLarge(u32),
     /// Uploaded image was flagged by moderation (422, frozen contract body).
+    #[cfg_attr(not(feature = "moderation"), allow(dead_code))]
     ModerationRejected,
 }
 
@@ -73,7 +75,7 @@ impl std::fmt::Display for UsersError {
             Self::FileTooLarge(max_mb) => {
                 write!(f, "File size exceeds maximum limit of {max_mb} MB")
             }
-            Self::ModerationRejected => write!(f, "image_rejected"),
+            Self::ModerationRejected => write!(f, "{IMAGE_REJECTION_CODE}"),
         }
     }
 }
@@ -101,7 +103,7 @@ impl IntoResponse for UsersError {
                 .into_response(),
             Self::ModerationRejected => (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "error": "image_rejected" })),
+                Json(json!({ "error": IMAGE_REJECTION_CODE })),
             )
                 .into_response(),
         }

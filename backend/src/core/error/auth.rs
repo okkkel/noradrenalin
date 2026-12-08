@@ -5,9 +5,6 @@ pub enum AuthError {
     #[error("Invalid ID token: {0}")]
     InvalidToken(String),
 
-    #[error("Token has expired")]
-    TokenExpired,
-
     #[error("Access forbidden")]
     Forbidden,
 

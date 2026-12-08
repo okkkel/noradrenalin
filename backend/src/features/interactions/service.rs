@@ -48,10 +48,34 @@ pub async fn toggle_reaction(
     reaction: Reaction,
     active: bool,
 ) -> Result<ReactionResponse, AppError> {
+    // Only a newly activated like notifies the creator; repeated idempotent
+    // likes must not spam the inbox.
+    let notify_like = reaction == Reaction::Like
+        && active
+        && match repository::get_stats(&state.db, video_id, &user_id.to_string()).await {
+            Ok(Some(stats)) => !stats.liked,
+            Ok(None) => false,
+            Err(error) => {
+                tracing::warn!(error = %error, video_id = %video_id, "like notification pre-check failed");
+                false
+            }
+        };
+
     let stats =
         repository::set_reaction(&state.db, video_id, &user_id.to_string(), reaction, active)
             .await?
             .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    if notify_like {
+        crate::features::notifications::service::notify_video_creator(
+            state,
+            video_id,
+            &user_id.to_string(),
+            "like",
+            None,
+        )
+        .await;
+    }
 
     Ok(stats.reaction_response())
 }

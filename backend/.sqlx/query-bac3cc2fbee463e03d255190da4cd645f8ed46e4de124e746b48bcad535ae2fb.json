@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT c.id AS \"id!\"\n        FROM conversations c\n        JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = ?\n        ORDER BY c.created_at DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bac3cc2fbee463e03d255190da4cd645f8ed46e4de124e746b48bcad535ae2fb"
+}

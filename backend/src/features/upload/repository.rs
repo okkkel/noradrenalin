@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::core::types::Video;
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::SqliteConnection;
 
 /// Normalizes one hashtag following the frozen `video_tags` convention:
 /// trim, lowercase, strip leading `#`, drop empty values.
@@ -29,17 +29,11 @@ pub fn normalize_hashtags(raw: &[String]) -> Vec<String> {
     result
 }
 
-/// Inserts the video row plus its normalized `video_tags` rows.
+/// Inserts the video row plus its normalized `video_tags` rows inside a
+/// caller-provided transaction.
 ///
 /// `video_tags` is the source of truth for feed score/trends/user interests
 /// (agent A reads it, agent C writes it on upload — wave-0 contract).
-pub async fn insert_video(pool: &SqlitePool, video: &Video) -> Result<(), sqlx::Error> {
-    let mut tx = crate::core::db::begin_write(pool).await?;
-    insert_video_conn(&mut tx, video).await?;
-    tx.commit().await
-}
-
-/// Same as [`insert_video`] but inside a caller-provided transaction.
 pub async fn insert_video_conn(
     conn: &mut SqliteConnection,
     video: &Video,

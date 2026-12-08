@@ -164,6 +164,28 @@ async fn apply_interest_delta(
     }
 }
 
+/// Removes telemetry events older than `older_than_days` days.
+///
+/// Returns the number of deleted rows.
+#[instrument(skip(pool))]
+pub async fn prune_old_telemetry(
+    pool: &SqlitePool,
+    older_than_days: i64,
+) -> Result<u64, sqlx::Error> {
+    let modifier = format!("-{} days", older_than_days);
+    let result = sqlx::query(
+        r#"
+        DELETE FROM telemetry_events
+        WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)
+        "#,
+    )
+    .bind(modifier)
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected())
+}
+
 /// Returns `watch_time_ms / (duration_seconds * 1000)` for a video, or `None`
 /// when the video is gone or has no known duration.
 async fn watch_completion_ratio(

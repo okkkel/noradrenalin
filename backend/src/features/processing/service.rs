@@ -17,6 +17,8 @@ use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
 /// its error message and event history survives (no video FK cascade), so the
 /// uploader keeps a readable rejection reason. Purge failures are logged but
 /// do not change the rejection outcome; the startup sweep retries them.
+// Only the moderation path (and its tests) reject videos today.
+#[cfg_attr(not(feature = "moderation"), allow(dead_code))]
 async fn reject_video(
     state: &AppState,
     video_id: Uuid,
@@ -105,6 +107,7 @@ pub async fn process_video_pipeline(
     let temp_dir = tempfile::tempdir()?;
     let work_path = temp_dir.path();
     let raw_download_path = work_path.join("raw_input.mp4");
+    #[cfg(feature = "moderation")]
     let frames_dir = work_path.join("frames");
     let hls_output_dir = work_path.join("hls");
 

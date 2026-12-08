@@ -2,7 +2,7 @@ use sqlx::SqlitePool;
 
 use crate::core::config::Config;
 use crate::core::error::AppError;
-use crate::features::content::repository::{self, FeedWeights, ScoreCursor};
+use crate::features::content::repository::{self, ScoreCursor};
 use crate::features::content::types::{
     DiscoverSearchQuery, FeedMode, FeedQuery, FeedResponse, FeedVideo, TrendItem, TrendsQuery,
     TrendsResponse,
@@ -39,7 +39,6 @@ pub async fn get_feed(
         .limit
         .unwrap_or(DEFAULT_FEED_LIMIT)
         .clamp(1, MAX_FEED_LIMIT);
-    let weights = weights_from(config);
     let share_base = share_base(config);
 
     let now = chrono::Utc::now().timestamp();
@@ -58,13 +57,78 @@ pub async fn get_feed(
         pool,
         viewer_id,
         following_only,
-        weights,
         ref_ts,
         cursor.as_ref(),
         &share_base,
         limit + 1,
     )
     .await?;
+
+    // Re-ranking stage (TikTok-style): diversity (max 2 per creator) +
+    // exploration (epsilon-greedy: every 5th slot from long-tail).
+    let max_score = entries.first().map(|e| e.score).unwrap_or(1.0);
+    let long_tail_threshold = max_score * 0.3;
+    let long_tail: Vec<usize> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.score >= long_tail_threshold)
+        .map(|(i, _)| i)
+        .collect();
+
+    let mut reranked: Vec<repository::ScoredFeedVideo> = Vec::with_capacity(entries.len());
+    let mut creator_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    let mut used: std::collections::HashSet<usize> = std::collections::HashSet::new();
+
+    // Simple deterministic pseudo-random for exploration slot selection.
+    let seed = viewer_id.bytes().fold(0u64, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u64)) as usize;
+
+    let mut i = 0;
+    while reranked.len() < entries.len() && i < entries.len() * 2 {
+        // Exploration slot: every 5th position (0-indexed: 4, 9, 14, ...)
+        if reranked.len() > 0 && (reranked.len() + 1) % 5 == 0 && !long_tail.is_empty() {
+            // Pick from long-tail deterministically
+            let idx = (seed + reranked.len() * 7) % long_tail.len();
+            let candidate_idx = long_tail[idx];
+            if !used.contains(&candidate_idx) {
+                let creator = &entries[candidate_idx].video.author.id;
+                let count = creator_counts.get(creator).copied().unwrap_or(0);
+                if count < 2 {
+                    used.insert(candidate_idx);
+                    *creator_counts.entry(creator.clone()).or_insert(0) += 1;
+                    reranked.push(entries[candidate_idx].clone());
+                    i += 1;
+                    continue;
+                }
+            }
+        }
+
+        // Normal: pick next best not used, respecting diversity
+        let mut found = false;
+        for (j, entry) in entries.iter().enumerate() {
+            if used.contains(&j) {
+                continue;
+            }
+            let creator = &entry.video.author.id;
+            let count = creator_counts.get(creator).copied().unwrap_or(0);
+            if count >= 2 {
+                continue;
+            }
+            used.insert(j);
+            *creator_counts.entry(creator.clone()).or_insert(0) += 1;
+            reranked.push(entry.clone());
+            found = true;
+            break;
+        }
+        if !found {
+            // No more eligible entries
+            break;
+        }
+        i += 1;
+    }
+
+    // Replace entries with reranked
+    entries = reranked;
 
     let next_cursor = if entries.len() as i64 > limit {
         entries.pop();
@@ -92,7 +156,6 @@ pub async fn get_discover(
         pool,
         viewer_id,
         false,
-        weights_from(config),
         ref_ts,
         None,
         &share_base(config),
@@ -167,16 +230,6 @@ pub async fn get_trends(pool: &SqlitePool, query: TrendsQuery) -> Result<TrendsR
         repository::get_trending_tags(pool, since_ts, TRENDS_LIMIT).await?;
 
     Ok(TrendsResponse { trends })
-}
-
-/// Feed weights from config; recency/interest weights are code constants.
-fn weights_from(config: &Config) -> FeedWeights {
-    FeedWeights {
-        like: config.feed_w_like,
-        watch: config.feed_w_watch,
-        share: config.feed_w_share,
-        follow: config.follow_boost,
-    }
 }
 
 /// Absolute share-link base URL (fallback + one-time warn in the repository).

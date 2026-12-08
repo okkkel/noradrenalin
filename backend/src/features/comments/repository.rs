@@ -65,7 +65,6 @@ fn format_created_at(created_at: i64) -> String {
 /// Comment metadata needed for ownership and parent validation.
 #[derive(Debug, Clone)]
 pub struct CommentMeta {
-    pub id: String,
     pub video_id: String,
     pub user_id: String,
     pub status: String,
@@ -116,14 +115,13 @@ pub async fn find_comment_meta(
     comment_id: &str,
 ) -> Result<Option<CommentMeta>, sqlx::Error> {
     let row = sqlx::query!(
-        r#"SELECT id as "id!", video_id, user_id, status FROM comments WHERE id = ?"#,
+        r#"SELECT video_id, user_id, status FROM comments WHERE id = ?"#,
         comment_id
     )
     .fetch_optional(pool)
     .await?;
 
     Ok(row.map(|row| CommentMeta {
-        id: row.id,
         video_id: row.video_id,
         user_id: row.user_id,
         status: row.status,

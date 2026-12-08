@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT id AS \"id!\", video_id, user_id, status, error_message\n        FROM upload_jobs\n        WHERE id = ? OR video_id = ?\n        ORDER BY created_at DESC\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "video_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_jobs",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "name": "user_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_jobs",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_jobs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "error_message",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "upload_jobs",
+            "name": "error_message"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "6066d7a3ff88a60f19924e39ceb03f23439e194883bcefe911c68faffe55073e"
+}

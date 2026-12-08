@@ -3,9 +3,12 @@
  * Single source of truth for all environment-dependent values.
  */
 export const config = {
-  /** Base URL for API requests (proxied via Vite in dev, direct in prod) */
+  /**
+   * Optional API origin (VITE_API_URL). Empty by default: requests stay
+   * relative and go through the Vite proxy in dev / nginx in production.
+   */
   api: {
-    baseUrl: import.meta.env.VITE_API_URL ?? 'http://localhost:8000',
+    baseUrl: (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, ''),
   },
 
   /** Authentication configuration */

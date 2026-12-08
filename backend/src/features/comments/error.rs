@@ -6,6 +6,7 @@ use axum::{
 use serde_json::json;
 
 use crate::core::error::AppError;
+use crate::core::types::IMAGE_REJECTION_CODE;
 
 /// Error type for comment handlers.
 ///
@@ -18,6 +19,7 @@ pub enum CommentError {
     /// Standard application error.
     Api(AppError),
     /// The uploaded comment image was rejected by moderation (fail closed).
+    #[cfg_attr(not(feature = "moderation"), allow(dead_code))]
     ImageRejected,
 }
 
@@ -56,7 +58,7 @@ impl IntoResponse for CommentError {
             Self::Api(error) => error.into_response(),
             Self::ImageRejected => (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "error": "image_rejected" })),
+                Json(json!({ "error": IMAGE_REJECTION_CODE })),
             )
                 .into_response(),
         }

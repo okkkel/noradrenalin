@@ -272,12 +272,28 @@ See `README.md` updates. Key corrections:
 
 ⏳ Still open (architectural, larger scope): B8 (AppState split — documented, deferred), B9 (unify error enums — partial, users migrated), B10 (layering — complete for handlers), B13 (global state — documented limitation), B17 (god modules — partial, 4 modules split), B18 (DI — partial, auth trait; pattern established), F9 (state mgmt — partial, full chat reducer; singletons remain).
 
+## Feed Ranking Algorithm (implemented)
+
+TikTok-style, stats-based, no ML/LLM. Three stages + periodic batch:
+
+1. **Candidate Generation** (SQL, per request): recent videos (7 days), not seen, public, ready.
+2. **Scoring** (SQL, per request, uses pre-computed `video_scores`):
+   `score = 0.30*recency + 0.25*quality + 0.20*interest_match + 0.15*trending + 0.10*follow_boost`
+   where quality (Bayesian smoothing), completion, trending (velocity) are pre-computed.
+3. **Re-Ranking** (in-memory, per request): diversity (max 2 per creator) + exploration (epsilon-greedy, every 5th slot from long-tail).
+
+**Periodic batch** (every 5 min, background worker): recomputes `video_scores` for all ready public videos, prunes telemetry >30 days.
+
+**New table:** `video_scores` (video_id PK, quality_score, completion_score, trending_score, updated_at).
+**New files:** `content/repository/scoring.rs` (repository), batch job in `processing/worker.rs`.
+**Modified:** `content/repository/feed.rs` (uses pre-computed scores), `content/service.rs` (re-ranking).
+
 ✅ Additional items completed in this wave:
 - B18 (partial): `AuthRepository` trait + `impl for SqlitePool` + migrated `authenticate_google_user`/`authenticate_admin_user` to accept `&dyn AuthRepository`. Pattern established for other features.
 - F9 (partial): All chat state slices consolidated into `chatReducer` (no remaining `useState` in `useChat`); reducer is pure and unit-testable. Module singletons (`unreadEvents`) remain as follow-up.
 
 ✅ Additional items completed in this wave:
-- D1: Major version bumps complete — react-router-dom 7, tailwindcss 4, typescript 7, utoipa 6, jsonwebtoken 11. Migration (tailwind config, postcss removal) done.
+- D1: Major version bumps complete — react-router-dom 7, tailwindcss 4, TypeScript 6 (TS 7 blocked by typescript-eslint), utoipa 6, jsonwebtoken 11. Migration (tailwind config, postcss removal) done.
 
 ✅ Additional items completed in this wave:
 - D6 (partial): Added zod; validated TokenResponse in authApi (demonstrates the pattern).
@@ -303,6 +319,35 @@ See `README.md` updates. Key corrections:
 - F1 (extended): friends/interactions/comments/saveApi migrated to shared apiClient.
 - F8: FollowButton + saveApi moved to core/feature api layer.
 - F10: Added 17 tests (api-client 13, AuthContext 4); total 410.
+
+## Final production-readiness pass
+
+✅ Completed after the waves above:
+
+- **Notifications are real, not a mock:** new backend feature
+  (`notifications` table, list/unread/mark-read/read-all endpoints, hooks for
+  likes, comments, mentions, follows, friend requests), plus a frontend page,
+  sidebar badge and settings wiring. Push/e-mail remain intentionally disabled
+  and are marked as such in the UI.
+- **First-run welcome screen** before the login screen (`WelcomeScreen`,
+  dismissed state in `localStorage`), with real product copy in en/de.
+- **`/live` is no longer a `MockPage`:** dedicated page explains the state and
+  routes to the feed/discover, so no route renders a placeholder.
+- **Dead code removed:** zero `cargo check` warnings (default and
+  `--no-default-features`), unused hooks/imports/fields deleted, chat hub
+  channel eviction implemented.
+- **Storage guardrails:** `STORAGE_QUOTA_MB`, `UPLOAD_RATE_LIMIT_PER_MINUTE`,
+  `UPLOAD_SESSION_TTL_MINUTES`, automatic abort of stale multipart uploads and
+  exact 507/429 error mapping. Ranking/maintenance intervals are now regular
+  config values instead of ad-hoc environment reads.
+- **Notifications OpenAPI paths** and offline `.sqlx` cache regenerated.
+- **Tooling:** TypeScript pinned to `~6.0.3` (typescript-eslint does not support
+  TS 7 yet); `npm run lint` is green again.
+- **F12:** the API client now reads `config.api.baseUrl`; `frontend/.env.example`
+  documents `VITE_BACKEND_URL`, `VITE_API_URL`, `VITE_GOOGLE_CLIENT_ID` and
+  `VITE_ENABLE_ADMIN_LOGIN`; the unused mock-feed flag is gone.
+- **Verification:** backend 213 tests passed / 1 ignored (default features),
+  frontend 423 tests passed, `tsc -b` + production build green.
 
 ## Recommended execution order
 

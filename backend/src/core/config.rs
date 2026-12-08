@@ -20,6 +20,31 @@ pub struct Config {
     pub upload_dir: PathBuf,
 
     pub max_file_size_mb: u32,
+
+    /// Hard cap for stored media in MiB (`0` = unlimited). Checked before a
+    /// new upload session is created. Protects the R2 free tier (10 GB) or the
+    /// local disk. Recommended: `9000` for R2, ~80 % of free disk locally.
+    #[serde(default)]
+    pub storage_quota_mb: u64,
+
+    /// Maximum upload initiations per user per minute (`0` = unlimited).
+    /// Limits Class A write operations and abuse; applies per authenticated
+    /// user, so it also works behind a reverse proxy.
+    #[serde(default = "default_upload_rate_limit_per_minute")]
+    pub upload_rate_limit_per_minute: u32,
+
+    /// Lifetime of a multipart upload session in minutes (default 60).
+    #[serde(default = "default_upload_session_ttl_minutes")]
+    pub upload_session_ttl_minutes: u64,
+
+    /// Days after which telemetry events are pruned (default 30).
+    #[serde(default = "default_telemetry_retention_days")]
+    pub telemetry_retention_days: i64,
+
+    /// Interval of the background video-score recomputation in seconds.
+    #[serde(default = "default_video_score_interval_secs")]
+    pub video_score_recompute_interval_secs: u64,
+
     pub google_client_id: String,
     pub jwt_access_expiration_minutes: u64,
     pub jwt_refresh_expiration_days: u64,
@@ -65,7 +90,9 @@ pub struct Config {
     #[serde(default)]
     pub moderation_allow_fallback: bool,
 
-    // Feed scoring weights (consumed by the feed ranking in wave 1)
+    // Legacy feed scoring weights. Kept for config compatibility, but the
+    // ranking formula in `content/repository/feed.rs` is now fixed in SQL and
+    // does not apply these fields.
     #[serde(default = "default_feed_w_like")]
     pub feed_w_like: f64,
     #[serde(default = "default_feed_w_watch")]
@@ -128,6 +155,22 @@ fn default_follow_boost() -> f64 {
 
 fn default_sse_keepalive_secs() -> u64 {
     15
+}
+
+fn default_upload_session_ttl_minutes() -> u64 {
+    60
+}
+
+fn default_upload_rate_limit_per_minute() -> u32 {
+    10
+}
+
+fn default_telemetry_retention_days() -> i64 {
+    30
+}
+
+fn default_video_score_interval_secs() -> u64 {
+    300
 }
 
 impl std::fmt::Debug for Config {
@@ -270,6 +313,11 @@ impl Config {
             .set_default("host", "0.0.0.0")?
             .set_default("port", 8000)?
             .set_default("max_file_size_mb", 100)?
+            .set_default("storage_quota_mb", 0)?
+            .set_default("upload_rate_limit_per_minute", 10)?
+            .set_default("upload_session_ttl_minutes", 60)?
+            .set_default("telemetry_retention_days", 30)?
+            .set_default("video_score_recompute_interval_secs", 300)?
             .set_default("cookie_secure", false)?
             .set_default("admin_login_enabled", false)?
             .set_default("r2_bucket_name", "swipe-videos")?

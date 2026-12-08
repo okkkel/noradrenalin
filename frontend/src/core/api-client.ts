@@ -1,8 +1,10 @@
 import type { ApiResult } from './types';
 import { logger } from './logger';
+import { config } from '../config';
 
-// Optional direct API base (VITE_API_URL). Empty in dev so Vite's proxy handles /api.
-const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+// Optional direct API origin (VITE_API_URL), sourced from the central config.
+// Empty in dev so Vite's proxy handles /api, and in production so nginx does.
+const API_BASE = config.api.baseUrl;
 const REFRESH_PATH = `${API_BASE}/api/auth/refresh`;
 let refreshPromise: Promise<boolean> | null = null;
 let onAuthFailure: (() => void) | null = null;

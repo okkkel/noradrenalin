@@ -9,6 +9,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { getUnreadCount } from '../api';
+import { UnreadProvider } from '../UnreadProvider';
 import { NavBadge } from './NavBadge';
 
 // Vitest globals are disabled, so @testing-library's auto-cleanup is not
@@ -24,7 +25,9 @@ const api = vi.mocked(getUnreadCount);
 function renderBadge() {
   return render(
     <MemoryRouter>
-      <NavBadge />
+      <UnreadProvider>
+        <NavBadge />
+      </UnreadProvider>
     </MemoryRouter>,
   );
 }

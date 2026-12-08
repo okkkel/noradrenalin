@@ -430,7 +430,7 @@ async fn language_activation_respects_default_guard() {
 
 #[tokio::test]
 async fn catalog_import_is_idempotent_and_never_overwrites_db_values() {
-    let (state, pool) = test_env().await;
+    let (_state, pool) = test_env().await;
     seed_translation(&pool, "nav.for_you", "de", "DB-Wert").await;
 
     let mut catalog = Catalog::new();

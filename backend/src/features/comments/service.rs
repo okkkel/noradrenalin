@@ -279,6 +279,25 @@ pub async fn create_comment(
 
     tx.commit().await?;
 
+    // Notification generation is best-effort and happens after the comment is
+    // durably stored, so a notification failure can never undo the comment.
+    crate::features::notifications::service::notify_video_creator(
+        state,
+        video_id,
+        &author_id,
+        "comment",
+        Some(&comment_id),
+    )
+    .await;
+    crate::features::notifications::service::notify_mentions(
+        state,
+        &mentioned_user_ids,
+        &author_id,
+        video_id,
+        &comment_id,
+    )
+    .await;
+
     tracing::info!(
         comment_id = %comment_id,
         video_id = %video_id,

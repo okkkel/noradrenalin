@@ -147,17 +147,25 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('combobox', { name: 'App language' })).toBeTruthy();
   });
 
-  it('marks the notification toggles as not delivered yet', async () => {
+  it('disables undelivered channels but keeps mention settings active', async () => {
     settingsApi.fetchSettings.mockResolvedValue(defaultSettings);
     profileApi.fetchMyProfile.mockResolvedValue(profile);
 
     render(<SettingsPage />);
 
     const section = await screen.findByRole('region', { name: 'Notifications' });
-    expect(within(section).getByText('Coming soon')).toBeTruthy();
-    expect(within(section).getByText(/does not send notifications yet/i)).toBeTruthy();
-    // The toggles stay functional (selection is persisted).
-    expect(within(section).getByRole('switch', { name: 'Push notifications' })).toBeTruthy();
+    expect(within(section).getByText(/in-app notifications are active/i)).toBeTruthy();
+    // Push and email are not delivered yet, so their toggles are disabled.
+    expect(
+      (within(section).getByRole('switch', { name: 'Push notifications' }) as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect(
+      (within(section).getByRole('switch', { name: 'Email notifications' }) as HTMLInputElement).disabled,
+    ).toBe(true);
+    // Mentions drive real in-app notifications and stay editable.
+    expect(
+      (within(section).getByRole('switch', { name: 'Mentions and tags' }) as HTMLInputElement).disabled,
+    ).toBe(false);
   });
 
   it('changes the password for password-based accounts', async () => {

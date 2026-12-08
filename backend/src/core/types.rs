@@ -2,6 +2,13 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+/// Frozen machine-readable code of the `422` image-moderation rejection body.
+///
+/// Lives outside the feature-gated `core::moderation` module so every feature
+/// (users, comments, …) can emit the same contract string with or without the
+/// `moderation` feature enabled.
+pub const IMAGE_REJECTION_CODE: &str = "image_rejected";
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VideoStatus {

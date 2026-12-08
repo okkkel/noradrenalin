@@ -112,7 +112,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     // 6. Start background video processing worker and recovery task
-    features::processing::worker::start_processing_worker(state.clone(), rx, tx.clone());
+    let _scoring_handle = features::processing::worker::start_processing_worker(state.clone(), rx, tx.clone());
 
     let public_media_dir = state.config.storage_dir.join("videos");
     let public_avatars_dir = state.config.storage_dir.join("avatars");

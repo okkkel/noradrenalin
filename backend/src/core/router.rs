@@ -6,12 +6,14 @@ use axum::middleware::from_fn;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use std::sync::Arc;
+#[cfg(feature = "swagger")]
 use utoipa::OpenApi;
 #[cfg(feature = "swagger")]
 use utoipa_swagger_ui::SwaggerUi;
 
 use crate::core::config::AppState;
 use crate::core::middleware::require_jwt;
+#[cfg(feature = "swagger")]
 use crate::core::openapi::ApiDoc;
 
 /// Builds the application router without state (pure wiring).
@@ -71,6 +73,10 @@ pub fn build_app_router() -> Router {
         )
         .nest("/api/feed", crate::features::content::router())
         .nest("/api/i18n", crate::features::i18n::admin_router())
+        .nest(
+            "/api/notifications",
+            crate::features::notifications::router(),
+        )
         .nest("/api/telemetry", crate::features::telemetry::router())
         .nest("/api/users", crate::features::users::router());
 
@@ -107,6 +113,11 @@ mod tests {
             storage_dir: PathBuf::from("/tmp/storage"),
             upload_dir: PathBuf::from("/tmp/uploads"),
             max_file_size_mb: 50,
+            storage_quota_mb: 0,
+            upload_rate_limit_per_minute: 0,
+            upload_session_ttl_minutes: 60,
+            telemetry_retention_days: 30,
+            video_score_recompute_interval_secs: 300,
             google_client_id: "test-client-id".to_string(),
             jwt_access_expiration_minutes: 15,
             jwt_refresh_expiration_days: 30,
@@ -213,6 +224,8 @@ mod tests {
             "/api/videos/00000000-0000-0000-0000-000000000000/stats", // interactions
             "/api/uploads/some-id/events",                            // upload jobs
             "/api/chat/conversations",                                // chat
+            "/api/notifications",                                     // notifications
+            "/api/notifications/unread-count",                        // notifications
         ] {
             let status = get_status(&app, uri).await;
             assert!(

@@ -22,6 +22,7 @@ import {
   setIdentityForTests,
 } from '../features/chat/e2e';
 import { fetchConversations, fetchMessages, fetchUserPublicKey, getConversation } from '../features/chat/api';
+import { UnreadProvider } from '../features/chat/UnreadProvider';
 import { MessagesPage } from './MessagesPage';
 
 afterEach(() => {
@@ -93,10 +94,12 @@ const incomingMessage = {
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/messages/c9']}>
-      <Routes>
-        <Route path="/messages" element={<MessagesPage />} />
-        <Route path="/messages/:conversationId" element={<MessagesPage />} />
-      </Routes>
+      <UnreadProvider>
+        <Routes>
+          <Route path="/messages" element={<MessagesPage />} />
+          <Route path="/messages/:conversationId" element={<MessagesPage />} />
+        </Routes>
+      </UnreadProvider>
     </MemoryRouter>,
   );
 }

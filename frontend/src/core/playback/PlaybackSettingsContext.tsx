@@ -123,7 +123,7 @@ function usePlaybackSettingsState(): UsePlaybackSettingsReturn {
   return { settings, loaded, refresh };
 }
 
-export interface PlaybackSettingsContextValue extends UsePlaybackSettingsReturn {}
+export type PlaybackSettingsContextValue = UsePlaybackSettingsReturn;
 
 export const PlaybackSettingsContext = createContext<PlaybackSettingsContextValue | null>(null);
 

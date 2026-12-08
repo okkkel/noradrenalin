@@ -5,8 +5,11 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+use crate::features::content::repository::recompute_video_scores;
 use crate::features::processing::service::process_video_pipeline;
+use crate::features::telemetry::repository::prune_old_telemetry;
 use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
+use crate::features::upload::service::cleanup_expired_sessions;
 
 /// Delay before the startup recovery sweep runs, so the HTTP server and DB
 /// pool are fully initialised first.
@@ -33,7 +36,7 @@ pub fn start_processing_worker(
     state: AppState,
     mut rx: mpsc::Receiver<Uuid>,
     tx: mpsc::Sender<Uuid>,
-) {
+) -> tokio::task::JoinHandle<()> {
     let state_for_worker = state.clone();
 
     // 1. Main background processing loop
@@ -184,6 +187,34 @@ pub fn start_processing_worker(
             }
         }
     });
+
+    // 3. Periodic scoring + telemetry pruning task. Runs independently of the
+    //    processing queue so it never blocks video processing.
+    let scoring_state = state.clone();
+    let interval_secs = scoring_state.config.video_score_recompute_interval_secs;
+    let prune_days = scoring_state.config.telemetry_retention_days;
+
+    tokio::spawn(async move {
+        info!("Background video scoring task started");
+        let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(interval_secs));
+        loop {
+            interval.tick().await;
+            if let Err(err) = recompute_video_scores(&scoring_state.db).await {
+                warn!(error = %err, "Failed to recompute video scores");
+            } else {
+                debug!("Recomputed video scores");
+            }
+            match prune_old_telemetry(&scoring_state.db, prune_days).await {
+                Ok(pruned) => {
+                    if pruned > 0 {
+                        info!(pruned = %pruned, "Pruned old telemetry events");
+                    }
+                }
+                Err(err) => warn!(error = %err, "Failed to prune old telemetry"),
+            }
+            cleanup_expired_sessions(&scoring_state).await;
+        }
+    })
 }
 
 /// Repairs stored media URLs of `ready` videos for the local storage fallback.

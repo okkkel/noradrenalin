@@ -3,29 +3,7 @@ use tracing::{debug, instrument};
 
 use crate::features::content::types::{FeedVideo, VideoAuthor};
 
-use super::common::{
-    INTEREST_WEIGHT, RECENCY_WEIGHT, build_share_url, format_created_at, split_tags,
-};
-
-/// Ranking weights of the score feed, sourced from `Config` in the service.
-#[derive(Debug, Clone, Copy)]
-pub struct FeedWeights {
-    pub like: f64,
-    pub watch: f64,
-    pub share: f64,
-    pub follow: f64,
-}
-
-impl Default for FeedWeights {
-    fn default() -> Self {
-        Self {
-            like: 1.0,
-            watch: 1.5,
-            share: 2.0,
-            follow: 0.75,
-        }
-    }
-}
+use super::common::{build_share_url, format_created_at, split_tags};
 
 /// Frozen keyset cursor of the score feed: `"<ref_ts>:<score>:<video_id>"`.
 ///
@@ -41,7 +19,7 @@ pub struct ScoreCursor {
 }
 
 /// A ranked feed entry: video DTO plus the computed score for the next cursor.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ScoredFeedVideo {
     pub video: FeedVideo,
     pub score: f64,
@@ -119,12 +97,11 @@ impl RankedRow {
 /// - Top-5 private accounts: videos of `private_account = 1` creators are only
 ///   included for the creator itself and approved followers.
 /// - Tags come from `video_tags` (never JSON1); counters from `video_stats`.
-#[instrument(skip(pool, weights, cursor))]
+#[instrument(skip(pool, cursor))]
 pub async fn get_ranked_feed(
     pool: &SqlitePool,
     viewer_id: &str,
     following_only: bool,
-    weights: FeedWeights,
     ref_ts: i64,
     cursor: Option<&ScoreCursor>,
     share_base: &str,
@@ -174,16 +151,13 @@ pub async fn get_ranked_feed(
                     WHERE ui.user_id = ?
                 ), 0) AS interest_match,
                 (1.0 / (1.0 + MAX(? - v.created_at, 0) / 3600.0)) AS recency,
-                (COALESCE(vs.like_count, 0) * 1.0 / MAX(COALESCE(vs.view_count, 0), 1)) AS like_rate,
-                COALESCE((
-                    SELECT AVG(te.watch_time_ms) * 1.0
-                    FROM telemetry_events te
-                    WHERE te.video_id = v.id AND te.event_type = 'watch_time'
-                ) / MAX(v.duration_seconds * 1000, 1), 0) AS avg_completion,
-                (COALESCE(vs.share_count, 0) * 1.0 / MAX(COALESCE(vs.view_count, 0), 1)) AS share_rate
+                COALESCE(vs2.quality_score, 0) AS quality_score,
+                COALESCE(vs2.completion_score, 0) AS completion_rate,
+                COALESCE(vs2.trending_score, 0) AS trending_score
             FROM videos v
             JOIN users u ON u.id = v.creator_id
             LEFT JOIN video_stats vs ON vs.video_id = v.id
+            LEFT JOIN video_scores vs2 ON vs2.video_id = v.id
             WHERE v.status = 'ready'
               AND v.visibility = 'public'
               AND u.is_banned = 0
@@ -206,12 +180,11 @@ pub async fn get_ranked_feed(
         ranked AS (
             SELECT
                 scored.*,
-                (? * recency
-                 + ? * like_rate
-                 + ? * avg_completion
-                 + ? * share_rate
-                 + ? * follow_boost
-                 + ? * interest_match) AS score
+                (0.30 * recency
+                 + 0.25 * quality_score
+                 + 0.20 * interest_match
+                 + 0.15 * trending_score
+                 + 0.10 * follow_boost) AS score
             FROM scored
         )
         SELECT
@@ -247,12 +220,6 @@ pub async fn get_ranked_feed(
         viewer_id,
         viewer_id,
         viewer_id,
-        RECENCY_WEIGHT,
-        weights.like,
-        weights.watch,
-        weights.share,
-        weights.follow,
-        INTEREST_WEIGHT,
         cursor_score,
         cursor_score,
         cursor_score,

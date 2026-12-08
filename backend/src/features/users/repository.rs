@@ -24,7 +24,6 @@
 //!         banner_url: Option<Option<&str>>,
 //!     ) -> Result<u64, sqlx::Error>;
 //!     async fn username_taken(&self, username: &str, exclude_user_id: &str) -> Result<bool, sqlx::Error>;
-//!     async fn active_user_exists(&self, user_id: &str) -> Result<bool, sqlx::Error>;
 //!     async fn user_content_visibility(
 //!         &self, user_id: &str, viewer_id: Option<&str>,
 //!     ) -> Result<Option<bool>, sqlx::Error>;
@@ -311,18 +310,6 @@ pub async fn username_taken(
     .await?;
 
     Ok(row.taken)
-}
-
-/// Whether an active (not soft-deleted) user row exists.
-pub async fn active_user_exists(pool: &SqlitePool, user_id: &str) -> Result<bool, sqlx::Error> {
-    let row = sqlx::query!(
-        r#"SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL) as "exists!: bool""#,
-        user_id
-    )
-    .fetch_one(pool)
-    .await?;
-
-    Ok(row.exists)
 }
 
 /// Content visibility of `user_id` for `viewer_id` (Top-5 private accounts).

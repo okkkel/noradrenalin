@@ -1,7 +1,3 @@
-use uuid::Uuid;
-
-use crate::features::users::types::MAX_PUBLIC_KEY_CHARS;
-
 mod account;
 mod lists;
 mod media;
@@ -17,6 +13,9 @@ pub use settings::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
+
+    use crate::features::users::types::MAX_PUBLIC_KEY_CHARS;
 
     #[test]
     fn test_username_validation() {
@@ -52,21 +51,25 @@ mod tests {
     #[test]
     fn test_avatar_key_validation() {
         let user = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
-        assert!(valid_avatar_key(
+        assert!(valid_user_media_key(
             "avatars/00000000-0000-0000-0000-000000000001/abc-123.jpg",
-            user
+            user,
+            "avatars"
         ));
-        assert!(!valid_avatar_key(
+        assert!(!valid_user_media_key(
             "avatars/00000000-0000-0000-0000-000000000002/abc.jpg",
-            user
+            user,
+            "avatars"
         ));
-        assert!(!valid_avatar_key(
+        assert!(!valid_user_media_key(
             "avatars/00000000-0000-0000-0000-000000000001/../evil.jpg",
-            user
+            user,
+            "avatars"
         ));
-        assert!(!valid_avatar_key(
+        assert!(!valid_user_media_key(
             "avatars/00000000-0000-0000-0000-000000000001/",
-            user
+            user,
+            "avatars"
         ));
     }
 

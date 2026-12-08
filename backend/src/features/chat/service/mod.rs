@@ -14,19 +14,8 @@ mod receipts;
 
 pub use conversations::*;
 pub use dispatch::*;
-pub use fanout::*;
 pub use messages::*;
 pub use receipts::*;
-
-use uuid::Uuid;
-
-use super::error::ChatError;
-use super::repository::{self, MESSAGE_PAGE_SIZE};
-use super::types::{
-    ClientFrame, ConversationDto, MAX_MESSAGE_CHARS, MessageDto, MessagesPage, ReceiptStatus,
-    ServerFrame,
-};
-use crate::core::config::AppState;
 
 #[cfg(test)]
 mod tests {
@@ -34,7 +23,11 @@ mod tests {
     use std::time::Duration;
 
     use sqlx::SqlitePool;
+    use uuid::Uuid;
 
+    use super::super::error::ChatError;
+    use super::super::repository;
+    use super::super::types::{ClientFrame, MAX_MESSAGE_CHARS, ReceiptStatus, ServerFrame};
     use crate::features::upload::test_support::{seed_user, seed_video, test_state};
 
     async fn recv_frame(

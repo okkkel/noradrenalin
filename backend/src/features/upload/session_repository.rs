@@ -92,6 +92,72 @@ pub async fn update_session_status(
     Ok(())
 }
 
+/// Number of upload sessions the user created since `since` (Unix seconds).
+///
+/// Backs the per-user upload rate limit without relying on client IPs, which
+/// are useless behind a reverse proxy.
+pub async fn count_sessions_since(
+    pool: &SqlitePool,
+    user_id: &str,
+    since: i64,
+) -> Result<i64, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT COUNT(*) AS "count!: i64"
+        FROM upload_sessions
+        WHERE user_id = ? AND created_at >= ?
+        "#,
+        user_id,
+        since
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(row.count)
+}
+
+/// Sum of the declared sizes of all tracked multipart sessions (completed
+/// uploads plus still-valid in-flight ones).
+///
+/// Used by the storage-quota guard in remote (R2) mode, where the bucket
+/// cannot be listed cheaply: `ListObjects` is a Class A operation and would
+/// burn the free tier. The raw source size is a good proxy for the stored HLS
+/// output (the transcoder derives it), so the quota check stays conservative
+/// without any bucket API calls.
+pub async fn sum_tracked_file_sizes(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT COALESCE(SUM(file_size), 0) AS "total!: i64"
+        FROM upload_sessions
+        WHERE status = 'completed'
+           OR (status = 'initiated' AND expires_at > strftime('%s', 'now'))
+        "#
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(row.total)
+}
+
+/// Marks expired in-flight sessions as `expired` and returns their IDs and
+/// object keys so the caller can abort the multipart uploads in storage.
+pub async fn expire_stale_sessions(
+    pool: &SqlitePool,
+) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        UPDATE upload_sessions
+        SET status = 'expired'
+        WHERE status = 'initiated' AND expires_at <= strftime('%s', 'now')
+        RETURNING id, object_key, s3_upload_id
+        "#
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.id, row.object_key, row.s3_upload_id))
+        .collect())
+}
+
 /// Generates a new unique session ID (UUIDv4).
 pub fn new_session_id() -> String {
     Uuid::new_v4().to_string()

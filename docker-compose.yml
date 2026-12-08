@@ -12,8 +12,10 @@ services:
       R2_PUBLIC_URL_PREFIX: ${R2_PUBLIC_URL_PREFIX:-http://localhost:8000/media}
     volumes:
       - swipe_storage:/app/storage
+    # Bound to localhost: the public entry point is the frontend (or the Caddy
+    # reverse proxy in docker-compose.prod.yml), never the API directly.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
 
   frontend:
@@ -21,10 +23,11 @@ services:
       context: ./frontend
       args:
         VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+        VITE_ENABLE_ADMIN_LOGIN: ${ADMIN_LOGIN_ENABLED:-false}
     depends_on:
       - backend
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
     restart: unless-stopped
 
 volumes:

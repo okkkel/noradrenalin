@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { NavBadge } from '../../features/chat/components/NavBadge';
+import { NotificationsBadge } from '../../features/notifications/components/NotificationsBadge';
 import { useTranslation } from '../i18n';
 import { Icon } from '../ui';
 import { UserMenu } from './UserMenu';
@@ -80,6 +81,7 @@ export function Sidebar() {
                     <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
                   )}
                   {item.to === '/messages' && <NavBadge />}
+                  {item.to === '/notifications' && <NotificationsBadge />}
                   {isActive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-primary ml-auto" aria-hidden="true" />
                   )}

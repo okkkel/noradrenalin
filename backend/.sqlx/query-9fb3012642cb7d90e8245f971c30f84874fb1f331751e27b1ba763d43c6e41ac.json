@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT COALESCE(\n            (SELECT notify_mentions FROM user_settings WHERE user_id = ?), 1\n        ) as \"enabled!: bool\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "enabled!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9fb3012642cb7d90e8245f971c30f84874fb1f331751e27b1ba763d43c6e41ac"
+}

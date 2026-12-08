@@ -50,11 +50,6 @@ impl UploadJobStatus {
             Self::Failed => "failed",
         }
     }
-
-    /// Terminal states stop the state machine.
-    pub const fn is_terminal(self) -> bool {
-        matches!(self, Self::Ready | Self::Rejected | Self::Failed)
-    }
 }
 
 /// Row of `upload_jobs` as loaded by the status/ticket/SSE endpoints.
@@ -65,8 +60,6 @@ pub struct UploadJobRow {
     pub user_id: String,
     pub status: String,
     pub error_message: Option<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
 }
 
 /// Row of `upload_job_events` used for the SSE catch-up replay.
@@ -74,7 +67,6 @@ pub struct UploadJobRow {
 pub struct JobEventRow {
     pub status: String,
     pub detail: Option<String>,
-    pub at: i64,
 }
 
 /// Description of one state transition to apply atomically.
@@ -106,7 +98,6 @@ impl TransitionSpec {
 pub struct TransitionOutcome {
     pub job_id: String,
     pub user_id: String,
-    pub video_id: String,
     pub status: UploadJobStatus,
     pub detail: Option<String>,
 }
@@ -165,7 +156,7 @@ pub async fn find_job(pool: &SqlitePool, id: &str) -> Result<Option<UploadJobRow
     sqlx::query_as!(
         UploadJobRow,
         r#"
-        SELECT id AS "id!", video_id, user_id, status, error_message, created_at, updated_at
+        SELECT id AS "id!", video_id, user_id, status, error_message
         FROM upload_jobs
         WHERE id = ? OR video_id = ?
         ORDER BY created_at DESC
@@ -186,7 +177,7 @@ pub async fn fetch_events(
     sqlx::query_as!(
         JobEventRow,
         r#"
-        SELECT status, detail, at
+        SELECT status, detail
         FROM upload_job_events
         WHERE job_id = ?
         ORDER BY at ASC, rowid ASC
@@ -332,7 +323,6 @@ pub async fn apply_transition_conn(
     Ok(Some(TransitionOutcome {
         job_id,
         user_id,
-        video_id: video_id_str,
         status: spec.job_status,
         detail: spec.detail,
     }))
@@ -421,7 +411,6 @@ pub async fn apply_ready_transition(
     Ok(Some(TransitionOutcome {
         job_id: job.id,
         user_id: job.user_id,
-        video_id: video_id_str,
         status: UploadJobStatus::Ready,
         detail: None,
     }))

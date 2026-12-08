@@ -1,0 +1,167 @@
+# Content Seeding Bot Configuration
+# Copy to config.yaml and fill in your API keys
+
+swipe:
+  backend_url: "http://localhost:8000"
+  admin_email: "admin@swipe.local"
+  admin_password: "your-admin-password"
+  # Or use a pre-existing access token:
+  access_token: ""
+
+sources:
+  pexels:
+    enabled: true
+    api_key: "your-pexels-api-key"
+    queries:
+      # Natur & Landschaft
+      - "nature"
+      - "landscape"
+      - "ocean waves"
+      - "forest"
+      - "mountains"
+      - "sunset"
+      - "sunrise"
+      - "waterfall"
+      - "beach"
+      - "desert"
+      - "snow"
+      - "autumn leaves"
+      - "spring flowers"
+      - "rain"
+      - "clouds"
+      - "sky"
+      # Tiere
+      - "animals"
+      - "dogs"
+      - "cats"
+      - "birds"
+      - "fish"
+      - "horses"
+      - "wildlife"
+      - "pets"
+      # Funny & Entertainment
+      - "funny"
+      - "comedy"
+      - "laughing"
+      - "cute"
+      - "baby"
+      - "kids playing"
+      # Essen & Trinken
+      - "food"
+      - "cooking"
+      - "coffee"
+      - "restaurant"
+      - "baking"
+      # Reisen & Städte
+      - "travel"
+      - "city"
+      - "street"
+      - "architecture"
+      - "paris"
+      - "tokyo"
+      - "new york"
+      - "london"
+      # Sport & Action
+      - "sports"
+      - "running"
+      - "cycling"
+      - "surfing"
+      - "skiing"
+      - "dancing"
+      # Technik & Business
+      - "technology"
+      - "business"
+      - "office"
+      - "coding"
+      - "smartphone"
+      # Kunst & Kreativität
+      - "art"
+      - "painting"
+      - "music"
+      - "photography"
+      - "design"
+    per_query: 10
+    max_duration: 60  # seconds
+
+  pixabay:
+    enabled: true
+    api_key: "your-pixabay-api-key"
+    queries:
+      - "nature"
+      - "landscape"
+      - "ocean"
+      - "forest"
+      - "mountains"
+      - "animals"
+      - "dogs"
+      - "cats"
+      - "birds"
+      - "funny"
+      - "comedy"
+      - "cute"
+      - "baby"
+      - "food"
+      - "cooking"
+      - "coffee"
+      - "travel"
+      - "city"
+      - "street"
+      - "architecture"
+      - "sports"
+      - "running"
+      - "cycling"
+      - "surfing"
+      - "dancing"
+      - "technology"
+      - "business"
+      - "office"
+      - "art"
+      - "music"
+      - "photography"
+      - "sunset"
+      - "beach"
+      - "waterfall"
+      - "snow"
+      - "rain"
+      - "clouds"
+      - "travel vlog"
+      - "drone"
+      - "timelapse"
+      - "slow motion"
+    per_query: 10
+    max_duration: 60
+
+  coverr:
+    enabled: true
+    api_key: "your-coverr-api-key"
+    queries:
+      - "nature"
+      - "business"
+      - "lifestyle"
+      - "travel"
+      - "food"
+      - "technology"
+      - "people"
+      - "city"
+      - "ocean"
+      - "forest"
+      - "mountains"
+      - "sunset"
+      - "beach"
+      - "office"
+      - "fitness"
+      - "cooking"
+      - "music"
+      - "art"
+      - "drone"
+      - "timelapse"
+    per_query: 10
+    max_duration: 60
+
+bot:
+  max_videos_per_run: 200
+  delay_between_uploads: 3  # seconds
+  # Uploads use the configured admin account; the original creator is credited
+  # in the title/description when attribution is enabled.
+  attribution: true
+  state_db: "bot_state.db"

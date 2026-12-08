@@ -1,5 +1,7 @@
 use super::*;
 
+use sqlx::SqlitePool;
+
 async fn seed_user(pool: &SqlitePool, id: &str) {
     sqlx::query!(
         r#"
@@ -181,7 +183,6 @@ async fn test_interest_profiles_sort_differently(pool: SqlitePool) {
         &pool,
         "alice",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -198,7 +199,6 @@ async fn test_interest_profiles_sort_differently(pool: SqlitePool) {
         &pool,
         "bob",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -227,7 +227,6 @@ async fn test_following_mode_filters_to_followed_creators(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -241,7 +240,6 @@ async fn test_following_mode_filters_to_followed_creators(pool: SqlitePool) {
         &pool,
         "viewer",
         true,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -274,7 +272,6 @@ async fn test_follow_boost_ranks_followed_creator_first(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -308,7 +305,6 @@ async fn test_score_pagination_no_duplicates_or_gaps_on_ties(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -338,7 +334,6 @@ async fn test_score_pagination_no_duplicates_or_gaps_on_ties(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         Some(&cursor),
         "http://test",
@@ -355,7 +350,6 @@ async fn test_score_pagination_no_duplicates_or_gaps_on_ties(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         Some(&cursor),
         "http://test",
@@ -407,7 +401,6 @@ async fn test_watch_time_average_uses_watch_time_events(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -417,9 +410,9 @@ async fn test_watch_time_average_uses_watch_time_events(pool: SqlitePool) {
     .expect("feed");
 
     assert_eq!(feed[0].video.id, "v-watched");
-    // interest/stat terms are zero: score = recency + w_watch*avg_completion
+    // Missing video_scores row defaults to 0 quality/trending: score = 0.30*recency.
     let recency = 1.0 / (1.0 + 100.0 / 3600.0);
-    let expected = recency + 1.5 * 0.9; // (10000+8000)/2 / 10000
+    let expected = 0.30 * recency;
     assert!(
         (feed[0].score - expected).abs() < 1e-9,
         "score {} != expected {}",
@@ -439,7 +432,6 @@ async fn test_share_url_is_absolute(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "https://app.example",
@@ -550,7 +542,6 @@ async fn test_ranked_feed_filters_private_accounts(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -570,7 +561,6 @@ async fn test_ranked_feed_filters_private_accounts(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -589,7 +579,6 @@ async fn test_ranked_feed_filters_private_accounts(pool: SqlitePool) {
         &pool,
         "creator",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",
@@ -682,7 +671,6 @@ async fn test_save_count_is_exposed_in_feed_search_and_lists(pool: SqlitePool) {
         &pool,
         "viewer",
         false,
-        FeedWeights::default(),
         REF_TS,
         None,
         "http://test",

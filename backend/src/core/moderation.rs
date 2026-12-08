@@ -84,16 +84,6 @@ pub enum Verdict {
     Rejected { scores: ImageScores, reason: String },
 }
 
-impl Verdict {
-    /// Machine-readable rejection code of the frozen 422 body.
-    pub const REJECTION_CODE: &'static str = "image_rejected";
-
-    /// `true` when the image must not be stored.
-    pub fn is_rejected(&self) -> bool {
-        matches!(self, Verdict::Rejected { .. })
-    }
-}
-
 /// Narrow interface to the moderation models.
 ///
 /// Implemented by `ContentModerator`; tests inject deterministic fakes through
@@ -286,7 +276,6 @@ mod tests {
 
         let verdict = check_image(&state, b"image-bytes");
         assert!(matches!(verdict, Verdict::Rejected { .. }));
-        assert!(verdict.is_rejected());
     }
 
     #[tokio::test]
@@ -350,6 +339,6 @@ mod tests {
 
     #[test]
     fn rejection_code_is_frozen() {
-        assert_eq!(Verdict::REJECTION_CODE, "image_rejected");
+        assert_eq!(crate::core::types::IMAGE_REJECTION_CODE, "image_rejected");
     }
 }

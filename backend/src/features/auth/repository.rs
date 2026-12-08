@@ -15,17 +15,16 @@ use uuid::Uuid;
 
 #[derive(Debug)]
 pub struct AdminUserRow {
-    pub id: String,
     pub user_id: String,
-    pub email: String,
     pub password_hash: String,
 }
 
 /// Abstraction over the auth persistence layer (audit B18).
 ///
-/// Implemented for `SqlitePool` (see below). Handlers/services can depend on
-/// `&dyn AuthRepository` instead of a concrete pool, enabling mock
-/// implementations in unit tests.
+/// This trait is the DI seam for tests: it is implemented for `SqlitePool`
+/// (see below) but not every method has a production call site yet, so
+/// dead-code analysis is intentionally suppressed at the trait level.
+#[allow(dead_code)]
 #[async_trait]
 pub trait AuthRepository: Send + Sync {
     async fn get_or_create_user(
@@ -360,7 +359,7 @@ pub async fn find_admin_by_email(
     let result = sqlx::query_as!(
         AdminUserRow,
         r#"
-        SELECT id, user_id, email, password_hash
+        SELECT user_id, password_hash
         FROM admin_users
         WHERE email = $1
         "#,

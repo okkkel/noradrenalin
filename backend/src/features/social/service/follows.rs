@@ -22,17 +22,40 @@ pub async fn follow_user(
     }
     common::ensure_user_exists(pool, target_id).await?;
 
+    let already_following = repository::is_following(pool, viewer_id, target_id).await?;
+    let mut notification_kind = None;
+
     if repository::private_account_enabled(pool, target_id).await? {
-        if !repository::is_following(pool, viewer_id, target_id).await? {
+        if !already_following {
             match repository::find_follow_request(pool, viewer_id, target_id).await? {
                 Some(row) if row.status == "accepted" => {
                     repository::follow(pool, viewer_id, target_id).await?;
+                    notification_kind = Some("follow");
                 }
-                _ => repository::open_follow_request(pool, viewer_id, target_id).await?,
+                _ => {
+                    repository::open_follow_request(pool, viewer_id, target_id).await?;
+                    notification_kind = Some("followRequest");
+                }
             }
         }
     } else {
         repository::follow(pool, viewer_id, target_id).await?;
+        if !already_following {
+            notification_kind = Some("follow");
+        }
+    }
+
+    if let Some(kind) = notification_kind {
+        crate::features::notifications::service::create_notification_best_effort(
+            pool,
+            target_id,
+            Some(viewer_id),
+            kind,
+            None,
+            None,
+            None,
+        )
+        .await;
     }
 
     let follow_status = repository::follow_status(pool, viewer_id, target_id).await?;

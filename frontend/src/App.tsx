@@ -1,16 +1,16 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './core/auth/context/AuthContext';
 import { GoogleLoginButton } from './core/auth/components/GoogleLoginButton';
 import { AdminLoginForm } from './core/auth/components/AdminLoginForm';
+import { WelcomeScreen } from './core/auth/components/WelcomeScreen';
 import { Sidebar } from './core/layout/Sidebar';
 import { TopBar } from './core/layout/TopBar';
 import { ToastHost } from './core/ui';
 import { ErrorBoundary } from './core/ui/ErrorBoundary';
-import { MockPage } from './components/MockPage';
 import { NavigationProvider } from './core/navigation/NavigationContext';
 import { routes } from './constants/routes';
-import { UnreadProvider } from './features/chat/unreadEvents';
+import { UnreadProvider } from './features/chat/UnreadProvider';
 import { PlaybackSettingsProvider } from './core/playback/PlaybackSettingsContext';
 import { config } from './config';
 import { useTranslation } from './core/i18n';
@@ -22,7 +22,9 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ defa
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const FriendsPage = lazy(() => import('./pages/FriendsPage').then((m) => ({ default: m.FriendsPage })));
 const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const VideoDetailPage = lazy(() => import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage })));
+const LivePage = lazy(() => import('./pages/LivePage').then((m) => ({ default: m.LivePage })));
 
 const titleKeys: Record<string, string> = {
   '/for-you': 'nav.for_you',
@@ -50,11 +52,28 @@ function resolveTitleKey(pathname: string): string {
   return 'nav.for_you';
 }
 
+const WELCOMED_KEY = 'swipe.welcomed';
+
 function LoginScreen() {
   const { t } = useTranslation();
   const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(
+    () => localStorage.getItem(WELCOMED_KEY) !== '1',
+  );
   const adminLoginEnabled = config.features.enableAdminLogin;
   const useAdminForm = adminLoginEnabled && showAdminLogin;
+
+  if (showWelcome) {
+    return (
+      <WelcomeScreen
+        onContinue={() => {
+          localStorage.setItem(WELCOMED_KEY, '1');
+          setShowWelcome(false);
+        }}
+      />
+    );
+  }
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-surface p-6">
       <section className="flex w-full max-w-modal-sm flex-col items-center gap-3 rounded-2xl border border-border-subtle bg-surface-low p-8 text-center shadow-glass">
@@ -75,6 +94,13 @@ function LoginScreen() {
             {showAdminLogin ? t('auth.login.use_google') : t('auth.login.use_admin')}
           </button>
         )}
+        <button
+          className="text-caption-md text-text-secondary transition-colors hover:text-primary"
+          onClick={() => setShowWelcome(true)}
+          type="button"
+        >
+          {t('auth.login.about')}
+        </button>
       </section>
     </main>
   );
@@ -84,6 +110,12 @@ function AppShell() {
   const { isAuthenticated, currentUser } = useAuth();
   const { t } = useTranslation();
   const location = useLocation();
+  const pageTitle = t(resolveTitleKey(location.pathname));
+
+  // Keep the browser tab title in sync with the routed page.
+  useEffect(() => {
+    document.title = `${pageTitle} · Swipe`;
+  }, [pageTitle]);
 
   if (!isAuthenticated) return <LoginScreen />;
   if (!currentUser) {
@@ -97,7 +129,7 @@ function AppShell() {
   return (
     <div className="min-h-screen bg-surface">
       <Sidebar />
-      <TopBar title={t(resolveTitleKey(location.pathname))} />
+      <TopBar title={pageTitle} />
       <main className="ml-sidebar pt-topbar min-h-page">
         <Suspense
           fallback={
@@ -117,8 +149,8 @@ function AppShell() {
             <Route element={<MessagesPage />} path={routes.messages} />
             <Route element={<MessagesPage />} path={`${routes.messages}/:conversationId`} />
             <Route element={<VideoDetailPage />} path="/video/:id" />
-            <Route element={<MockPage title={t('nav.live')} />} path={routes.live} />
-            <Route element={<MockPage title={t('nav.notifications')} />} path={routes.notifications} />
+            <Route element={<LivePage />} path={routes.live} />
+            <Route element={<NotificationsPage />} path={routes.notifications} />
             <Route element={<SettingsPage />} path={routes.settings} />
             <Route element={<Navigate replace to={routes.home} />} path="*" />
           </Routes>

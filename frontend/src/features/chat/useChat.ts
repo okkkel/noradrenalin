@@ -53,7 +53,7 @@ import {
   totalUnread,
   upsertMessage,
 } from './chatState';
-import { useUnread } from './unreadEvents';
+import { useUnread } from './unreadContext';
 import type { ClientFrame, ConversationDto, MessageDto, MyVideo } from './types';
 
 /** State and actions returned by {@link useChat}. */

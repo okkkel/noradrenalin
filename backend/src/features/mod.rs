@@ -4,6 +4,7 @@ pub mod comments;
 pub mod content;
 pub mod i18n;
 pub mod interactions;
+pub mod notifications;
 pub mod processing;
 pub mod social;
 pub mod telemetry;

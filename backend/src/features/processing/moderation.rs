@@ -249,20 +249,11 @@ impl ContentModerator {
         Ok(self.decide(max_violence, max_nsfw))
     }
 
-    /// Evaluates a single image (e.g. an avatar, banner or comment
-    /// attachment) with the same preprocessing/inference pipeline used for
-    /// video frames.
-    #[tracing::instrument(skip(self))]
-    pub fn evaluate_image(&self, image_path: &Path) -> Result<ModerationResult, ProcessingError> {
-        let tensor = self.preprocess_frame(image_path)?;
-        let (violence_score, nsfw_score) = self.evaluate_tensor(&tensor)?;
-        Ok(self.decide(violence_score, nsfw_score))
-    }
-
     /// Evaluates raw image bytes (local upload request paths).
     ///
-    /// Same pipeline as [`Self::evaluate_image`] but without the temp-file
-    /// roundtrip; decoding uses content sniffing instead of the extension.
+    /// Same preprocessing/inference/decision pipeline as
+    /// [`Self::evaluate_frames`] but without the temp-file roundtrip; decoding
+    /// uses content sniffing instead of the extension.
     #[tracing::instrument(skip(self, bytes), fields(bytes = bytes.len()))]
     pub fn evaluate_image_bytes(&self, bytes: &[u8]) -> Result<ModerationResult, ProcessingError> {
         let img = image::load_from_memory(bytes).map_err(|err| {
@@ -318,6 +309,11 @@ mod tests {
             storage_dir: PathBuf::from("/tmp/storage"),
             upload_dir: PathBuf::from("/tmp/uploads"),
             max_file_size_mb: 50,
+            storage_quota_mb: 0,
+            upload_rate_limit_per_minute: 0,
+            upload_session_ttl_minutes: 60,
+            telemetry_retention_days: 30,
+            video_score_recompute_interval_secs: 300,
             google_client_id: "google_id".to_string(),
             jwt_access_expiration_minutes: 15,
             jwt_refresh_expiration_days: 30,
@@ -369,7 +365,7 @@ mod tests {
         let fixture =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/moderation_sample.png");
 
-        let result = moderator.evaluate_image(&fixture).unwrap();
+        let result = moderator.evaluate_frames(&[fixture]).unwrap();
 
         // Fallback mode (no models configured): the pipeline runs and reports safe.
         assert!(result.is_safe);
@@ -382,9 +378,9 @@ mod tests {
     fn test_moderator_evaluate_image_missing_file_errors() {
         let config = test_config();
         let moderator = ContentModerator::new(&config).unwrap();
-        let missing = Path::new("/definitely/not/existing/comment-image.png");
+        let missing = Path::new("/definitely/not/existing/comment-image.png").to_path_buf();
 
-        assert!(moderator.evaluate_image(missing).is_err());
+        assert!(moderator.evaluate_frames(&[missing]).is_err());
     }
 
     #[test]

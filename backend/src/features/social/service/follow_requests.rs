@@ -38,6 +38,7 @@ pub async fn accept_follow_request(
         .await?
         .ok_or_else(|| SocialError::NotFound("Follow request not found".to_string()))?;
 
+    let was_pending = row.status == "pending";
     match row.status.as_str() {
         "accepted" | "pending" => {
             repository::accept_follow_request(pool, requester_id, viewer_id).await?
@@ -47,6 +48,19 @@ pub async fn accept_follow_request(
                 "Follow request is no longer pending".to_string(),
             ));
         }
+    }
+
+    if was_pending {
+        crate::features::notifications::service::create_notification_best_effort(
+            pool,
+            requester_id,
+            Some(viewer_id),
+            "followAccepted",
+            None,
+            None,
+            None,
+        )
+        .await;
     }
 
     Ok(FollowRequestStatusResponse {

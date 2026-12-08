@@ -5,6 +5,7 @@ Swipe is a short-video application with a React frontend and a Rust/Axum backend
 ## Documentation map
 
 - `README.md` — this file: setup, configuration, API surface, architecture notes.
+- `DEPLOYMENT.md` — full production deployment guide (Oracle Cloud, domain/DNS, HTTPS via Caddy, Google login, R2, backups, troubleshooting).
 - `CONTRACTS.md` — historical wave-0 contract document (partially stale; see README for current routes).
 - `PROJECT_WORKFLOW.md` — historical project workflow/status notes (partially stale).
 - `ARCHITECTURE_AUDIT.md` — architecture review and best-practice roadmap (backend + frontend).
@@ -108,7 +109,6 @@ When disabled, the endpoint responds with `404` and the frontend hides the admin
 (`VITE_ENABLE_ADMIN_LOGIN`, see step 3).
 
 Wave-1 features read further optional variables; `.env.example` lists them all with defaults:
-`FEED_W_LIKE`, `FEED_W_WATCH`, `FEED_W_SHARE`, `FOLLOW_BOOST` (feed scoring),
 `PUBLIC_APP_URL` (public share links), `LOCAL_MEDIA_BASE_URL` (base URL for
 local-fallback media, default `http://localhost:{PORT}/media`),
 `SSE_KEEPALIVE_SECS`, and `TICKET_SECRET` (signing key for the short-lived SSE/WebSocket tickets,
@@ -126,7 +126,12 @@ Backend (root `.env`):
 | `GOOGLE_CLIENT_ID` | yes | — | Same Web Client ID as the frontend. |
 | `JWT_SECRET` | yes | — | Long random string; signs access + refresh tokens. |
 | `HOST` / `PORT` | no | `0.0.0.0` / `8000` | Bind address. |
-| `MAX_FILE_SIZE_MB` | no | `100` | Upload cap. |
+| `MAX_FILE_SIZE_MB` | no | `100` | Per-file upload cap. |
+| `STORAGE_QUOTA_MB` | no | `0` | Hard storage cap in MiB (`0` = unlimited); uploads return 507 when full. |
+| `UPLOAD_RATE_LIMIT_PER_MINUTE` | no | `10` | Per-user upload initiations per minute (`0` = unlimited). |
+| `UPLOAD_SESSION_TTL_MINUTES` | no | `60` | Stale multipart sessions are expired and aborted in R2. |
+| `VIDEO_SCORE_RECOMPUTE_INTERVAL_SECS` | no | `300` | Feed-score batch interval. |
+| `TELEMETRY_RETENTION_DAYS` | no | `30` | Telemetry older than this is pruned. |
 | `COOKIE_SECURE` | no | `false` | Set `true` behind HTTPS. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | no | — | Bootstrap admin (created once). |
 | `ADMIN_LOGIN_ENABLED` | no | `false` | Enables `POST /api/auth/admin/login`. |
@@ -140,7 +145,7 @@ Backend (root `.env`):
 | `MODERATION_NSFW_MODEL_PATH` / `MODERATION_VIOLENCE_MODEL_PATH` | no | — | ONNX model files. |
 | `MODERATION_NSFW_THRESHOLD` / `MODERATION_VIOLENCE_THRESHOLD` | no | `0.6` | |
 | `MODERATION_ALLOW_FALLBACK` | no | `false` | Dev-only escape hatch. |
-| `FEED_W_LIKE` / `FEED_W_WATCH` / `FEED_W_SHARE` / `FOLLOW_BOOST` | no | `1.0`/`1.5`/`2.0`/`0.75` | Feed scoring. |
+| `FEED_W_LIKE` / `FEED_W_WATCH` / `FEED_W_SHARE` / `FOLLOW_BOOST` | no | `1.0`/`1.5`/`2.0`/`0.75` | Deprecated: kept for config compatibility; ranking is computed in SQL. |
 | `PUBLIC_APP_URL` | no | — | Base for share deep links. |
 | `SSE_KEEPALIVE_SECS` | no | `15` | SSE keep-alive interval. |
 | `TICKET_SECRET` | no | `JWT_SECRET` | Signing key for SSE/WS tickets. |

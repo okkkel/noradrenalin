@@ -49,14 +49,27 @@ pub async fn request_friend(
     common::ensure_user_exists(pool, target_id).await?;
 
     let (user_low, user_high) = common::ordered_pair(viewer_id, target_id);
-    let status = match repository::find_friendship(pool, &user_low, &user_high).await? {
-        Some(row) if row.status == "accepted" => "accepted",
-        Some(row) if row.status == "pending" => "pending",
+    let (status, opened) = match repository::find_friendship(pool, &user_low, &user_high).await? {
+        Some(row) if row.status == "accepted" => ("accepted", false),
+        Some(row) if row.status == "pending" => ("pending", false),
         _ => {
             repository::open_friend_request(pool, &user_low, &user_high, viewer_id).await?;
-            "pending"
+            ("pending", true)
         }
     };
+
+    if opened {
+        crate::features::notifications::service::create_notification_best_effort(
+            pool,
+            target_id,
+            Some(viewer_id),
+            "friendRequest",
+            None,
+            None,
+            None,
+        )
+        .await;
+    }
 
     Ok(FriendshipStatusResponse {
         user_id: target_id.to_string(),
@@ -88,6 +101,7 @@ pub async fn accept_friend_request(
         ));
     }
 
+    let was_pending = row.status == "pending";
     match row.status.as_str() {
         "accepted" => {}
         "pending" => {
@@ -98,6 +112,19 @@ pub async fn accept_friend_request(
                 "Friend request is no longer pending".to_string(),
             ));
         }
+    }
+
+    if was_pending {
+        crate::features::notifications::service::create_notification_best_effort(
+            pool,
+            requester_id,
+            Some(viewer_id),
+            "friendAccepted",
+            None,
+            None,
+            None,
+        )
+        .await;
     }
 
     Ok(FriendshipStatusResponse {

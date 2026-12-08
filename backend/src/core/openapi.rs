@@ -73,6 +73,11 @@ use utoipa::OpenApi;
         crate::features::social::handler::send_friend_request,
         crate::features::social::handler::accept_friend_request,
         crate::features::social::handler::decline_friend_request,
+        // Notifications
+        crate::features::notifications::handler::list,
+        crate::features::notifications::handler::unread_count,
+        crate::features::notifications::handler::mark_read,
+        crate::features::notifications::handler::mark_all_read,
         // Telemetry (wave 0)
         crate::features::telemetry::handler::batch,
         // Chat (wave 1)
@@ -157,6 +162,11 @@ use utoipa::OpenApi;
             crate::features::social::types::FriendRequestsResponse,
             crate::features::social::types::FriendRequestBody,
             crate::features::social::types::FriendshipStatusResponse,
+            // Notifications
+            crate::features::notifications::types::NotificationActor,
+            crate::features::notifications::types::NotificationDto,
+            crate::features::notifications::types::NotificationListResponse,
+            crate::features::notifications::types::UnreadCountResponse,
             // Telemetry (wave 0)
             crate::features::telemetry::types::TelemetryEvent,
             crate::features::telemetry::types::TelemetryEventType,
@@ -180,9 +190,11 @@ use utoipa::OpenApi;
         (name = "interactions", description = "Likes, dislikes, shares, views, stats"),
         (name = "comments", description = "Video comments and comment images"),
         (name = "social", description = "Follows and friend requests"),
+        (name = "notifications", description = "In-app notification inbox"),
         (name = "telemetry", description = "Telemetry ingestion endpoints"),
         (name = "i18n", description = "Languages and DB-backed translations"),
         (name = "chat", description = "Chat conversations and messages")
     )
 )]
+#[cfg_attr(not(feature = "swagger"), allow(dead_code))]
 pub struct ApiDoc;

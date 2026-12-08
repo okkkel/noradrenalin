@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT COALESCE(SUM(file_size), 0) AS \"total!: i64\"\n        FROM upload_sessions\n        WHERE status = 'completed'\n           OR (status = 'initiated' AND expires_at > strftime('%s', 'now'))\n        ",
+  "describe": {
+    "columns": [
+      {
+        "name": "total!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "957829c011dffcbdc1e85730f1b5a58d79f1cc203b3b3f493445fbf34e049324"
+}

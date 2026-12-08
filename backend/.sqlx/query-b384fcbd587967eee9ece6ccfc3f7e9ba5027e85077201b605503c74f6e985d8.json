@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT creator_id FROM videos WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "creator_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "videos",
+            "name": "creator_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b384fcbd587967eee9ece6ccfc3f7e9ba5027e85077201b605503c74f6e985d8"
+}

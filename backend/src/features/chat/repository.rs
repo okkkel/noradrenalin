@@ -53,7 +53,6 @@ impl MessageRow {
 #[derive(Debug, Clone)]
 pub struct ConversationRow {
     pub id: String,
-    pub created_at: i64,
 }
 
 /// `true` when `user_id` is a member of `conversation_id`.
@@ -408,7 +407,7 @@ pub async fn user_conversations(
     sqlx::query_as!(
         ConversationRow,
         r#"
-        SELECT c.id AS "id!", c.created_at AS "created_at!"
+        SELECT c.id AS "id!"
         FROM conversations c
         JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = ?
         ORDER BY c.created_at DESC
