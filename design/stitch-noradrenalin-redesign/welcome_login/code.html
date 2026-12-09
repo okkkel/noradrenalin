@@ -1,0 +1,362 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Welcome &amp; Login — Noradrenalin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#A3C995',
+        'on-primary': '#11240C',
+        'primary-container': '#24381E',
+        'on-primary-container': '#D4FCC4',
+        'secondary': '#B8C7B2',
+        'on-secondary': '#1B2618',
+        'surface': '#0F110F',
+        'surface-container-low': '#161916',
+        'surface-container': '#1D201C',
+        'surface-container-high': '#262A25',
+        'on-surface': '#ECEEE9',
+        'on-surface-variant': '#9EA49B',
+        'outline': '#5D635B',
+        'outline-variant': '#2D322C',
+        'error': '#F28B82',
+        'on-error': '#3B0907',
+        'success': '#A3C995',
+        'on-success': '#11240C',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '260ms',
+        'molecular-drift': '6000ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'molecular-drift': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'molecular-drift': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes nodePulse {
+      0%, 100% { opacity: 0.45; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.18); }
+    }
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-float-slow {
+      animation: floatSlow 6s ease-in-out infinite;
+    }
+    .animate-node-pulse {
+      animation: nodePulse 3.6s ease-in-out infinite;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .animate-node-pulse-delay {
+      animation: nodePulse 3.6s ease-in-out 1.2s infinite;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .animate-enter {
+      animation: fadeSlideIn 260ms cubic-bezier(0.2, 0, 0, 1) forwards;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .animate-float-slow, .animate-node-pulse, .animate-node-pulse-delay, .animate-enter {
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <div class="min-h-[1024px] flex flex-col justify-between bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Top subtle bar -->
+    <header class="w-full max-w-6xl mx-auto px-gutter-xl pt-gutter-xl flex items-center justify-between">
+      <div class="flex items-center gap-gutter-sm">
+        <!-- Minimalist Norepinephrine Hex Mark -->
+        <svg class="w-7 h-7 text-primary" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <polygon points="16,4 26,10 26,22 16,28 6,22 6,10" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"></polygon>
+          <circle cx="16" cy="4" r="2.2" fill="currentColor" style="transform-box: fill-box; transform-origin: center;"></circle>
+          <circle cx="26" cy="22" r="2.2" fill="currentColor" style="transform-box: fill-box; transform-origin: center;"></circle>
+          <circle cx="6" cy="22" r="2.2" fill="currentColor" style="transform-box: fill-box; transform-origin: center;"></circle>
+        </svg>
+        <span class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Noradrenalin</span>
+      </div>
+      <span class="font-label text-label-md text-on-surface-variant px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant" data-design-text-token="label-md">
+        C8H11NO3
+      </span>
+    </header>
+
+    <!-- Main centered split -->
+    <main class="w-full max-w-6xl mx-auto px-gutter-xl py-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-section items-center">
+
+      <!-- Left column: Welcome & Molecular Identity -->
+      <section class="lg:col-span-6 flex flex-col gap-gutter-lg animate-enter">
+        <div class="flex flex-col gap-gutter-md">
+          <h1 class="font-display text-display-lg-mobile lg:text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">
+            Short-form video, distilled.
+          </h1>
+          <p class="font-body text-body-lg text-on-surface-variant max-w-prose text-pretty" data-design-text-token="body-lg">
+            Watch, upload, and share vertical clips in a calm, distraction-free feed built for pure signal.
+          </p>
+        </div>
+
+        <!-- Subtle Norepinephrine (C8H11NO3) Molecular Illustration -->
+        <div class="relative w-full max-w-md bg-surface-container-low border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Norepinephrine structure</span>
+            <span class="font-label text-label-md text-primary" data-design-text-token="label-md">Active feed</span>
+          </div>
+
+          <div class="py-gutter-sm flex items-center justify-center animate-float-slow">
+            <svg class="w-full max-w-[320px] h-36" viewBox="0 0 320 140" fill="none" role="img" aria-label="Minimalist Norepinephrine chemical molecule diagram">
+              <!-- Catechol benzene ring -->
+              <polygon points="88,40 120,58 120,94 88,112 56,94 56,58" stroke="#5D635B" stroke-width="1.5" stroke-linejoin="round"></polygon>
+              <!-- Inner aromatic ring -->
+              <polygon points="88,49 112,63 112,89 88,103 64,89 64,63" stroke="#2D322C" stroke-width="1.25" stroke-dasharray="4 3"></polygon>
+              <!-- Hydroxyl bonds on ring -->
+              <line x1="56" y1="58" x2="32" y2="44" stroke="#5D635B" stroke-width="1.5"></line>
+              <line x1="56" y1="94" x2="32" y2="108" stroke="#5D635B" stroke-width="1.5"></line>
+              <!-- Ethylamine side chain -->
+              <polyline points="120,58 156,40 192,60 228,40 262,58" stroke="#A3C995" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></polyline>
+              <!-- Beta-OH branch -->
+              <line x1="156" y1="40" x2="156" y2="16" stroke="#5D635B" stroke-width="1.5"></line>
+
+              <!-- Atomic nodes -->
+              <circle cx="32" cy="44" r="4" fill="#1D201C" stroke="#9EA49B" stroke-width="1.5" style="transform-box: fill-box; transform-origin: center;"></circle>
+              <circle cx="32" cy="108" r="4" fill="#1D201C" stroke="#9EA49B" stroke-width="1.5" style="transform-box: fill-box; transform-origin: center;"></circle>
+              <circle cx="156" cy="16" r="4" fill="#1D201C" stroke="#9EA49B" stroke-width="1.5" style="transform-box: fill-box; transform-origin: center;"></circle>
+
+              <!-- Animated primary signal nodes -->
+              <circle cx="120" cy="58" r="4.5" fill="#A3C995" class="animate-node-pulse" style="transform-box: fill-box; transform-origin: center;"></circle>
+              <circle cx="192" cy="60" r="4.5" fill="#A3C995" class="animate-node-pulse-delay" style="transform-box: fill-box; transform-origin: center;"></circle>
+              <circle cx="262" cy="58" r="5.5" fill="#A3C995" class="animate-node-pulse" style="transform-box: fill-box; transform-origin: center;"></circle>
+
+              <!-- Subtle atom labels -->
+              <text x="12" y="42" fill="#9EA49B" font-family="Spline Sans Mono, monospace" font-size="11">HO</text>
+              <text x="12" y="116" fill="#9EA49B" font-family="Spline Sans Mono, monospace" font-size="11">HO</text>
+              <text x="164" y="19" fill="#9EA49B" font-family="Spline Sans Mono, monospace" font-size="11">OH</text>
+              <text x="272" y="62" fill="#A3C995" font-family="Spline Sans Mono, monospace" font-size="11">NH2</text>
+            </svg>
+          </div>
+
+          <div class="flex items-center justify-between pt-gutter-sm border-t border-outline-variant">
+            <span class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">For You • Discover • Upload</span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">v1.0</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right column: Auth Card -->
+      <section class="lg:col-span-6 flex justify-center lg:justify-end animate-enter">
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="w-full max-w-md bg-surface-container-low border border-outline-variant rounded-lg p-gutter-xl flex flex-col gap-gutter-lg">
+          <header class="flex flex-col gap-gutter-xs">
+            <h2 id="auth-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+              Welcome back
+            </h2>
+            <p id="auth-subtitle" class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+              Sign in with Google to jump straight into your feed.
+            </p>
+          </header>
+
+          <!-- Primary Google Login Panel -->
+          <div id="google-panel" class="flex flex-col gap-gutter-md">
+            <!-- COMPONENT: button-primary -->
+            <button id="google-signin-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-6 py-3.5 rounded-md bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-on-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary active:scale-[0.99]">
+              <!-- Crisp Google G Mark -->
+              <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="currentColor" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-.9 2.3-2 3v2.5h3.2c1.9-1.7 3.1-4.3 3.1-7.3z"></path>
+                <path fill="currentColor" opacity="0.85" d="M12 22c2.7 0 5-.9 6.7-2.5l-3.2-2.5c-.9.6-2.1 1-3.5 1-2.7 0-5-1.8-5.8-4.3H2.9v2.6C4.6 19.7 8 22 12 22z"></path>
+                <path fill="currentColor" opacity="0.7" d="M6.2 13.7c-.2-.6-.3-1.1-.3-1.7s.1-1.1.3-1.7V7.7H2.9C2.3 9 2 10.5 2 12s.3 3 .9 4.3l3.3-2.6z"></path>
+                <path fill="currentColor" opacity="0.9" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9C17 3 14.7 2 12 2 8 2 4.6 4.3 2.9 7.7l3.3 2.6C7 7.8 9.3 6 12 6z"></path>
+              </svg>
+              <span data-design-text-token="label-lg">Continue with Google</span>
+            </button>
+
+            <div class="flex items-center gap-gutter-sm px-3.5 py-2.5 rounded-md bg-surface-container border border-outline-variant">
+              <span class="material-symbols-outlined text-primary text-title-md shrink-0" aria-hidden="true">verified_user</span>
+              <span class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Standard accounts use Google OAuth only.
+              </span>
+            </div>
+          </div>
+
+          <!-- Discreet Admin Sign-In Form (Hidden by default, toggled smoothly) -->
+          <form id="admin-panel" class="hidden flex-col gap-gutter-md animate-enter" novalidate>
+            <!-- COMPONENT: input-field-text -->
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="w-full flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Admin username or email</span>
+              <input id="admin-email" type="email" placeholder="admin@noradrenalin.app" autocomplete="username" class="w-full px-3.5 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body text-body-md transition-colors duration-state-change ease-state-change focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+            </label>
+
+            <label data-component-id="input-field-password" data-component-type="input-field" data-component-variant="password" class="w-full flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Password</span>
+              <div class="relative flex items-center">
+                <input id="admin-password" type="password" placeholder="Enter admin password" autocomplete="current-password" class="w-full pl-3.5 pr-10 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body text-body-md transition-colors duration-state-change ease-state-change focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <button id="toggle-password-btn" type="button" aria-label="Show password" class="absolute right-2.5 text-on-surface-variant hover:text-on-surface p-1 rounded-sm transition-colors duration-state-change">
+                  <span id="toggle-password-icon" class="material-symbols-outlined text-title-md" aria-hidden="true">visibility</span>
+                </button>
+              </div>
+            </label>
+
+            <button id="admin-submit-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-6 py-3 rounded-md bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-on-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary active:scale-[0.99]">
+              <span data-design-text-token="label-lg">Sign in as Admin</span>
+            </button>
+          </form>
+
+          <!-- Feedback message (hidden until action) -->
+          <div id="auth-feedback" role="status" class="hidden px-3.5 py-2.5 rounded-md bg-primary-container border border-primary/40 text-on-primary-container font-body text-body-md">
+            <span id="auth-feedback-text" data-design-text-token="body-md"></span>
+          </div>
+
+          <!-- Discreet Admin Toggle Footer -->
+          <footer class="pt-gutter-md border-t border-outline-variant flex items-center justify-between gap-gutter-sm">
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">
+              Operator access
+            </span>
+            <!-- COMPONENT: button-tertiary -->
+            <button id="toggle-admin-btn" data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" aria-expanded="false" class="inline-flex items-center justify-center gap-gutter-xs px-3 py-1.5 rounded-md text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change hover:text-on-surface hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+              <span id="toggle-admin-icon" class="material-symbols-outlined text-title-md" aria-hidden="true">admin_panel_settings</span>
+              <span id="toggle-admin-label" data-design-text-token="label-md">Admin sign-in</span>
+            </button>
+          </footer>
+        </article>
+      </section>
+    </main>
+
+    <!-- Subtle bottom footer -->
+    <footer class="w-full max-w-6xl mx-auto px-gutter-xl pb-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md text-on-surface-variant">
+      <span class="font-label text-label-md" data-design-text-token="label-md">Noradrenalin • Short-video platform</span>
+      <span class="font-label text-label-md" data-design-text-token="label-md">By continuing, you agree to Terms &amp; Privacy</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var toggleAdminBtn = document.getElementById('toggle-admin-btn');
+      var toggleAdminLabel = document.getElementById('toggle-admin-label');
+      var toggleAdminIcon = document.getElementById('toggle-admin-icon');
+      var googlePanel = document.getElementById('google-panel');
+      var adminPanel = document.getElementById('admin-panel');
+      var authTitle = document.getElementById('auth-title');
+      var authSubtitle = document.getElementById('auth-subtitle');
+      var authFeedback = document.getElementById('auth-feedback');
+      var authFeedbackText = document.getElementById('auth-feedback-text');
+      var googleBtn = document.getElementById('google-signin-btn');
+      var togglePwBtn = document.getElementById('toggle-password-btn');
+      var togglePwIcon = document.getElementById('toggle-password-icon');
+      var adminPwInput = document.getElementById('admin-password');
+      var isAdminMode = false;
+
+      function showFeedback(msg) {
+        authFeedbackText.textContent = msg;
+        authFeedback.classList.remove('hidden');
+      }
+
+      toggleAdminBtn.addEventListener('click', function () {
+        isAdminMode = !isAdminMode;
+        authFeedback.classList.add('hidden');
+        toggleAdminBtn.setAttribute('aria-expanded', String(isAdminMode));
+
+        if (isAdminMode) {
+          googlePanel.classList.add('hidden');
+          adminPanel.classList.remove('hidden');
+          adminPanel.classList.add('flex');
+          authTitle.textContent = 'Admin sign-in';
+          authSubtitle.textContent = 'Enter your internal operator credentials.';
+          toggleAdminLabel.textContent = 'Back to Google';
+          toggleAdminIcon.textContent = 'arrow_back';
+        } else {
+          adminPanel.classList.add('hidden');
+          adminPanel.classList.remove('flex');
+          googlePanel.classList.remove('hidden');
+          authTitle.textContent = 'Welcome back';
+          authSubtitle.textContent = 'Sign in with Google to jump straight into your feed.';
+          toggleAdminLabel.textContent = 'Admin sign-in';
+          toggleAdminIcon.textContent = 'admin_panel_settings';
+        }
+      });
+
+      togglePwBtn.addEventListener('click', function () {
+        var isHidden = adminPwInput.type === 'password';
+        adminPwInput.type = isHidden ? 'text' : 'password';
+        togglePwIcon.textContent = isHidden ? 'visibility_off' : 'visibility';
+        togglePwBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+      });
+
+      googleBtn.addEventListener('click', function () {
+        showFeedback('Redirecting to Google OAuth...');
+      });
+
+      adminPanel.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var email = document.getElementById('admin-email').value.trim() || 'admin@noradrenalin.app';
+        showFeedback('Signing in as ' + email + '...');
+      });
+    })();
+  </script>
+
+
+</body></html>

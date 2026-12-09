@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import type { Video } from '../../../core/types';
 import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
 import { useTranslation } from '../../../core/i18n';
-import { Icon } from '../../../core/ui';
 import { logger } from '../../../core/logger';
 import { formatDuration } from '../../../core/utils/format';
 import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
@@ -276,20 +275,27 @@ export function FeedVideoItem({
             onTimeUpdate={setCurrentTime}
           />
 
-          {/* Letterbox tint + bottom scrim */}
-          <div className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-gradient-video-end via-transparent to-transparent" />
+          {/* Letterbox tint + bottom scrim (opaque surface alpha, no blur). */}
+          <div className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-surface via-surface/85 to-transparent" />
 
-          {/* Quiet hint that this item plays in the wide/landscape layout. */}
-          {wide && (
-            <span aria-hidden="true" className="feed-landscape-hint">
-              <Icon name="crop_landscape" size={14} />
-              {t('feed.landscape_hint')}
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between p-3">
+            <span
+              aria-hidden="true"
+              className={wide ? 'feed-format-pill feed-format-pill--wide' : 'feed-format-pill'}
+            >
+              {wide ? t('feed.landscape_hint') : '9:16'}
             </span>
-          )}
+            <div className="pointer-events-auto">
+              <MuteToggle
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface/80 text-text-primary transition-colors hover:bg-surface"
+                muted={muted}
+                onToggle={onToggleMute}
+              />
+            </div>
+          </div>
 
-          {/* Bottom overlay — creator, caption and playback controls. The
-              overlay's own padding keeps the rail strip on the right free. */}
-          <div className="feed-overlay pointer-events-none absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-b from-gradient-video-start to-gradient-video-end">
+          {/* Bottom overlay — creator, caption and seek. Rail strip stays free. */}
+          <div className="feed-overlay pointer-events-none absolute bottom-0 left-0 right-0 z-20">
             <div className="pointer-events-auto mb-2 flex items-center gap-2">
               <Link
                 className="truncate text-body-md font-semibold text-text-primary hover:underline"
@@ -304,7 +310,7 @@ export function FeedVideoItem({
                 userId={video.author.id}
               />
             </div>
-            <p className="mb-3 text-body-sm text-text-primary/95">
+            <p className="mb-3 line-clamp-2 text-body-sm text-text-primary/95">
               {video.description ?? video.title}
             </p>
             <div className="pointer-events-auto flex items-center gap-2">
@@ -317,11 +323,6 @@ export function FeedVideoItem({
               <span className="w-20 text-right text-caption-sm tabular-nums text-text-secondary">
                 {formatDuration(Math.floor(currentTime))} / {formatDuration(Math.floor(totalDuration))}
               </span>
-              <MuteToggle
-                className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                muted={muted}
-                onToggle={onToggleMute}
-              />
             </div>
           </div>
 

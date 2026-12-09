@@ -150,51 +150,73 @@ export function DiscoverPage() {
     navigate(`/video/${video.id}`);
   };
 
+  const activeTag = isSearching ? searchTerm : '';
+
   return (
-    <section className="w-full max-w-page mx-auto px-4 md:px-10 py-8">
-      <div className="mb-8">
-        <h1 className="text-heading-lg text-text-primary font-semibold">{t('nav.discover')}</h1>
-        <p className="text-body-sm text-text-secondary mt-1">{t('discover.subtitle')}</p>
+    <section className="mx-auto w-full max-w-5xl px-8 py-8">
+      <div className="mb-8 flex flex-col gap-4">
+        <div>
+          <h1 className="font-serif text-heading-lg text-text-primary">{t('nav.discover')}</h1>
+          <p className="mt-1 text-body-md text-text-secondary">{t('discover.subtitle')}</p>
+        </div>
+
+        <form className="relative block" onSubmit={handleSubmit} role="search">
+          <Icon
+            name="search"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
+          />
+          <input
+            aria-label={t('discover.search.a11y')}
+            placeholder={t('discover.search.placeholder')}
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="h-11 w-full rounded-lg border border-border-subtle bg-surface-raised py-0 pl-10 pr-3 text-body-sm text-text-primary placeholder:text-text-secondary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+        </form>
+
+        <div className="flex flex-wrap gap-2" role="list" aria-label={t('discover.trending_tags')}>
+          <button
+            role="listitem"
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setSearchParams({});
+            }}
+            className={`h-8 whitespace-nowrap rounded-full px-3 text-caption-md font-semibold transition-colors ${
+              !activeTag
+                ? 'bg-primary text-on-primary'
+                : 'border border-border-subtle bg-surface-raised text-text-secondary hover:border-border-default hover:text-text-primary'
+            }`}
+          >
+            {t('discover.filter.all')}
+          </button>
+          {trends.map((trend) => {
+            const selected = activeTag.toLowerCase() === trend.tag.toLowerCase();
+            return (
+              <button
+                key={trend.tag}
+                role="listitem"
+                type="button"
+                onClick={() => setQuery(trend.tag)}
+                className={`flex h-8 items-center gap-2 whitespace-nowrap rounded-full px-3 text-caption-md font-semibold transition-colors ${
+                  selected
+                    ? 'bg-primary text-on-primary'
+                    : 'border border-border-subtle bg-surface-raised text-text-secondary hover:border-border-default hover:text-text-primary'
+                }`}
+              >
+                #{trend.tag}
+                <span className={selected ? 'text-on-primary/80' : 'text-text-muted'}>
+                  {formatCount(trend.viewCount)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Search */}
-      <form className="relative mb-6 block" onSubmit={handleSubmit} role="search">
-        <Icon
-          name="search"
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
-        />
-        <input
-          aria-label={t('discover.search.a11y')}
-          placeholder={t('discover.search.placeholder')}
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="w-full h-10 pl-10 pr-3 text-body-sm text-text-primary bg-surface-raised border border-hairline rounded-lg focus:border-primary focus:outline-none placeholder:text-text-secondary"
-        />
-      </form>
-
-      {/* Trending tag chips (server-side trends) */}
-      {!isSearching && trends.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-8" role="list" aria-label={t('discover.trending_tags')}>
-          {trends.map((trend) => (
-            <button
-              key={trend.tag}
-              role="listitem"
-              type="button"
-              onClick={() => setQuery(trend.tag)}
-              className="flex h-8 items-center gap-2 whitespace-nowrap rounded-lg border border-hairline bg-surface-raised px-3 text-body-sm font-medium text-text-secondary transition-colors duration-fast hover:border-hairline-strong hover:text-text-primary"
-            >
-              #{trend.tag}
-              <span className="text-caption-xs text-text-muted">
-                {t('discover.trend.views', { count: formatCount(trend.viewCount) })}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
       {isSearching && (
-        <h2 className="text-body-md font-semibold text-text-primary mb-4">
+        <h2 className="mb-4 text-body-md font-semibold text-text-primary">
           {t('discover.results', { term: searchTerm })}
         </h2>
       )}
@@ -206,10 +228,10 @@ export function DiscoverPage() {
       )}
 
       {isLoading ? (
-        <div aria-hidden="true" className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        <div aria-hidden="true" className="grid grid-cols-2 gap-4 md:grid-cols-3">
           {Array.from({ length: SKELETON_CARDS }).map((_, index) => (
             <div className="skeleton-card" key={index}>
-              <div className="skeleton skeleton--thumb" />
+              <div className="skeleton skeleton--thumb aspect-[9/14]" />
               <div className="space-y-2 p-3">
                 <div className="skeleton skeleton--text w-3/4" />
                 <div className="skeleton skeleton--text w-1/2" />
@@ -226,10 +248,11 @@ export function DiscoverPage() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
           {videos.map((video) => (
             <VideoCard
               key={video.id}
+              lift
               onClick={() => handleCardClick(video)}
               ariaLabel={t('discover.a11y.watch', { title: video.title })}
               thumbnail={<VideoPlayer className="video-card__media" paused video={video} />}
@@ -254,23 +277,18 @@ export function DiscoverPage() {
               title={video.title}
               handle={`@${video.author.username ?? video.author.displayName.toLowerCase().replace(/\s+/g, '.')}`}
               views={<CountBadge>{video.viewsCount?.toLocaleString() ?? 0}</CountBadge>}
-              metaEnd={
-                <span className="video-card__tag">
-                  #{video.tags[0] ?? t('discover.tag_fallback')}
-                </span>
-              }
             />
           ))}
         </div>
       )}
 
       {nextCursor && !isLoading && (
-        <div className="flex justify-center mt-8">
+        <div className="mt-8 flex justify-center">
           <button
             type="button"
             onClick={() => void loadMore()}
             disabled={isLoadingMore}
-            className="px-6 py-2.5 text-body-sm font-semibold rounded-lg border border-primary text-primary hover:bg-primary-muted transition-colors disabled:opacity-60"
+            className="rounded-lg border border-primary px-6 py-2.5 text-body-sm font-semibold text-primary transition-colors hover:bg-primary-muted disabled:opacity-60"
           >
             {isLoadingMore ? t('discover.loading') : t('discover.load_more')}
           </button>

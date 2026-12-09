@@ -1,9 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { AuthProvider, useAuth } from './core/auth/context/AuthContext';
-import { GoogleLoginButton } from './core/auth/components/GoogleLoginButton';
-import { AdminLoginForm } from './core/auth/components/AdminLoginForm';
-import { WelcomeScreen } from './core/auth/components/WelcomeScreen';
+import { LoginScreen } from './core/auth/components/LoginScreen';
 import { Sidebar } from './core/layout/Sidebar';
 import { TopBar } from './core/layout/TopBar';
 import { ToastHost } from './core/ui';
@@ -12,7 +10,6 @@ import { NavigationProvider } from './core/navigation/NavigationContext';
 import { routes } from './constants/routes';
 import { UnreadProvider } from './features/chat/UnreadProvider';
 import { PlaybackSettingsProvider } from './core/playback/PlaybackSettingsContext';
-import { config } from './config';
 import { useTranslation } from './core/i18n';
 
 const UploadPage = lazy(() => import('./pages/UploadPage').then((m) => ({ default: m.UploadPage })));
@@ -52,60 +49,6 @@ function resolveTitleKey(pathname: string): string {
   return 'nav.for_you';
 }
 
-const WELCOMED_KEY = 'swipe.welcomed';
-
-function LoginScreen() {
-  const { t } = useTranslation();
-  const [showAdminLogin, setShowAdminLogin] = useState(false);
-  const [showWelcome, setShowWelcome] = useState(
-    () => localStorage.getItem(WELCOMED_KEY) !== '1',
-  );
-  const adminLoginEnabled = config.features.enableAdminLogin;
-  const useAdminForm = adminLoginEnabled && showAdminLogin;
-
-  if (showWelcome) {
-    return (
-      <WelcomeScreen
-        onContinue={() => {
-          localStorage.setItem(WELCOMED_KEY, '1');
-          setShowWelcome(false);
-        }}
-      />
-    );
-  }
-
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-surface p-6">
-      <section className="flex w-full max-w-modal-sm flex-col items-center gap-3 rounded-2xl border border-border-subtle bg-surface-low p-8 text-center shadow-glass">
-        <span className="font-serif text-display-md font-medium text-primary">swipe</span>
-        <h1 className="text-heading-md text-text-primary">{t('auth.login.title')}</h1>
-        <p className="text-body-sm text-text-secondary">
-          {adminLoginEnabled ? t('auth.login.hint_admin') : t('auth.login.hint_google')}
-        </p>
-        <div className="mt-2 flex w-full justify-center">
-          {useAdminForm ? <AdminLoginForm /> : <GoogleLoginButton />}
-        </div>
-        {adminLoginEnabled && (
-          <button
-            className="text-caption-md text-text-secondary transition-colors hover:text-primary"
-            onClick={() => setShowAdminLogin((value) => !value)}
-            type="button"
-          >
-            {showAdminLogin ? t('auth.login.use_google') : t('auth.login.use_admin')}
-          </button>
-        )}
-        <button
-          className="text-caption-md text-text-secondary transition-colors hover:text-primary"
-          onClick={() => setShowWelcome(true)}
-          type="button"
-        >
-          {t('auth.login.about')}
-        </button>
-      </section>
-    </main>
-  );
-}
-
 function AppShell() {
   const { isAuthenticated, currentUser } = useAuth();
   const { t } = useTranslation();
@@ -114,7 +57,7 @@ function AppShell() {
 
   // Keep the browser tab title in sync with the routed page.
   useEffect(() => {
-    document.title = `${pageTitle} · Swipe`;
+    document.title = `${pageTitle} · Noradrenalin`;
   }, [pageTitle]);
 
   if (!isAuthenticated) return <LoginScreen />;

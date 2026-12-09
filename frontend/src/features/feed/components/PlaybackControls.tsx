@@ -197,7 +197,7 @@ export function MuteToggle({ muted, onToggle, className = '' }: MuteToggleProps)
     <button
       aria-label={muted ? t('player.a11y.unmute') : t('player.a11y.mute')}
       aria-pressed={!muted}
-      className={`icon-btn icon-btn--sm ${className}`}
+      className={className || 'icon-btn icon-btn--sm'}
       onClick={onToggle}
       type="button"
     >

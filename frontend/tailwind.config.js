@@ -3,7 +3,7 @@
 // Shared layout metrics – referenced by several utilities so the raw values
 // live in exactly one place.
 const topbarHeight = '56px';
-const sidebarWidth = '200px';
+const sidebarWidth = '240px';
 const pageMinHeight = `calc(100vh - ${topbarHeight})`;
 
 export default {
@@ -12,75 +12,88 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Core surface colors (dark theme)
-        surface: '#121416',
-        'surface-low': '#1a1c1e',
-        'surface-high': '#282a2c',
-        'surface-elevated': '#1e2126',
-        'surface-hover': '#1e2126',
-        'surface-active': '#333537',
+        // Stitch Noradrenalin dark botanical surface hierarchy
+        surface: '#0F110F',
+        'surface-container-low': '#161916',
+        'surface-container': '#1D201C',
+        'surface-container-high': '#262A25',
+        'on-surface': '#ECEEE9',
+        'on-surface-variant': '#9EA49B',
+        outline: '#5D635B',
+        'outline-variant': '#2D322C',
+
+        // Legacy semantic surface aliases mapped to Stitch tokens
+        'surface-low': '#161916',
+        'surface-high': '#1D201C',
+        'surface-elevated': '#262A25',
+        'surface-hover': '#262A25',
+        'surface-active': '#2D322C',
         'surface-translucent': 'rgba(255, 255, 255, 0.04)',
+        canvas: '#0F110F',
+        'surface-raised': '#1D201C',
+        hairline: '#2D322C',
+        'hairline-strong': '#5D635B',
+        sage: '#A3C995',
 
-        // Wave 2 aliases aligned with DESIGN(4).md (additive only)
-        'canvas': '#0f1113',
-        'surface-raised': '#17191d',
-        'hairline': 'rgba(255, 255, 255, 0.07)',
-        'hairline-strong': 'rgba(255, 255, 255, 0.14)',
-        'sage': '#9cc08f',
-
-        // Brand colors
-        primary: '#9cc08f',           // Sage green - primary accent
-        'primary-hover': '#8eb381',
-        'primary-muted': 'rgba(156, 192, 143, 0.1)',
-        'primary-muted-hover': 'rgba(156, 192, 143, 0.18)',
-        'primary-selection': 'rgba(156, 192, 143, 0.3)',
+        // Brand colors (Stitch sage green)
+        primary: '#A3C995',
+        'on-primary': '#11240C',
+        'primary-container': '#24381E',
+        'on-primary-container': '#D4FCC4',
+        secondary: '#B8C7B2',
+        'on-secondary': '#1B2618',
+        'primary-hover': '#D4FCC4',
+        'primary-muted': 'rgba(36, 56, 30, 0.72)',
+        'primary-muted-hover': 'rgba(163, 201, 149, 0.22)',
+        'primary-selection': 'rgba(163, 201, 149, 0.3)',
 
         // Semantic text colors
-        'text-primary': '#e9eaec',
-        'text-secondary': '#9aa0a6',
-        'text-muted': '#6b7076',
-        'text-inverse': '#121416',
+        'text-primary': '#ECEEE9',
+        'text-secondary': '#9EA49B',
+        'text-muted': '#5D635B',
+        'text-inverse': '#11240C',
 
         // Border colors
-        'border-subtle': 'rgba(255, 255, 255, 0.07)',
-        'border-default': 'rgba(255, 255, 255, 0.1)',
-        'border-strong': 'rgba(255, 255, 255, 0.2)',
-        'border-focus': '#9cc08f',
+        'border-subtle': '#2D322C',
+        'border-default': '#2D322C',
+        'border-strong': '#5D635B',
+        'border-focus': '#A3C995',
 
         // Overlay / scrim
-        'overlay-light': 'rgba(12, 14, 16, 0.72)',
-        'overlay-medium': 'rgba(0, 0, 0, 0.5)',
-        'overlay-heavy': 'rgba(0, 0, 0, 0.6)',
-        'overlay-modal': 'rgba(0, 0, 0, 0.7)',
-        'overlay-meta': 'rgba(0, 0, 0, 0.4)',
-        'overlay-video': 'rgba(23, 25, 29, 0.9)',
+        'overlay-light': 'rgba(15, 17, 15, 0.78)',
+        'overlay-medium': 'rgba(15, 17, 15, 0.65)',
+        'overlay-heavy': 'rgba(15, 17, 15, 0.82)',
+        'overlay-modal': 'rgba(15, 17, 15, 0.75)',
+        'overlay-meta': 'rgba(15, 17, 15, 0.5)',
+        'overlay-video': 'rgba(22, 25, 22, 0.9)',
 
         // Media backgrounds
-        'video-bg': '#0c0e10',        // Video player backdrop
-        'app-icon-bg': '#0f1113',     // Settings app-icon preview
+        'video-bg': '#0F110F',
+        'app-icon-bg': '#0F110F',
 
         // Gradient stops
         'gradient-video-start': 'transparent',
-        'gradient-video-end': 'rgba(0, 0, 0, 0.85)',
+        'gradient-video-end': 'rgba(15, 17, 15, 0.92)',
 
         // Scrollbar
-        'scrollbar-thumb': 'rgba(255, 255, 255, 0.15)',
-        'scrollbar-thumb-hover': 'rgba(255, 255, 255, 0.3)',
+        'scrollbar-thumb': 'rgba(158, 164, 155, 0.2)',
+        'scrollbar-thumb-hover': 'rgba(158, 164, 155, 0.38)',
 
         // Status / feedback
-        'success': '#9cc08f',
-        'warning': '#FFD60A',
-        'error': '#ffb4ab',
-        'error-bg': 'rgba(255, 180, 171, 0.1)',
+        success: '#A3C995',
+        'on-success': '#11240C',
+        warning: '#D4FCC4',
+        error: '#F28B82',
+        'on-error': '#3B0907',
+        'error-bg': 'rgba(242, 139, 130, 0.12)',
 
-        // Legacy brand colors (for migration period)
-        'brand-red': '#DC3214',
-        'brand-yellow': '#FFD60A',
-        'brand-dark': '#111111',
+        // Legacy brand colors (harmonized to Stitch palette)
+        'brand-red': '#F28B82',
+        'brand-yellow': '#A3C995',
+        'brand-dark': '#11240C',
       },
 
       spacing: {
-        // Additional spacing values used in the codebase
         '0.75': '3px',
         '4.5': '18px',
         '5.5': '22px',
@@ -90,34 +103,60 @@ export default {
         '9.5': '38px',
         '13': '52px',
         '15': '60px',
-        'sidebar': sidebarWidth,
-        'topbar': topbarHeight,
+        sidebar: sidebarWidth,
+        topbar: topbarHeight,
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        section: '48px',
+        'page-margin': '32px',
       },
 
       borderRadius: {
+        sm: '6px',
+        DEFAULT: '10px',
+        md: '12px',
+        lg: '16px',
+        xl: '24px',
+        '2xl': '16px',
         '4xl': '16px',
         '5xl': '20px',
-        'pill': '9999px',
-        'modal': '10px',
+        pill: '9999px',
+        modal: '16px',
         'squircle-sm': '28px',
         'squircle-md': '56px',
         'squircle-lg': '112px',
       },
 
       fontSize: {
+        // Stitch type scale
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+
+        // Existing type scale aliases
         'display-xl': ['clamp(48px, 8vw, 112px)', { lineHeight: '1.1', fontWeight: '400' }],
-        'display-lg': ['clamp(28px, 4vw, 40px)', { lineHeight: '1.2', fontWeight: '400' }],
-        'display-md': ['22px', { lineHeight: '28px', fontWeight: '400' }],
-        'heading-lg': ['26px', { lineHeight: '1.3', fontWeight: '600' }],
-        'heading-md': ['18px', { lineHeight: '1.4', fontWeight: '600' }],
-        'heading-sm': ['16px', { lineHeight: '1.4', fontWeight: '500' }],
-        'body-lg': ['15px', { lineHeight: '1.5', fontWeight: '500' }],
-        'body-md': ['14px', { lineHeight: '1.5', fontWeight: '400' }],
-        'body-sm': ['13px', { lineHeight: '1.5', fontWeight: '400' }],
-        'caption-lg': ['12px', { lineHeight: '1.4', fontWeight: '500' }],
-        'caption-md': ['12px', { lineHeight: '1.4', fontWeight: '400' }],
-        'caption-sm': ['11px', { lineHeight: '1.4', fontWeight: '400' }],
-        'caption-xs': ['10px', { lineHeight: '1.4', fontWeight: '500' }],
+        'display-md': ['24px', { lineHeight: '30px', fontWeight: '400' }],
+        'heading-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'heading-md': ['20px', { lineHeight: '28px', fontWeight: '600' }],
+        'heading-sm': ['16px', { lineHeight: '24px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+        'caption-lg': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+        'caption-md': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+        'caption-sm': ['12px', { lineHeight: '16px', fontWeight: '400' }],
+        'caption-xs': ['11px', { lineHeight: '16px', fontWeight: '500' }],
+
         // Material Symbols icon sizes
         'icon-sm': '16px',
         'icon-md': '18px',
@@ -128,9 +167,14 @@ export default {
       },
 
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
-        serif: ['Source Serif 4', 'serif'],
-        mono: ['JetBrains Mono', 'monospace'],
+        sans: ['"Instrument Sans"', 'sans-serif'],
+        serif: ['"Alata"', 'sans-serif'],
+        mono: ['"Spline Sans Mono"', 'monospace'],
+        display: ['"Alata"', 'sans-serif'],
+        headline: ['"Alata"', 'sans-serif'],
+        title: ['"Instrument Sans"', 'sans-serif'],
+        body: ['"Instrument Sans"', 'sans-serif'],
+        label: ['"Instrument Sans"', 'sans-serif'],
       },
 
       fontWeight: {
@@ -146,71 +190,77 @@ export default {
       },
 
       zIndex: {
-        'dropdown': '50',
-        'modal': '60',
-        'toast': '70',
+        dropdown: '50',
+        modal: '60',
+        toast: '70',
       },
 
       boxShadow: {
-        'glass': '0 4px 24px rgba(0, 0, 0, 0.3)',
-        'glass-lg': '0 8px 48px rgba(0, 0, 0, 0.4)',
-        'inner-glow': 'inset 0 0 0 1px rgba(255, 255, 255, 0.05)',
-        'focus-ring': '0 0 0 2px #9cc08f',
+        glass: '0 4px 24px rgba(0, 0, 0, 0.35)',
+        'glass-lg': '0 12px 48px rgba(0, 0, 0, 0.5)',
+        'inner-glow': 'inset 0 0 0 1px rgba(236, 238, 233, 0.05)',
+        'focus-ring': '0 0 0 2px #A3C995',
       },
 
       backdropBlur: {
-        'xs': '2px',
-        'sm': '4px',
-        'md': '8px',
-        'lg': '12px',
-        'xl': '16px',
+        xs: '2px',
+        sm: '4px',
+        md: '8px',
+        lg: '12px',
+        xl: '16px',
       },
 
       transitionDuration: {
-        'fast': '150ms',
-        'normal': '200ms',
-        'slow': '300ms',
+        fast: '120ms',
+        normal: '200ms',
+        slow: '300ms',
+        'state-change': '120ms',
+        'surface-enter': '260ms',
+        'molecular-drift': '6000ms',
       },
 
       transitionTimingFunction: {
         'ease-out-expo': 'cubic-bezier(0.19, 1, 0.22, 1)',
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'molecular-drift': 'ease-in-out',
       },
 
       aspectRatio: {
-        'video': '9 / 16',
+        video: '9 / 14',
         'video-inverse': '16 / 9',
-        'card': '3 / 4',
-        'square': '1 / 1',
+        card: '9 / 14',
+        square: '1 / 1',
       },
 
       width: {
-        'sidebar': sidebarWidth,
+        sidebar: sidebarWidth,
         'sidebar-collapsed': '56px',
-        'comments-drawer': '300px',
-        'device': '390px',
+        'comments-drawer': '340px',
+        device: '390px',
         'creator-panel': '270px',
       },
 
       height: {
-        'topbar': topbarHeight,
+        topbar: topbarHeight,
         'topbar-mobile': '112px',
         'bottom-nav': '56px',
         'feed-tabs': topbarHeight,
         'status-bar': '20px',
-        'device': '844px',
-        'page': pageMinHeight,
+        device: '844px',
+        page: pageMinHeight,
       },
 
       minHeight: {
         '75': '300px',
-        'device': '844px',
-        'page': pageMinHeight,
+        device: '844px',
+        page: pageMinHeight,
       },
 
       maxWidth: {
-        'page': '1180px',
-        'video': '600px',
-        'device': '390px',
+        page: '1080px',
+        video: '600px',
+        device: '390px',
         'screen-90': '90vw',
         'modal-sm': '380px',
         'modal-md': '480px',
@@ -219,12 +269,12 @@ export default {
       },
 
       minWidth: {
-        'mobile': '320px',
+        mobile: '320px',
         'tag-input': '120px',
       },
 
       maxHeight: {
-        'menu': '300px',
+        menu: '300px',
       },
 
       opacity: {
@@ -276,6 +326,18 @@ export default {
           from: { transform: 'scale(0.96)', opacity: '0' },
           to: { transform: 'scale(1)', opacity: '1' },
         },
+        floatSlow: {
+          '0%, 100%': { transform: 'translateY(0px)' },
+          '50%': { transform: 'translateY(-6px)' },
+        },
+        nodePulse: {
+          '0%, 100%': { opacity: '0.45', transform: 'scale(1)' },
+          '50%': { opacity: '1', transform: 'scale(1.18)' },
+        },
+        fadeSlideIn: {
+          from: { opacity: '0', transform: 'translateY(8px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
       },
 
       animation: {
@@ -286,6 +348,10 @@ export default {
         'slide-down': 'slideDown 200ms ease-out',
         'like-pop': 'likePop 300ms ease-out',
         'scale-in': 'scaleIn 150ms ease-out',
+        'float-slow': 'floatSlow 6s ease-in-out infinite',
+        'node-pulse': 'nodePulse 3.6s ease-in-out infinite',
+        'node-pulse-delay': 'nodePulse 3.6s ease-in-out 1.2s infinite',
+        enter: 'fadeSlideIn 260ms cubic-bezier(0.2, 0, 0, 1) forwards',
       },
     },
   },

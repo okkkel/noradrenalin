@@ -23,6 +23,12 @@ function tabClass(active: boolean): string {
   }`;
 }
 
+function resolveMetaKey(pathname: string): string | null {
+  if (pathname.startsWith('/discover')) return 'topbar.meta.discover';
+  if (pathname.startsWith('/live')) return 'topbar.meta.live';
+  return null;
+}
+
 /**
  * Global top bar.
  *
@@ -30,10 +36,6 @@ function tabClass(active: boolean): string {
  * route shows the page title without tabs. The active tab is derived from the
  * router location — never from mirrored state — so it can not desynchronise
  * with the sidebar or the browser back button.
- *
- * The former top-right profile avatar was removed in the profile wave: the
- * own profile opens via the sidebar account chip (bottom left) on every
- * breakpoint.
  */
 export function TopBar({ title }: TopBarProps) {
   const { navigateToFeed } = useNavigation();
@@ -42,9 +44,10 @@ export function TopBar({ title }: TopBarProps) {
 
   const isFeedRoute = (FEED_ROUTES as readonly string[]).includes(location.pathname);
   const activeTab: FeedTab = location.pathname === '/following' ? 'following' : 'foryou';
+  const metaKey = resolveMetaKey(location.pathname);
 
   return (
-    <header className="fixed top-0 left-sidebar right-0 z-40 flex h-topbar items-center gap-4 border-b border-border-subtle bg-surface/80 px-4 backdrop-blur-lg">
+    <header className="fixed left-sidebar right-0 top-0 z-40 flex h-topbar items-center gap-4 border-b border-border-subtle bg-surface px-4">
       <span className="text-body-md font-semibold text-text-primary">{title}</span>
       {isFeedRoute ? (
         <nav
@@ -76,6 +79,11 @@ export function TopBar({ title }: TopBarProps) {
         </nav>
       ) : (
         <div className="flex-1" />
+      )}
+      {metaKey && (
+        <span className="hidden text-caption-md font-medium text-text-secondary sm:inline">
+          {t(metaKey)}
+        </span>
       )}
     </header>
   );

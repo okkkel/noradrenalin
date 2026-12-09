@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { NavBadge } from '../../features/chat/components/NavBadge';
 import { NotificationsBadge } from '../../features/notifications/components/NotificationsBadge';
+import { HexMark } from '../brand';
 import { useTranslation } from '../i18n';
 import { Icon } from '../ui';
 import { UserMenu } from './UserMenu';
@@ -17,10 +18,10 @@ const navigation = [
 ];
 
 function navItemClass(isActive: boolean): string {
-  return `flex items-center justify-between min-h-9.5 px-3 rounded-lg text-body-sm transition-colors ${
+  return `flex items-center justify-between min-h-9.5 px-3 rounded-lg text-body-sm transition-colors border ${
     isActive
-      ? 'bg-surface-elevated text-text-primary font-medium'
-      : 'text-text-secondary hover:text-text-primary hover:bg-surface-hover'
+      ? 'bg-surface-raised border-border-subtle text-text-primary font-medium'
+      : 'border-transparent text-text-secondary hover:text-text-primary hover:bg-surface-hover'
   }`;
 }
 
@@ -48,10 +49,11 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="fixed z-50 inset-y-0 left-0 w-sidebar bg-surface-low border-r border-border-subtle flex flex-col">
-      <div className="flex-1 flex flex-col gap-4 p-3 overflow-y-auto custom-scroll">
-        <NavLink className="text-display-md text-text-primary font-normal px-2" to="/for-you">
-          swipe
+    <aside className="fixed inset-y-0 left-0 z-50 flex w-sidebar flex-col border-r border-border-subtle bg-surface-low">
+      <div className="custom-scroll flex flex-1 flex-col gap-4 overflow-y-auto p-3">
+        <NavLink className="flex items-center gap-2 px-2" to="/for-you">
+          <HexMark className="h-6 w-6 text-primary" />
+          <span className="font-serif text-title-lg text-text-primary">Noradrenalin</span>
         </NavLink>
         <form className="relative" onSubmit={handleSearchSubmit} role="search">
           <Icon
@@ -65,7 +67,7 @@ export function Sidebar() {
             type="search"
             value={search}
             onChange={handleSearchChange}
-            className="w-full h-9 pl-10 pr-3 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-lg focus:border-primary focus:outline-none placeholder:text-text-secondary"
+            className="h-9 w-full rounded-lg border border-border-default bg-surface-high py-0 pl-10 pr-3 text-body-sm text-text-primary placeholder:text-text-secondary focus:border-primary focus:outline-none"
           />
         </form>
         <nav className="flex flex-col gap-1" aria-label={t('sidebar.a11y.primary_nav')}>
@@ -74,32 +76,38 @@ export function Sidebar() {
               {({ isActive }) => (
                 <>
                   <span className="flex items-center gap-3">
-                    <Icon name={item.icon} />
+                    <Icon
+                      filled={isActive || Boolean(item.live)}
+                      name={item.icon}
+                      className={isActive || item.live ? 'text-primary' : undefined}
+                    />
                     {t(item.labelKey)}
                   </span>
-                  {item.live && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
-                  )}
-                  {item.to === '/messages' && <NavBadge />}
-                  {item.to === '/notifications' && <NotificationsBadge />}
-                  {isActive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-primary ml-auto" aria-hidden="true" />
-                  )}
+                  <span className="ml-auto flex items-center gap-2">
+                    {item.live && (
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
+                    )}
+                    {item.to === '/messages' && <NavBadge />}
+                    {item.to === '/notifications' && <NotificationsBadge />}
+                    {isActive && !item.live && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
+                    )}
+                  </span>
                 </>
               )}
             </NavLink>
           ))}
         </nav>
-        <div className="h-px bg-border-subtle mx-1 my-1" />
+        <div className="mx-1 my-1 h-px bg-border-subtle" />
         <NavLink
-          className="flex items-center justify-center gap-2 min-h-9.5 px-3 border border-primary rounded-lg text-body-sm font-medium text-primary bg-primary-muted hover:bg-primary-muted-hover transition-colors"
+          className="flex min-h-9.5 items-center justify-center gap-2 rounded-lg border border-primary/40 bg-primary-container px-3 text-body-sm font-medium text-on-primary-container transition-colors hover:border-primary hover:bg-primary hover:text-on-primary"
           to="/upload"
         >
           <Icon name="add" />
           {t('nav.upload')}
         </NavLink>
       </div>
-      <UserMenu className="p-3 border-t border-border-subtle" />
+      <UserMenu className="border-t border-border-subtle p-3" />
     </aside>
   );
 }

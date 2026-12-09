@@ -61,9 +61,9 @@ export function GoogleLoginButton() {
       window.google.accounts.id.renderButton(buttonRef.current, {
         theme: 'filled_black',
         size: 'large',
-        text: 'signin_with',
+        text: 'continue_with',
         shape: 'rectangular',
-        width: 320,
+        width: 360,
       });
     };
 
@@ -92,9 +92,13 @@ export function GoogleLoginButton() {
   }, [loginWithGoogle, t]);
 
   return (
-    <div className="flex flex-col items-center gap-3">
-      <div ref={buttonRef} className="min-h-10" />
-      {error && <p className="max-w-xs text-center text-caption-md text-error">{error}</p>}
+    <div className="flex w-full flex-col gap-3">
+      <div ref={buttonRef} className="flex min-h-11 w-full justify-stretch [&>div]:w-full" />
+      {error && (
+        <p className="rounded-md border border-error/40 bg-error/10 px-3.5 py-2.5 text-body-sm text-error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

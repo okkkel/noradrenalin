@@ -4,32 +4,33 @@ import { Icon } from '../core/ui/Icon';
 import { routes } from '../constants/routes';
 
 /**
- * Live streaming is not implemented yet. Instead of a bare "coming soon"
- * mock, this page explains the state and routes viewers to content that
- * actually exists.
+ * Live streaming is not implemented yet. Stitch empty-state card with
+ * CTAs into the feed and discover.
  */
 export function LivePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
   return (
-    <div className="flex min-h-page items-center justify-center bg-surface p-6">
-      <section className="flex w-full max-w-md flex-col items-center gap-4 text-center">
-        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Icon name="sensors" size={32} />
+    <div className="flex min-h-page items-center justify-center bg-surface px-8 py-8">
+      <section className="flex w-full max-w-md flex-col items-center gap-4 rounded-lg border border-border-subtle bg-surface-low p-8 text-center">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full border border-primary/30 bg-primary-container text-primary">
+          <Icon name="sensors" size={28} />
         </span>
-        <h1 className="text-heading-md text-text-primary">{t('live.title')}</h1>
-        <p className="text-body-sm text-text-secondary">{t('live.body')}</p>
-        <div className="mt-2 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-serif text-heading-md text-text-primary">{t('live.title')}</h1>
+          <p className="text-pretty text-body-md text-text-secondary">{t('live.body')}</p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
           <button
-            className="h-10 rounded-xl bg-primary px-5 text-body-sm font-semibold text-white transition-opacity hover:opacity-90"
+            className="rounded-md bg-primary px-5 py-2.5 text-label-lg font-semibold text-on-primary transition-colors hover:bg-on-primary-container"
             onClick={() => navigate(routes.forYou)}
             type="button"
           >
             {t('live.cta_feed')}
           </button>
           <button
-            className="h-10 rounded-xl border border-border-default px-5 text-body-sm font-semibold text-text-primary transition-colors hover:border-primary hover:text-primary"
+            className="rounded-md border border-border-subtle bg-surface-raised px-5 py-2.5 text-label-lg font-semibold text-text-primary transition-colors hover:border-border-default hover:bg-surface-hover"
             onClick={() => navigate(routes.discover)}
             type="button"
           >

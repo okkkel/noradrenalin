@@ -1,0 +1,247 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Upload — Noradrenalin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#A3C995',
+        'on-primary': '#11240C',
+        'primary-container': '#24381E',
+        'on-primary-container': '#D4FCC4',
+        'secondary': '#B8C7B2',
+        'on-secondary': '#1B2618',
+        'surface': '#0F110F',
+        'surface-container-low': '#161916',
+        'surface-container': '#1D201C',
+        'surface-container-high': '#262A25',
+        'on-surface': '#ECEEE9',
+        'on-surface-variant': '#9EA49B',
+        'outline': '#5D635B',
+        'outline-variant': '#2D322C',
+        'error': '#F28B82',
+        'on-error': '#3B0907',
+        'success': '#A3C995',
+        'on-success': '#11240C',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '260ms',
+        'molecular-drift': '6000ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'molecular-drift': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'molecular-drift': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <div class="min-h-[1024px] flex bg-surface relative" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Persistent Left Navigation Rail -->
+    <aside class="w-60 shrink-0 min-h-[1024px] bg-surface-container-low border-r border-outline-variant flex flex-col justify-between p-gutter-md opacity-40 pointer-events-none" aria-hidden="true" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm px-2 pt-1">
+          <svg class="w-6 h-6 text-primary shrink-0" viewBox="0 0 32 32" fill="none">
+            <polygon points="16,4 26,10 26,22 16,28 6,22 6,10" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"></polygon>
+            <circle cx="16" cy="4" r="2.2" fill="currentColor"></circle>
+            <circle cx="26" cy="22" r="2.2" fill="currentColor"></circle>
+            <circle cx="6" cy="22" r="2.2" fill="currentColor"></circle>
+          </svg>
+          <span class="font-headline text-title-lg text-on-surface">Noradrenalin</span>
+        </div>
+        <div class="px-3 py-2 rounded-md bg-surface-container border border-outline-variant text-on-surface-variant font-body text-body-md">Search</div>
+        <div class="flex flex-col gap-gutter-xs text-on-surface-variant font-label text-label-lg">
+          <div class="px-3 py-2.5">For You</div>
+          <div class="px-3 py-2.5">Following</div>
+          <div class="px-3 py-2.5">Live</div>
+          <div class="px-3 py-2.5">Discover</div>
+          <div class="px-3 py-2.5">Friends</div>
+          <div class="px-3 py-2.5">Messages</div>
+          <div class="px-3 py-2.5">Notifications</div>
+        </div>
+        <div class="w-full py-2.5 rounded-md bg-primary-container border border-primary/40 text-center text-on-primary-container font-label text-label-lg">+ Upload</div>
+      </div>
+      <div class="pt-gutter-md border-t border-outline-variant flex items-center gap-gutter-sm">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCRjNV5NAXBvLjQn49dUlW4XeUDWRwegVBVkTKMCnZpE0Ajn916ZiRAlxVn4j7qOqthq7Bu1MxhjN056h_m0D-zc0KQBD2DimiZhylCTEsNIEjPCeJuXjUAGaieE3tTorN690mnP9yZcsySH_TFuN86pVQtMovc36Fm39Gmlf7oGnt-aB65-uKmGhdIFh2i9SSnxf_Dd_-wNDClZmkR2QjhAETFyG5SZvfq8RksVIbsko4pmcQ" alt class="w-9 h-9 rounded-full object-cover">
+        <span class="font-label text-label-md text-on-surface">admin</span>
+      </div>
+    </aside>
+
+    <!-- Dimmed Background & Centered Upload Modal -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="h-14 px-gutter-xl border-b border-outline-variant flex items-center justify-between">
+        <span class="font-title text-title-md text-on-surface-variant" data-design-text-token="title-md">Upload</span>
+      </header>
+
+      <main class="flex-1 px-gutter-xl py-gutter-xl flex items-center justify-center bg-surface">
+        <div role="dialog" aria-modal="true" aria-labelledby="upload-modal-title" class="w-full max-w-3xl bg-surface-container-low border border-outline-variant rounded-lg p-gutter-xl flex flex-col gap-gutter-lg">
+          <div class="flex items-center justify-between pb-gutter-sm border-b border-outline-variant">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">video_call</span>
+              <h1 id="upload-modal-title" class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Upload video</h1>
+            </div>
+            <button type="button" aria-label="Close upload dialog" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">close</span>
+            </button>
+          </div>
+
+          <!-- Two-Column Body -->
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-gutter-xl items-start">
+            <!-- Left: Dropzone & Format -->
+            <div class="md:col-span-5 flex flex-col gap-gutter-md">
+              <div class="aspect-[9/12] rounded-lg border border-dashed border-outline bg-surface-container p-gutter-lg flex flex-col items-center justify-center text-center gap-gutter-sm hover:border-primary transition-colors duration-state-change cursor-pointer">
+                <div class="w-12 h-12 rounded-full bg-primary-container border border-primary/40 flex items-center justify-center text-primary">
+                  <span class="material-symbols-outlined text-headline-md" aria-hidden="true">cloud_upload</span>
+                </div>
+                <div class="flex flex-col gap-1">
+                  <p class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Select video to upload</p>
+                  <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                    Drag &amp; drop or <span class="underline text-primary">browse files</span>
+                  </p>
+                </div>
+                <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">
+                  MP4, WebM, MOV • 3 GB max
+                </span>
+              </div>
+
+              <!-- Aspect Ratio Selector -->
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Video format</span>
+                <div class="grid grid-cols-2 gap-gutter-sm">
+                  <button type="button" class="py-2 px-3 rounded-md bg-primary-container border border-primary/40 text-on-primary-container font-label text-label-md flex items-center justify-center gap-1.5" data-design-text-token="label-md">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">stay_current_portrait</span>
+                    <span>9:16 Reels</span>
+                  </button>
+                  <button type="button" class="py-2 px-3 rounded-md bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-md flex items-center justify-center gap-1.5" data-design-text-token="label-md">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">crop_16_9</span>
+                    <span>16:9 Wide</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Metadata & Visibility -->
+            <div class="md:col-span-7 flex flex-col gap-gutter-md">
+              <label class="flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Title</span>
+                  <span class="font-label text-label-md text-on-surface-variant tabular-nums" data-design-text-token="label-md">0 / 100</span>
+                </div>
+                <input type="text" placeholder="Give your clip a crisp title..." class="w-full px-3.5 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              </label>
+
+              <label class="flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Description</span>
+                  <span class="font-label text-label-md text-on-surface-variant tabular-nums" data-design-text-token="label-md">0 / 2200</span>
+                </div>
+                <textarea rows="3" placeholder="Describe your video, gear, or location..." class="w-full px-3.5 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"></textarea>
+              </label>
+
+              <label class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Tags</span>
+                <input type="text" placeholder="Add tags (press Enter or comma)" class="w-full px-3.5 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              </label>
+
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Privacy</span>
+                <div class="grid grid-cols-3 gap-gutter-sm">
+                  <button type="button" class="py-2 px-3 rounded-md bg-primary text-on-primary font-label text-label-md" data-design-text-token="label-md">Public</button>
+                  <button type="button" class="py-2 px-3 rounded-md bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-md" data-design-text-token="label-md">Friends Only</button>
+                  <button type="button" class="py-2 px-3 rounded-md bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-md" data-design-text-token="label-md">Private</button>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Category</span>
+                <div class="flex flex-wrap gap-gutter-xs">
+                  <button type="button" class="px-3 py-1 rounded-full bg-primary-container border border-primary/40 text-on-primary-container font-label text-label-md" data-design-text-token="label-md">Skate</button>
+                  <button type="button" class="px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-md" data-design-text-token="label-md">Music</button>
+                  <button type="button" class="px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-md" data-design-text-token="label-md">Tech</button>
+                  <button type="button" class="px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-md" data-design-text-token="label-md">Travel</button>
+                  <button type="button" class="px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-md" data-design-text-token="label-md">Gaming</button>
+                  <button type="button" class="px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface font-label text-label-md" data-design-text-token="label-md">Pets</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer Actions -->
+          <div class="pt-gutter-md border-t border-outline-variant flex items-center justify-end gap-gutter-sm">
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="px-5 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface font-label text-label-lg hover:bg-surface-container-high transition-colors duration-state-change">
+              <span data-design-text-token="label-lg">Save draft</span>
+            </button>
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-6 py-2.5 rounded-md bg-primary text-on-primary font-label text-label-lg hover:bg-on-primary-container transition-colors duration-state-change">
+              <span data-design-text-token="label-lg">Publish video</span>
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+
+
+</body></html>

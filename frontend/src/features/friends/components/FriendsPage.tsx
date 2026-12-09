@@ -14,11 +14,13 @@ import { FollowButton } from '../../../core/ui/FollowButton';
 
 const MIN_SEARCH_LENGTH = 2;
 
-const rowClass = 'card card--row';
+const rowClass =
+  'flex items-center gap-3 rounded-lg border border-border-subtle bg-surface-low px-3 py-2.5';
 const primaryActionClass =
-  'px-3 py-1.5 text-caption-md font-semibold rounded-lg bg-primary text-text-inverse hover:bg-primary-hover transition-colors disabled:opacity-60';
+  'px-3 py-1.5 text-caption-md font-semibold rounded-md bg-primary text-on-primary hover:bg-on-primary-container transition-colors disabled:opacity-60';
 const secondaryActionClass =
-  'px-3 py-1.5 text-caption-md font-semibold rounded-lg border border-hairline text-text-secondary hover:text-text-primary hover:border-hairline-strong transition-colors disabled:opacity-60';
+  'px-3 py-1.5 text-caption-md font-semibold rounded-md border border-border-subtle bg-surface-raised text-text-secondary hover:text-text-primary hover:border-border-default transition-colors disabled:opacity-60';
+const sectionClass = 'mb-6 rounded-lg border border-border-subtle bg-surface-low p-5';
 
 /** One accepted friend with the one-click DM entry point. */
 function FriendRow({ friend, highlight }: { friend: VideoAuthor; highlight: boolean }) {
@@ -84,7 +86,7 @@ function FollowRequestsSection() {
   const countLabel = tp('friends.follow_requests.count', requests.length);
 
   return (
-    <div className="mb-8">
+    <div className={sectionClass}>
       <div className="mb-3 flex items-center gap-3">
         <h2 className="text-body-md font-semibold text-text-primary">
           {t('friends.follow_requests.title')}
@@ -254,10 +256,10 @@ export function FriendsPage() {
   }, []);
 
   return (
-    <section className="mx-auto w-full max-w-page px-4 py-8 md:px-10">
+    <section className="mx-auto w-full max-w-3xl px-8 py-8">
       <div className="mb-8 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-heading-lg font-semibold text-text-primary">{t('friends.title')}</h1>
+          <h1 className="font-serif text-heading-lg text-text-primary">{t('friends.title')}</h1>
           <p className="mt-1 text-body-sm text-text-secondary">
             {t('friends.subtitle')}
           </p>
@@ -273,7 +275,7 @@ export function FriendsPage() {
       </div>
 
       {/* Search */}
-      <label className="relative mb-8 block">
+      <label className="relative mb-6 block">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted">
           <Icon name="search" size={18} />
         </span>
@@ -284,7 +286,7 @@ export function FriendsPage() {
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="h-11 w-full rounded-lg border border-hairline bg-surface-raised pl-10 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-transparent focus:outline-none focus:ring-1 focus:ring-primary"
+          className="h-11 w-full rounded-lg border border-border-subtle bg-surface-raised pl-10 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
         />
       </label>
 
@@ -343,7 +345,7 @@ export function FriendsPage() {
       <FollowRequestsSection />
 
       {/* Incoming friend requests */}
-      <div className="mb-8">
+      <div className={sectionClass}>
         <h2 className="mb-3 text-body-md font-semibold text-text-primary">
           {t('friends.requests.title')}
           {requests.length > 0 && <span className="text-text-secondary"> · {requests.length}</span>}
@@ -395,7 +397,7 @@ export function FriendsPage() {
       </div>
 
       {/* Friends */}
-      <div>
+      <div className={sectionClass}>
         <h2 className="mb-3 text-body-md font-semibold text-text-primary">
           {t('friends.friends.title')}
           {friends.length > 0 && <span className="text-text-secondary"> · {friends.length}</span>}
@@ -405,12 +407,14 @@ export function FriendsPage() {
             {t('friends.friends.loading')}
           </p>
         ) : friends.length === 0 ? (
-          <div className="flex flex-col items-start gap-3 rounded-lg border border-hairline bg-surface-raised p-6">
-            <span className="flex items-center gap-2 text-body-sm text-text-primary">
-              <Icon name="group" className="text-text-muted" />
+          <div className="flex flex-col items-center gap-3 py-4 text-center">
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-container text-primary">
+              <Icon name="group" size={24} />
+            </span>
+            <span className="text-body-md font-semibold text-text-primary">
               {t('friends.friends.empty.title')}
             </span>
-            <p className="text-body-sm text-text-secondary">
+            <p className="max-w-sm text-body-sm text-text-secondary">
               {t('friends.friends.empty.hint')}
             </p>
             <button type="button" onClick={focusSearch} className={primaryActionClass}>

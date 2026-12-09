@@ -211,20 +211,18 @@ export function MessageThread({
           return (
             <li key={message.id}>
               {showDaySeparator && (
-                <div className="my-4 flex items-center gap-3" role="separator">
-                  <span className="h-px flex-1 bg-hairline" aria-hidden="true" />
-                  <span className="text-caption-xs font-medium tracking-widest text-text-muted">
+                <div className="my-4 flex justify-center" role="separator">
+                  <span className="rounded-full border border-border-subtle bg-surface-raised px-3 py-1 text-caption-xs font-medium text-text-secondary">
                     {formatDayLabel(message.createdAt, t)}
                   </span>
-                  <span className="h-px flex-1 bg-hairline" aria-hidden="true" />
                 </div>
               )}
               <div className={`flex ${own ? 'justify-end' : 'justify-start'}`}>
                 <div
-                  className={`max-w-[75%] rounded-xl border px-3.5 py-2 ${
+                  className={`max-w-[75%] border px-3.5 py-2 ${
                     own
-                      ? 'border-primary/25 bg-primary-muted text-text-primary'
-                      : 'border-hairline bg-surface-raised text-text-primary'
+                      ? 'rounded-2xl rounded-br-sm border-primary/40 bg-primary-container text-on-primary-container'
+                      : 'rounded-2xl rounded-bl-sm border-border-subtle bg-surface-raised text-text-primary'
                   }`}
                 >
                   <VideoCard message={message} />

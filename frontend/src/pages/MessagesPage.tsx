@@ -262,7 +262,7 @@ export function MessagesPage() {
     <div className="flex h-page bg-surface">
       {/* Conversation list — full width on mobile, fixed column on md+ */}
       <aside
-        className={`w-full flex-shrink-0 border-r border-hairline md:flex md:w-80 ${
+        className={`w-full flex-shrink-0 md:flex md:w-80 ${
           activeConversationId || deepLinkError ? 'hidden md:block' : 'block'
         }`}
       >
@@ -289,7 +289,7 @@ export function MessagesPage() {
       >
         {activeConversationId ? (
           <>
-            <header className="flex items-center gap-3 border-b border-hairline px-4 py-3">
+            <header className="flex items-center gap-3 border-b border-border-subtle bg-surface-low px-4 py-3">
               <button
                 type="button"
                 onClick={() => navigate('/messages')}
@@ -302,12 +302,18 @@ export function MessagesPage() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-body-md font-medium text-text-primary">{peerName}</p>
                 <span className="flex items-center gap-2">
+                  {socketStatus === 'open' ? (
+                    <span className="text-caption-sm font-medium text-primary">
+                      {t('chat.socket.active_now')}
+                    </span>
+                  ) : (
+                    <SocketBadge status={socketStatus} t={t} />
+                  )}
                   {activeConversation?.peer.username && (
                     <span className="truncate text-caption-sm text-text-secondary">
                       @{activeConversation.peer.username}
                     </span>
                   )}
-                  <SocketBadge status={socketStatus} t={t} />
                 </span>
               </div>
             </header>

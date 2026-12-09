@@ -1,0 +1,207 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live — Noradrenalin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#A3C995',
+        'on-primary': '#11240C',
+        'primary-container': '#24381E',
+        'on-primary-container': '#D4FCC4',
+        'secondary': '#B8C7B2',
+        'on-secondary': '#1B2618',
+        'surface': '#0F110F',
+        'surface-container-low': '#161916',
+        'surface-container': '#1D201C',
+        'surface-container-high': '#262A25',
+        'on-surface': '#ECEEE9',
+        'on-surface-variant': '#9EA49B',
+        'outline': '#5D635B',
+        'outline-variant': '#2D322C',
+        'error': '#F28B82',
+        'on-error': '#3B0907',
+        'success': '#A3C995',
+        'on-success': '#11240C',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '260ms',
+        'molecular-drift': '6000ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'molecular-drift': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'molecular-drift': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+
+  <div class="min-h-[1024px] flex bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <aside class="w-60 shrink-0 min-h-[1024px] bg-surface-container-low border-r border-outline-variant flex flex-col justify-between p-gutter-md" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-lg">
+        <div class="flex items-center justify-between px-2 pt-1">
+          <div class="flex items-center gap-gutter-sm">
+            <svg class="w-6 h-6 text-primary shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <polygon points="16,4 26,10 26,22 16,28 6,22 6,10" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"></polygon>
+              <circle cx="16" cy="4" r="2.2" fill="currentColor"></circle>
+              <circle cx="26" cy="22" r="2.2" fill="currentColor"></circle>
+              <circle cx="6" cy="22" r="2.2" fill="currentColor"></circle>
+            </svg>
+            <span class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Noradrenalin</span>
+          </div>
+        </div>
+
+        <label class="relative flex items-center">
+          <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-title-md pointer-events-none" aria-hidden="true">search</span>
+          <input type="search" placeholder="Search" aria-label="Search sidebar" class="w-full pl-9 pr-3 py-2 rounded-md bg-surface-container border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body text-body-md transition-colors duration-state-change focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+        </label>
+
+        <nav aria-label="Main navigation" class="flex flex-col gap-gutter-xs">
+          <a href="#for-you" class="flex items-center gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">play_circle</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">For You</span>
+          </a>
+          <a href="#following" class="flex items-center gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">group</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Following</span>
+          </a>
+          <a href="#live" aria-current="page" class="flex items-center justify-between px-3 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-title-lg text-primary" aria-hidden="true">sensors</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Live</span>
+            </span>
+            <span class="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+          </a>
+          <a href="#discover" class="flex items-center gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">explore</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Discover</span>
+          </a>
+          <a href="#friends" class="flex items-center gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">person_add</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Friends</span>
+          </a>
+          <a href="#messages" class="flex items-center gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">chat_bubble_outline</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Messages</span>
+          </a>
+          <a href="#notifications" class="flex items-center gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">notifications</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Notifications</span>
+          </a>
+        </nav>
+
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-5 py-2.5 rounded-md bg-primary-container border border-primary/40 text-on-primary-container font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary hover:text-on-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">add</span>
+          <span data-design-text-token="label-lg">Upload</span>
+        </button>
+      </div>
+
+      <div class="pt-gutter-md border-t border-outline-variant flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCRjNV5NAXBvLjQn49dUlW4XeUDWRwegVBVkTKMCnZpE0Ajn916ZiRAlxVn4j7qOqthq7Bu1MxhjN056h_m0D-zc0KQBD2DimiZhylCTEsNIEjPCeJuXjUAGaieE3tTorN690mnP9yZcsySH_TFuN86pVQtMovc36Fm39Gmlf7oGnt-aB65-uKmGhdIFh2i9SSnxf_Dd_-wNDClZmkR2QjhAETFyG5SZvfq8RksVIbsko4pmcQ" alt="Admin profile avatar" class="w-9 h-9 rounded-full object-cover border border-outline-variant">
+          <div class="flex flex-col">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">admin</span>
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">@okkkel</span>
+          </div>
+        </div>
+        <button type="button" aria-label="Account menu" class="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">expand_more</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="h-14 px-gutter-xl border-b border-outline-variant flex items-center justify-between">
+        <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Live</span>
+        <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">C8H11NO3 • Broadcast</span>
+      </header>
+
+      <main class="flex-1 px-gutter-xl py-gutter-xl flex items-center justify-center">
+        <div class="max-w-md w-full bg-surface-container-low border border-outline-variant rounded-lg p-gutter-xl flex flex-col items-center text-center gap-gutter-md">
+          <div class="w-14 h-14 rounded-full bg-primary-container border border-primary/30 flex items-center justify-center text-primary">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">sensors</span>
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Live is not available yet</h1>
+            <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Live streaming is not part of this Noradrenalin release. In the meantime, watch the feed or discover new creators.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-gutter-sm pt-gutter-xs">
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-5 py-2.5 rounded-md bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change hover:bg-on-primary-container">
+              <span data-design-text-token="label-lg">Open the feed</span>
+            </button>
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="px-5 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface font-label text-label-lg transition-colors duration-state-change hover:bg-surface-container-high hover:border-outline">
+              <span data-design-text-token="label-lg">Discover videos</span>
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+
+
+</body></html>

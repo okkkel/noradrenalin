@@ -274,7 +274,7 @@ describe('FeedPage', () => {
 
     await waitFor(() => expect(container.querySelector('.feed-stage--wide')).toBeTruthy());
 
-    const hint = container.querySelector('.feed-landscape-hint');
+    const hint = container.querySelector('.feed-format-pill--wide');
     expect(hint).toBeTruthy();
     expect(hint?.getAttribute('aria-hidden')).toBe('true');
     expect(hint?.textContent).toContain('Landscape view');
@@ -290,7 +290,7 @@ describe('FeedPage', () => {
 
     expect(container.querySelector('.feed-stage')).toBeTruthy();
     expect(container.querySelector('.feed-stage--wide')).toBeNull();
-    expect(container.querySelector('.feed-landscape-hint')).toBeNull();
+    expect(container.querySelector('.feed-format-pill--wide')).toBeNull();
   });
 
   it('shows the saves counter from the stats response', async () => {

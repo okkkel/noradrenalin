@@ -54,7 +54,7 @@ export function ChatComposer({
   }
 
   return (
-    <form className="border-t border-hairline px-3 py-2.5" onSubmit={handleSubmit}>
+    <form className="border-t border-border-subtle bg-surface-low px-3 py-2.5" onSubmit={handleSubmit}>
       {socketWarning && (
         <p className="mb-1.5 px-1 text-caption-sm text-text-muted" role="status">
           {socketWarning}
@@ -87,17 +87,18 @@ export function ChatComposer({
           disabled={disabled}
           rows={1}
           placeholder={t('chat.composer.placeholder')}
-          className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-hairline bg-surface-raised px-3 py-2.5 text-body-sm text-text-primary placeholder:text-text-muted focus:border-transparent focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+          className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-border-subtle bg-surface-raised px-3 py-2.5 text-body-sm text-text-primary placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
           aria-label={t('chat.composer.aria')}
         />
         <button
           type="submit"
           disabled={disabled || value.trim().length === 0}
-          className="icon-btn icon-btn--md icon-btn--primary"
+          className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-caption-md font-semibold text-on-primary transition-colors hover:bg-on-primary-container disabled:opacity-50"
           aria-label={t('chat.composer.send')}
           title={t('chat.composer.send')}
         >
-          <Icon name="send" />
+          <Icon name="send" size={18} />
+          {t('chat.composer.send')}
         </button>
       </div>
     </form>

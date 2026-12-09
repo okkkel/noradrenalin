@@ -61,9 +61,9 @@ export function ConversationList({
   }, [conversations, term, selfUserId, decryptedBodies, t]);
 
   return (
-    <div className="flex h-full flex-col bg-surface-raised">
-      <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
-        <h2 className="text-heading-md text-text-primary">{t('chat.list.title')}</h2>
+    <div className="flex h-full flex-col border-r border-border-subtle bg-surface-low">
+      <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
+        <h2 className="font-serif text-heading-md text-text-primary">{t('chat.list.title')}</h2>
         {onNewMessage && (
           <button
             type="button"
@@ -88,7 +88,7 @@ export function ConversationList({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t('chat.list.search')}
             aria-label={t('chat.list.search')}
-            className="h-10 w-full rounded-lg border border-hairline bg-surface-low pl-9 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-transparent focus:outline-none focus:ring-1 focus:ring-primary"
+            className="h-10 w-full rounded-lg border border-border-subtle bg-surface-raised pl-9 pr-3 text-body-sm text-text-primary placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </label>
       </div>
@@ -129,21 +129,18 @@ export function ConversationList({
                 <button
                   type="button"
                   onClick={() => onSelect(conversation.id)}
-                  className={`relative flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
-                    active ? 'bg-surface-elevated' : 'hover:bg-surface-hover'
+                  className={`relative mx-2 mb-1 flex w-[calc(100%-1rem)] items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    active
+                      ? 'border-border-subtle bg-surface-raised'
+                      : 'border-transparent hover:bg-surface-hover'
                   }`}
                   aria-current={active ? 'true' : undefined}
                 >
-                  {active && (
-                    <span
-                      className="absolute bottom-2 left-0 top-2 w-0.5 rounded-full bg-sage"
-                      aria-hidden="true"
-                    />
-                  )}
                   <Avatar
                     src={conversation.peer.avatarUrl}
                     name={conversation.peer.displayName}
                     size="md"
+                    className={conversation.unreadCount > 0 ? 'ring-2 ring-primary ring-offset-1 ring-offset-surface-low' : undefined}
                   />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
@@ -151,7 +148,11 @@ export function ConversationList({
                         {conversation.peer.displayName}
                       </span>
                       {conversation.lastMessage && (
-                        <span className="flex-shrink-0 text-caption-sm text-text-secondary">
+                        <span
+                          className={`flex-shrink-0 text-caption-sm ${
+                            conversation.unreadCount > 0 ? 'font-semibold text-primary' : 'text-text-secondary'
+                          }`}
+                        >
                           {formatListTime(conversation.lastMessage.createdAt, t)}
                         </span>
                       )}
@@ -169,11 +170,9 @@ export function ConversationList({
                       </span>
                       {conversation.unreadCount > 0 && (
                         <span
-                          className="count-pill flex-shrink-0"
+                          className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-primary"
                           aria-label={tp('chat.list.unread', conversation.unreadCount)}
-                        >
-                          {conversation.unreadCount}
-                        </span>
+                        />
                       )}
                     </span>
                   </span>

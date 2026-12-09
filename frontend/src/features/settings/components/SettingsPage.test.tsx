@@ -256,7 +256,7 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
 
     const section = await screen.findByRole('region', { name: 'About & Legal' });
-    expect(within(section).getByText('Swipe')).toBeTruthy();
+    expect(within(section).getByText('Noradrenalin')).toBeTruthy();
     expect(within(section).getByText(`v${packageJson.version}`)).toBeTruthy();
     expect(within(section).getByText('Not specified yet')).toBeTruthy();
   });
