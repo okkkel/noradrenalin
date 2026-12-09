@@ -6,6 +6,8 @@ Noradrenalin is a short-video application with a React frontend and a Rust/Axum 
 
 - `README.md` — this file: setup, configuration, API surface, architecture notes.
 - `DEPLOYMENT.md` — full production deployment guide (Oracle Cloud, domain/DNS, HTTPS via Caddy, Google login, R2, backups, troubleshooting).
+- `DEPLOYMENT.de.md` — German quickstart for the same deployment.
+- `.env.production.example` — copy to `.env` on the server and fill in the placeholders.
 - `CONTRACTS.md` — historical wave-0 contract document (partially stale; see README for current routes).
 - `PROJECT_WORKFLOW.md` — historical project workflow/status notes (partially stale).
 - `ARCHITECTURE_AUDIT.md` — architecture review and best-practice roadmap (backend + frontend).

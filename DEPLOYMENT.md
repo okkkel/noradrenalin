@@ -1,5 +1,9 @@
 # Deployment Guide — Noradrenalin on Oracle Cloud Free Tier
 
+> **Deutsch:** Eine kürzere Schritt-für-Schritt-Fassung gibt es in
+> [`DEPLOYMENT.de.md`](DEPLOYMENT.de.md). Dieses Dokument bleibt die
+> vollständige Referenz.
+
 Complete walkthrough for running Noradrenalin on a single Oracle Cloud VM
 (2 vCPU / 12 GB RAM) with your own domain, HTTPS, Google login and optional
 Cloudflare R2 storage.
@@ -27,38 +31,42 @@ second proxy hop and WebSocket (`/api/chat/ws`) plus SSE work unchanged.
 
 ---
 
-## 0. Checklist of what you need
+## 0. Before you start
 
-- [ ] Oracle Cloud account with a running VM (Ubuntu) and its public IP
+### What you need
+
+- [ ] Oracle Cloud account with a running Ubuntu VM and its public IP
 - [ ] A domain (this guide uses `noradrenalin.tech`)
 - [ ] Google Cloud account (for Google login)
 - [ ] Optional: Cloudflare account (DNS + R2 storage)
 - [ ] This repository on your local machine
 
-### What you must do (short)
+### How to read this guide
 
-**Local wipe + admin login**
+Work through the sections **in order**. Each section ends with a check you can
+run. You do not need to understand everything first — copy the commands and
+compare the output.
 
-1. Stop backend / `docker compose down`.
-2. Delete `storage/app.db` (+ media) **or** `docker compose down -v`.
-3. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD` (≥16 chars), `ADMIN_LOGIN_ENABLED=true`.
-4. Set `VITE_ENABLE_ADMIN_LOGIN=true` in `frontend/.env` (native) or rebuild
-   Compose so the frontend picks up `ADMIN_LOGIN_ENABLED`.
-5. Start again → login screen → “Use admin login”.
+- `- [ ]` = still open, `- [x]` = done (GitHub and Obsidian render these as
+  clickable checkboxes).
+- `<SERVER_IP>`, `<YOUR_USER>` and `<...>` are placeholders. Replace them.
+- Commands with `sudo` and `ssh` run **on the server**, not on your laptop.
+- If something fails, jump to [section 9](#9-troubleshooting).
 
-**Production server**
+### The whole deployment at a glance
 
-1. DNS `noradrenalin.tech` → VM; open ports 80/443 (VCN + iptables).
-2. Server `.env`: `DOMAIN`, secrets, `COOKIE_SECURE=true`,
-   `PUBLIC_APP_URL=https://noradrenalin.tech`,
-   `LOCAL_MEDIA_BASE_URL=https://noradrenalin.tech/media` (critical).
-3. Google OAuth app name **Noradrenalin**; JS origins for the production host.
-4. `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
-5. Smoke `/health`, Google login, media URLs not localhost.
-6. Keep `ADMIN_LOGIN_ENABLED=false` long-term; promote via SQL if needed.
-7. Without ONNX models leave `MODERATION_ALLOW_FALLBACK=true` (uploads are
-   not content-filtered). Swagger stays publicly routed unless you strip the
-   `swagger` Cargo feature.
+1. [Open ports 80/443 in Oracle](#12-open-ports-80-and-443) — cloud firewall
+   **and** the firewall inside the VM.
+2. [Push the repository to GitHub](#31-publish-on-github-public-or-private).
+3. [Clone it on the server](#32-clone-on-the-server).
+4. [Create the server `.env`](#4-configure-the-server-env).
+5. [Configure Google login](#5-google-login).
+6. [Point DNS at the server](#23-dns-records) — grey cloud first.
+7. [Build and start](#7-build-and-start).
+8. [Verify](#verify), then switch Cloudflare to Proxied.
+
+Local-disk storage is the default and needs **no R2 setup**. You can add R2
+later (section 6.2) without changing anything else.
 
 > **Accounts under 18:** registrars (e.g. Namify) and Cloudflare require a
 > payment method and a person of legal age as the account holder. Register the
@@ -89,34 +97,82 @@ second proxy hop and WebSocket (`/api/chat/ws`) plus SSE work unchanged.
 
 ### 1.2 Open ports 80 and 443
 
-Oracle blocks everything by default in **two** layers. Both must be opened.
+Oracle blocks incoming traffic in **two independent firewalls**. Both must be
+opened, otherwise the site or the TLS certificate will not work.
 
-**Layer 1 — VCN Security List (cloud firewall):**
+#### Layer 1 — Oracle cloud firewall (VCN Security List)
 
-1. Instance → *Primary VNIC* → *Subnet* → *Security Lists* → default list.
-2. ==🟡**Add Ingress Rule** twice:==
-   - ==🟡Source `0.0.0.0/0`, protocol **TCP**, destination port **80**==
-   - ==🟡Source `0.0.0.0/0`, protocol **TCP**, destination port **443**==
+1. Log in at <https://cloud.oracle.com> and select your region (top right).
+2. Open the menu (☰) → **Networking → Virtual Cloud Networks**.
+3. Click the VCN that your instance uses.
+4. In the left sidebar under *Resources*, click **Security Lists**.
+5. Click **Default Security List for …**.
+6. Click **Add Ingress Rules** and fill in the first rule:
+   - Stateless: **No**
+   - Source Type: **CIDR**
+   - Source CIDR: `0.0.0.0/0`
+   - IP Protocol: **TCP**
+   - Source Port Range: leave empty
+   - Destination Port Range: `80`
+   - Description: `HTTP (Caddy)`
+7. Click **Add Ingress Rules** to save it.
+8. Repeat steps 6–7 with Destination Port Range `443` and description
+   `HTTPS (Caddy)`.
+   Optional for HTTP/3: add a third rule with IP Protocol **UDP**, port `443`.
 
-**Layer 2 — iptables on the VM (Oracle Ubuntu images block ports locally):**
+> Shortcut: Instance → *Primary VNIC* → *Subnet* → *Security Lists* opens the
+> same list. If your subnet uses a **Network Security Group (NSG)** instead of
+> the default security list, add the same two ingress rules to that NSG.
+
+#### Layer 2 — firewall inside the Ubuntu VM
+
+Connect to the server and check which firewall is active:
 
 ```bash
 ssh ubuntu@<SERVER_IP>
-sudo iptables -L INPUT --line-numbers       # inspect existing rules
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
-sudo netfilter-persistent save              # persist across reboots
+sudo ufw status
 ```
 
-If `netfilter-persistent` is missing:
+**If `ufw` says `Status: active`**, use:
 
 ```bash
-sudo apt install -y iptables-persistent
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw status
+```
+
+**Otherwise (normal Oracle Ubuntu image)** use iptables. Insert the rules at
+the top so they run before Oracle's default `REJECT` rule:
+
+```bash
+sudo iptables -I INPUT 1 -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT 1 -p tcp --dport 443 -j ACCEPT
+
+# Persist the rules across reboots:
+sudo apt-get update
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent
 sudo netfilter-persistent save
 ```
 
-Verify from your local machine after Caddy is running:
-`curl -I http://<SERVER_IP>` (should answer, not time out).
+Verify that the rules exist:
+
+```bash
+sudo iptables -L INPUT -n --line-numbers | head -10
+# Expected at the top: ACCEPT tcp dpt:80 and ACCEPT tcp dpt:443
+```
+
+#### Check
+
+The ports become reachable once Caddy is running (section 7). After the stack
+is up, this must work **from your laptop**:
+
+```bash
+curl -I http://noradrenalin.tech
+# Expected: "HTTP/1.1 308 Permanent Redirect" to https://...
+```
+
+A timeout means at least one of the two layers is still closed. See
+[section 9](#9-troubleshooting).
 
 ### 1.3 Install Docker
 
@@ -182,10 +238,14 @@ This guide assumes:
 
 In Cloudflare: **DNS → Records** add:
 
-| Type              | Name              | Content                         | Proxy                             |
-| ----------------- | ----------------- | ------------------------------- | --------------------------------- |
-| A                 | `@`               | `<SERVER_PUBLIC_IP>`            | **DNS only** (grey) first         |
-| ==🟢***CNAME***== | ==🟢***`www`***== | ==🟢***`noradrenalin.tech`***== | ==🟢***DNS only (grey) first***== |
+| Type | Name | Content | Proxy |
+| --- | --- | --- | --- |
+| A | `@` | `<SERVER_PUBLIC_IP>` | **DNS only** (grey) first |
+| CNAME | `www` | `noradrenalin.tech` | **DNS only** (grey) first |
+
+The `www` record is optional. The shipped Caddyfile only serves the bare
+domain, so add `www` only if you also extend the site address in `Caddyfile`
+(e.g. `{$DOMAIN}, www.{$DOMAIN} {`).
 
 Leave the proxy (orange cloud) **off until HTTPS works**. Caddy must be able
 to complete the Let's Encrypt challenge directly on port 80/443.
@@ -207,9 +267,10 @@ dig +short www.noradrenalin.tech    # must resolve too
 
 DNS propagation can take a few minutes up to a few hours.
 
-> ==🟡**Reserve the public IP** in Oracle (Instance → Attached VNICs → IPv4==
-> ==🟡address → *Reserve public IP*). If the IP changes, DNS and the TLS==
-> ==🟡certificate break.==
+> **Do this now:** reserve the public IP in Oracle
+> (Instance → Attached VNICs → IPv4 address → *Reserve public IP*). Otherwise
+> the IP can change when the instance is stopped/started, which breaks DNS and
+> the TLS certificate.
 
 ---
 
@@ -257,33 +318,14 @@ git clone https://<TOKEN>@github.com/<YOUR_USER>/<REPO>.git ~/swipe
 git remote set-url origin https://github.com/<YOUR_USER>/<REPO>.git
 ```
 
-### 3.3 Transfer `.env` without committing it
+### 3.3 Never commit secrets
 
-Create the production file locally (it stays outside git), fill it in, then
-copy it over an encrypted SSH connection:
-
-```bash
-cd ~/dev/Swipe
-cp .env.example .env.production.local
-nano .env.production.local          # fill in the production block
-scp .env.production.local ubuntu@<SERVER_IP>:~/swipe/.env
-ssh ubuntu@<SERVER_IP> 'chmod 600 ~/swipe/.env'
-```
-
-The SSH copy is encrypted; the file never touches GitHub. Alternatives:
-`nano ~/swipe/.env` directly on the server, or a password manager.
-
-Do the same for the optional content bot config:
-
-```bash
-scp content-bot/config.yaml ubuntu@<SERVER_IP>:~/swipe/content-bot/config.yaml
-```
-
-Check on the server that git does not see the secrets:
+The finished `.env` is created in the next section and is gitignored. On the
+server you can always verify:
 
 ```bash
 cd ~/swipe
-git status --short        # must not list .env or config.yaml
+git status --short        # must not list .env or content-bot/config.yaml
 ```
 
 When you later deploy a new version, `git pull` only updates tracked files;
@@ -291,94 +333,100 @@ your server `.env` stays untouched.
 
 ---
 
-## 4. Configure `.env`
+## 4. Configure the server `.env`
 
-Create the production configuration from the template:
+The whole stack reads one file: `~/swipe/.env`. It is **not** part of the
+repository. Pick one of the two safe ways below.
+
+> Use `.env.production.example`, **not** `.env.example`. The latter contains
+> localhost defaults for local development and would break production URLs.
+
+### Option A — create it directly on the server (recommended)
+
+Nothing secret ever leaves the server:
 
 ```bash
+ssh ubuntu@<SERVER_IP>
 cd ~/swipe
-cp .env.example .env
+cp .env.production.example .env
+chmod 600 .env
 nano .env
 ```
 
-Generate strong secrets:
+`nano` help: arrow keys move, `Ctrl+O` then Enter saves, `Ctrl+X` exits.
+
+### Option B — fill it locally, then copy it over SSH
 
 ```bash
-openssl rand -hex 32   # JWT_SECRET
-openssl rand -hex 32   # TICKET_SECRET
+cd ~/dev/Swipe
+cp .env.production.example .env.production.local
+nano .env.production.local
+scp .env.production.local ubuntu@<SERVER_IP>:~/swipe/.env
+ssh ubuntu@<SERVER_IP> 'chmod 600 ~/swipe/.env'
 ```
 
-Recommended production `.env`:
+`scp` transfers the file encrypted. It never touches GitHub. Afterwards you
+can delete the local copy: `rm .env.production.local`.
 
-```dotenv
-# --- Core (docker-compose overrides HOST/PORT/BASE_DIR/DATABASE_URL) ---
-HOST=0.0.0.0
-PORT=8000
-BASE_DIR=/app
-DATABASE_URL=sqlite:///app/storage/app.db
+### Which value goes where?
 
-# Domain used by Caddy for HTTPS (docker-compose.prod.yml)
-DOMAIN=noradrenalin.tech
+Open `.env.production.example` and replace every `<...>` placeholder.
 
-# --- Secrets ---
-JWT_SECRET=<64 hex chars>
-TICKET_SECRET=<64 hex chars>
-JWT_ACCESS_EXPIRATION_MINUTES=15
-JWT_REFRESH_EXPIRATION_DAYS=30
-# MUST be true in production (you have HTTPS via Caddy).
-# With false the refresh cookie is sent over plain HTTP as well.
-COOKIE_SECURE=true
+| Variable | Where it comes from |
+| --- | --- |
+| `DOMAIN` | Your domain, e.g. `noradrenalin.tech`. Caddy uses it for HTTPS. |
+| `PUBLIC_APP_URL` | `https://` + your domain. Used in share links. |
+| `LOCAL_MEDIA_BASE_URL` | `https://` + your domain + `/media`. Used in video/avatar URLs. |
+| `JWT_SECRET` | Run `openssl rand -hex 32` on the server and paste the output. |
+| `TICKET_SECRET` | Run `openssl rand -hex 32` again (use a different value). |
+| `GOOGLE_CLIENT_ID` | Google Cloud Console → APIs & Services → Credentials → your OAuth **Web client**. Copy the Client ID (ends in `.apps.googleusercontent.com`), not the secret. See section 5. |
+| `ADMIN_EMAIL` | Any e-mail address for the bootstrap admin. It does not need to exist. |
+| `ADMIN_PASSWORD` | At least 16 characters, unique. |
+| `ADMIN_LOGIN_ENABLED` | Keep `false` for public operation. |
+| `STORAGE_QUOTA_MB` | Local disk: about 80 % of free space (`df -h /`). R2 free tier: `9000`. |
+| `R2_*` | Optional. Leave commented out to use local disk storage. See section 6.2. |
 
-# --- Google login ---
-GOOGLE_CLIENT_ID=<xxx>.apps.googleusercontent.com
+The simplest start: **leave all `R2_*` lines commented out.** Media is then
+stored in the Docker volume and served from
+`https://noradrenalin.tech/media`.
 
-# --- Bootstrap admin (created once on first start) ---
-ADMIN_EMAIL=admin@noradrenalin.tech
-ADMIN_PASSWORD=<at least 16 chars, unique>
-# Enables POST /api/auth/admin/login and the login-screen toggle.
-# Set to true if you want password login; otherwise use Google + SQL role promotion.
-ADMIN_LOGIN_ENABLED=false
+### Generate the two secrets
 
-# --- Public URLs (CRITICAL for share links and media) ---
-PUBLIC_APP_URL=https://noradrenalin.tech
-LOCAL_MEDIA_BASE_URL=https://noradrenalin.tech/media
+On the server:
 
-# --- Storage guards (R2 free tier / local disk) ---
-# 0 = unlimited. For R2 keep 1 GB below the 10 GB free tier.
-STORAGE_QUOTA_MB=9000
-# Max upload initiations per user per minute (0 = unlimited).
-UPLOAD_RATE_LIMIT_PER_MINUTE=10
-# Stale multipart uploads are aborted automatically after this many minutes.
-UPLOAD_SESSION_TTL_MINUTES=60
-MAX_FILE_SIZE_MB=100
-
-# --- Moderation ---
-# The repo ships no ONNX model files. Without them every upload fails closed
-# unless this is true. Enable it only if you accept unchecked uploads, or
-# place model files under the paths below and set them.
-MODERATION_ALLOW_FALLBACK=true
-# MODERATION_NSFW_MODEL_PATH=/app/models/nsfw.onnx
-# MODERATION_VIOLENCE_MODEL_PATH=/app/models/violence.onnx
-
-# --- Feed ranking / maintenance (defaults are fine) ---
-VIDEO_SCORE_RECOMPUTE_INTERVAL_SECS=300
-TELEMETRY_RETENTION_DAYS=30
-
-# --- Optional: Cloudflare R2 (see section 6) ---
-# R2_ENDPOINT_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
-# R2_ACCESS_KEY_ID=...
-# R2_SECRET_ACCESS_KEY=...
-# R2_BUCKET_NAME=swipe-videos
-# R2_PUBLIC_URL_PREFIX=https://cdn.noradrenalin.tech
+```bash
+openssl rand -hex 32
+openssl rand -hex 32
 ```
 
-> **Why `LOCAL_MEDIA_BASE_URL` matters:** stored media URLs are built from
-> it. If it stays `http://localhost:8000/media`, every video/avatar URL in the
-> database points at localhost and is broken for your users. On startup the
-> backend repairs ready-video URLs to the configured base, so set it before
-> the first upload.
+Copy the first output to `JWT_SECRET` and the second to `TICKET_SECRET`.
+Each output is 64 hex characters. Do not reuse the same value.
 
-> **`.env` is gitignored** and must never be committed.
+### Check before you continue
+
+```bash
+cd ~/swipe
+grep -v '^#' .env | grep -v '^$'   # shows the active values
+grep -v '^#' .env | grep '<'       # must print nothing
+git status --short                 # must not list .env
+```
+
+If the second `grep` prints a line, a placeholder is still there. Fix it
+before starting the stack.
+
+### Optional: content bot
+
+Only if you use `content-bot/`:
+
+```bash
+scp content-bot/config.yaml ubuntu@<SERVER_IP>:~/swipe/content-bot/config.yaml
+```
+
+`content-bot/config.yaml` is gitignored as well.
+
+> **Why `LOCAL_MEDIA_BASE_URL` matters:** stored media URLs are built from it.
+> If it stays `http://localhost:8000/media`, every video and avatar URL points
+> at localhost and is broken for your users. Set it before the first upload.
 
 ---
 
@@ -422,7 +470,7 @@ Make sure the volume has space: `df -h` on the server and
 Set a quota so a full disk cannot crash SQLite:
 
 ```dotenv
-STORAGE_QUOTA_MB=40000          # ~80 % of the free disk, 0 = unlimited
+STORAGE_QUOTA_MB=20000          # ~20 GB; adjust to your free disk (0 = unlimited)
 MAX_FILE_SIZE_MB=100
 UPLOAD_RATE_LIMIT_PER_MINUTE=10
 UPLOAD_SESSION_TTL_MINUTES=60
@@ -565,9 +613,17 @@ server (takes ~10–30 seconds after ports 80/443 are reachable).
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
-curl -I https://noradrenalin.tech              # 200, valid certificate
-curl -I https://noradrenalin.tech/health        # 200 OK
-curl -i https://noradrenalin.tech/api/feed      # 401 without token (expected)
+curl -I https://noradrenalin.tech              # HTTP/2 200, valid certificate
+curl -I https://noradrenalin.tech/health       # HTTP/2 200
+curl -i https://noradrenalin.tech/api/feed     # 401 without token (expected)
+```
+
+`docker compose ps` should show `backend` and `frontend` as **healthy** and
+`caddy` as **running**. If Caddy keeps restarting or reports certificate
+errors, DNS or port 80 is not reachable yet:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 caddy
 ```
 
 Open `https://noradrenalin.tech` in the browser and sign in with Google.
