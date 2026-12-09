@@ -238,10 +238,10 @@ This guide assumes:
 
 In Cloudflare: **DNS → Records** add:
 
-| Type | Name | Content | Proxy |
-| --- | --- | --- | --- |
-| A | `@` | `<SERVER_PUBLIC_IP>` | **DNS only** (grey) first |
-| CNAME | `www` | `noradrenalin.tech` | **DNS only** (grey) first |
+| Type  | Name  | Content              | Proxy                     |
+| ----- | ----- | -------------------- | ------------------------- |
+| A     | `@`   | `<SERVER_PUBLIC_IP>` | **DNS only** (grey) first |
+| CNAME | `www` | `noradrenalin.tech`  | **DNS only** (grey) first |
 
 The `www` record is optional. The shipped Caddyfile only serves the bare
 domain, so add `www` only if you also extend the site address in `Caddyfile`
@@ -448,6 +448,26 @@ scp content-bot/config.yaml ubuntu@<SERVER_IP>:~/swipe/content-bot/config.yaml
    The same value is baked into the frontend at image build time
    (`VITE_GOOGLE_CLIENT_ID` via docker-compose).
 
+> **Frontend needs no separate config.** For the Docker deployment, Compose
+> passes `GOOGLE_CLIENT_ID` from the root `.env` into the frontend build. Do
+> **not** create `frontend/.env` on the server. If you change the client ID
+> later, rebuild the frontend image:
+>
+> ```bash
+> docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build frontend
+> ```
+>
+> The backend verifies the Google token at runtime, the frontend renders the
+> Google button at build time — both use the same value, so one entry in
+> `.env` is enough.
+>
+> The client **secret** is not used by this app. The login uses Google
+> Identity Services (ID token), so only the Client ID and the authorized
+> JavaScript origins are required — no redirect URI.
+>
+> While the OAuth consent screen is in *Testing*, only accounts listed under
+> **Test users** can sign in. Add your Google address there, or publish the app.
+
 If Google shows *origin is not allowed*, add the exact URL you use in the
 browser (scheme + host + port) to the authorized origins and rebuild the
 frontend image.
@@ -517,13 +537,18 @@ upload; the check is exact and free.
    ]
    ```
 
+   The same rule also covers **playback**: hls.js fetches the HLS playlist
+   and segments from `cdn.noradrenalin.tech` via XHR, which is a cross-origin
+   request. Without CORS the player stays black even though uploads work.
+
 4. Abort incomplete multipart uploads automatically:
    **Bucket → Settings → Object lifecycle rules → Add rule** →
    *Abort incomplete multipart uploads* after **1 day**.
    This is the safety net for uploads that die between browser and R2; the
    backend additionally expires sessions after `UPLOAD_SESSION_TTL_MINUTES`
    and aborts them in R2 itself.
-5. Fill the storage block in `.env`:
+
+5. Fill the storage block in `.env` (and lower the quota to the R2 limit):
 
    ```dotenv
    R2_ENDPOINT_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
@@ -531,7 +556,22 @@ upload; the check is exact and free.
    R2_SECRET_ACCESS_KEY=...
    R2_BUCKET_NAME=swipe-videos
    R2_PUBLIC_URL_PREFIX=https://cdn.noradrenalin.tech
+   STORAGE_QUOTA_MB=9000
    ```
+
+6. Recreate the backend so it reads the new values:
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --force-recreate backend
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 backend | grep -i r2
+   # Expected: "Initialized Cloudflare R2 client via S3 SDK"
+   ```
+
+   A plain `restart` does **not** reload `.env`, so use `up -d --force-recreate`.
+
+> Do this **before the first upload**. If you already uploaded with local
+> storage, existing files stay in the Docker volume and remain playable via
+> `/media`; only new uploads go to R2.
 
 > With R2 the browser uploads parts directly to the bucket. Without the CORS
 > rule uploads fail with a CORS error in the browser console.

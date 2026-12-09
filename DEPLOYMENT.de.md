@@ -14,10 +14,11 @@ Platzhalter, die du ersetzen musst: `<SERVER_IP>`, `<DEIN_GITHUB_USER>`,
 2. [Repo zu GitHub pushen](#2-repo-zu-github-pushen)
 3. [Repo auf dem Server klonen](#3-repo-auf-dem-server-klonen)
 4. [`.env` auf dem Server anlegen](#4-env-auf-dem-server-anlegen)
-5. [Google-Login einrichten](#5-google-login-einrichten)
-6. [DNS bei Cloudflare setzen](#6-dns-bei-cloudflare-setzen)
-7. [Stack bauen und starten](#7-stack-bauen-und-starten)
-8. [Prüfen](#8-prüfen)
+5. [Optional: R2-Bucket einbinden](#4b-r2-bucket-einbinden-optional)
+6. [Google-Login einrichten](#5-google-login-einrichten)
+7. [DNS bei Cloudflare setzen](#6-dns-bei-cloudflare-setzen)
+8. [Stack bauen und starten](#7-stack-bauen-und-starten)
+9. [Prüfen](#8-prüfen)
 
 R2 ist **optional**. Für den ersten Start reicht die lokale Festplatte; du
 kannst R2 später ergänzen.
@@ -190,6 +191,84 @@ git status --short                 # darf .env nicht anzeigen
 
 ---
 
+## 4b. R2-Bucket einbinden (optional)
+
+Ohne diesen Abschnitt nutzt die App die lokale Festplatte. R2 lohnt sich, wenn
+die Videos nicht auf dem Oracle-Boot-Volume liegen sollen.
+
+### Bucket und Token
+
+1. Cloudflare Dashboard → **R2 Object Storage** → **Enable R2**.
+2. **Create bucket** → Name `swipe-videos`.
+3. **Manage R2 API Tokens → Create API token**:
+   - Permissions: **Object Read & Write**
+   - Bucket scope: nur `swipe-videos`
+   - Access Key ID, Secret Access Key und den S3-Endpunkt notieren:
+     `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
+     (die Account ID steht auch unter R2 → Overview).
+
+### Wiedergabe-Domain
+
+**R2 → swipe-videos → Settings → Custom Domains → Connect Domain** →
+`cdn.noradrenalin.tech`. Cloudflare legt DNS-Eintrag und Zertifikat selbst an
+— den CNAME **nicht** manuell erstellen.
+
+### CORS und Lifecycle
+
+**Bucket → Settings → CORS policy**:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://noradrenalin.tech"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Dieselbe Regel erlaubt auch die **Wiedergabe**: hls.js lädt Playlist und
+Segmente per XHR von `cdn.noradrenalin.tech` — ohne CORS bleibt der Player
+schwarz, obwohl der Upload funktioniert.
+
+**Bucket → Settings → Object lifecycle rules → Add rule** →
+*Abort incomplete multipart uploads* nach **1 Tag**.
+
+### `.env` ergänzen
+
+Die R2-Zeilen auskommentieren und ausfüllen:
+
+```dotenv
+R2_ENDPOINT_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+R2_ACCESS_KEY_ID=<Access Key ID>
+R2_SECRET_ACCESS_KEY=<Secret Access Key>
+R2_BUCKET_NAME=swipe-videos
+R2_PUBLIC_URL_PREFIX=https://cdn.noradrenalin.tech
+STORAGE_QUOTA_MB=9000
+```
+
+`STORAGE_QUOTA_MB=9000` hält 1 GB Sicherheitsabstand zum 10-GB-Free-Tier.
+
+### Backend neu erstellen
+
+```bash
+cd ~/swipe
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --force-recreate backend
+docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 backend | grep -i r2
+# Erwartet: "Initialized Cloudflare R2 client via S3 SDK"
+```
+
+Ein normales `restart` liest die `.env` **nicht** neu ein — deshalb
+`--force-recreate`.
+
+> Am besten vor dem ersten Upload umstellen. Bereits lokal gespeicherte Dateien
+> bleiben im Docker-Volume und weiterhin über `/media` abspielbar; nur neue
+> Uploads landen in R2.
+
+---
+
 ## 5. Google-Login einrichten
 
 1. <https://console.cloud.google.com> → Projekt auswählen/erstellen.
@@ -205,6 +284,23 @@ git status --short                 # darf .env nicht anzeigen
    ```
 5. Die **Client ID** (nicht das Secret) in `GOOGLE_CLIENT_ID` in `.env`
    eintragen. Derselbe Wert wird beim Frontend-Build verwendet.
+
+> **Das Frontend braucht keine eigene `.env`.** Beim Docker-Build liest
+> Compose `GOOGLE_CLIENT_ID` aus der Root-`.env` und bäckt sie als
+> `VITE_GOOGLE_CLIENT_ID` ins Frontend. Wenn du die Client ID später änderst,
+> muss das Frontend neu gebaut werden:
+>
+> ```bash
+> docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build frontend
+> ```
+>
+> Das Client-**Secret** wird nicht verwendet: Der Login nutzt Google Identity
+> Services (ID-Token), deshalb reichen Client ID und Authorized JavaScript
+> Origins — keine Redirect-URI.
+>
+> Solange die OAuth-Zustimmungsseite auf *Testing* steht, können sich nur
+> Konten unter **Test users** anmelden. Trage dort deine Google-Adresse ein
+> oder veröffentliche die App.
 
 ---
 
