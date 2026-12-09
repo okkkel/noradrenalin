@@ -1,4 +1,4 @@
-FROM mwader/static-ffmpeg:7.0 AS ffmpeg
+FROM mwader/static-ffmpeg:9.1 AS ffmpeg
 
 FROM rust:1-bookworm AS builder
 
