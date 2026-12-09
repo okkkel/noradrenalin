@@ -668,6 +668,29 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 c
 
 Open `https://noradrenalin.tech` in the browser and sign in with Google.
 
+### Health check (when the site is unreachable)
+
+Run these **on the server**. They prove whether the app itself is healthy:
+
+```bash
+curl -fsS http://127.0.0.1:8000/health                  # backend: OK
+curl -fsSI http://127.0.0.1:5173 | head -1               # frontend: 200
+curl -sSI -H 'Host: noradrenalin.tech' http://127.0.0.1 | head -1
+# caddy: 308 redirect to https (TLS only works after the certificate exists)
+sudo ss -tlnp | grep -E ':(80|443) '                     # docker-proxy must listen
+```
+
+If all local checks pass but this times out **from your laptop**:
+
+```bash
+curl -I http://noradrenalin.tech
+```
+
+then the app is fine and the **Oracle VCN firewall** is still blocking.
+Re-check [section 1.2](#12-open-ports-80-and-443): the Security List **and**
+the NSG (if your subnet uses one) need ingress rules for TCP 80 and 443.
+Caddy logs confirm this with `Timeout during connect (likely firewall problem)`.
+
 ### Admin access
 
 Admin password login is opt-in. There is **no guest / bypass login**.

@@ -366,6 +366,24 @@ Meistens stimmt dann DNS noch nicht oder Port 80 ist blockiert.
 
 Danach `https://noradrenalin.tech` im Browser öffnen und mit Google anmelden.
 
+### Health Check (wenn die Seite nicht erreichbar ist)
+
+Auf dem **Server** ausführen:
+
+```bash
+curl -fsS http://127.0.0.1:8000/health                  # Backend: OK
+curl -fsSI http://127.0.0.1:5173 | head -1               # Frontend: 200
+curl -sSI -H 'Host: noradrenalin.tech' http://127.0.0.1 | head -1
+# Caddy: 308-Redirect zu https (TLS erst nach dem Zertifikat)
+sudo ss -tlnp | grep -E ':(80|443) '                     # docker-proxy muss lauschen
+```
+
+Wenn lokal alles geht, aber von deinem Laptop `curl -I http://noradrenalin.tech`
+in einen Timeout läuft, ist die App gesund und die **Oracle-VCN-Firewall**
+blockiert noch. Prüfe Abschnitt 1: Security List **und** NSG (falls die Subnetz
+eins nutzt) brauchen Ingress-Regeln für TCP 80 und 443. Die Caddy-Logs zeigen
+das als `Timeout during connect (likely firewall problem)`.
+
 ---
 
 ## Wenn etwas nicht geht
