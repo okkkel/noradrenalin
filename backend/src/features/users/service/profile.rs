@@ -1,8 +1,8 @@
 use uuid::Uuid;
 
 use crate::core::config::AppState;
-use crate::features::content::repository as content_repository;
 use crate::core::error::AppError;
+use crate::features::content::repository as content_repository;
 use crate::features::users::error::UsersError;
 use crate::features::users::repository;
 use crate::features::users::types::{
@@ -38,7 +38,11 @@ pub async fn get_user_videos(
 
     if !is_owner {
         match repository::user_content_visibility(pool, user_id, viewer_id).await? {
-            None => return Err(UsersError::Api(AppError::NotFound("User not found".to_string()))),
+            None => {
+                return Err(UsersError::Api(AppError::NotFound(
+                    "User not found".to_string(),
+                )));
+            }
             Some(false) => {
                 return Ok(UserVideosResponse {
                     videos: Vec::new(),
@@ -139,7 +143,9 @@ pub async fn update_profile(
     .await?;
 
     if affected == 0 {
-        return Err(UsersError::Api(AppError::NotFound("User not found".to_string())));
+        return Err(UsersError::Api(AppError::NotFound(
+            "User not found".to_string(),
+        )));
     }
 
     get_my_profile(&state.db, &user_id)
@@ -149,7 +155,8 @@ pub async fn update_profile(
 
 /// Validates a user-supplied avatar/banner URL.
 fn normalize_profile_media_url(raw: &str, label: &str) -> Result<Option<String>, UsersError> {
-    crate::core::validation::normalize_media_url(raw, label).map_err(|e| UsersError::Api(AppError::UnprocessableEntity(e)))
+    crate::core::validation::normalize_media_url(raw, label)
+        .map_err(|e| UsersError::Api(AppError::UnprocessableEntity(e)))
 }
 
 /// `[a-z0-9._]{3,30}` — callers pass the already lowercased/trimmed value.
@@ -200,7 +207,9 @@ pub async fn set_public_key(
     .await?;
 
     if affected == 0 {
-        return Err(UsersError::Api(AppError::NotFound("User not found".to_string())));
+        return Err(UsersError::Api(AppError::NotFound(
+            "User not found".to_string(),
+        )));
     }
 
     tracing::info!(

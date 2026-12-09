@@ -2,6 +2,8 @@
 # Copy to config.yaml and fill in your API keys
 
 swipe:
+  # Local development: http://localhost:8000
+  # Production: https://noradrenalin.tech (never expose the backend port directly)
   backend_url: "http://localhost:8000"
   admin_email: "admin@swipe.local"
   admin_password: "your-admin-password"

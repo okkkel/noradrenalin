@@ -1,8 +1,8 @@
 use uuid::Uuid;
 
+use super::super::types::{ClientFrame, ServerFrame};
 use super::messages::send_message;
 use super::receipts::{mark_delivered, mark_read};
-use super::super::types::{ClientFrame, ServerFrame};
 use crate::core::config::AppState;
 
 /// Handles one decoded client frame from the WebSocket loop.

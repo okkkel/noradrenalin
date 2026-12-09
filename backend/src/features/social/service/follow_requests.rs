@@ -3,9 +3,7 @@ use tracing::instrument;
 
 use crate::features::social::error::SocialError;
 use crate::features::social::repository;
-use crate::features::social::types::{
-    FollowRequestStatusResponse, FollowRequestsResponse,
-};
+use crate::features::social::types::{FollowRequestStatusResponse, FollowRequestsResponse};
 
 use super::common;
 

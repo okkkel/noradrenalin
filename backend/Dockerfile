@@ -16,22 +16,37 @@ RUN cargo build --release
 
 FROM debian:bookworm-slim
 
+# curl backs the container healthcheck; ca-certificates is required for HTTPS
+# calls to Google/R2. The backend runs as an unprivileged user and only owns
+# the storage directory (uploaded media is the only writable path).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin swipe
+
 WORKDIR /app
 COPY --from=builder /app/target/release/backend /usr/local/bin/backend
 COPY --from=builder /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=builder /usr/local/bin/ffprobe /usr/local/bin/ffprobe
-COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY migrations ./migrations
 
+# Safe defaults that do NOT include environment-specific URLs. Set
+# LOCAL_MEDIA_BASE_URL / PUBLIC_APP_URL / R2_PUBLIC_URL_PREFIX in .env.
 ENV HOST=0.0.0.0 \
     PORT=8000 \
     BASE_DIR=/app \
     DATABASE_URL=sqlite:///app/storage/app.db \
-    COOKIE_SECURE=true \
-    R2_PUBLIC_URL_PREFIX=http://localhost:8000/media
+    COOKIE_SECURE=true
 
-RUN mkdir -p /app/storage/uploads /app/storage/hls /app/storage/processing
+RUN mkdir -p /app/storage/uploads /app/storage/hls /app/storage/processing \
+    /app/storage/videos /app/storage/avatars /app/storage/banners /app/storage/comments \
+    && chown -R swipe:swipe /app/storage
+
+USER swipe
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=5 \
+    CMD curl -fsS http://127.0.0.1:8000/health || exit 1
 
 CMD ["backend"]

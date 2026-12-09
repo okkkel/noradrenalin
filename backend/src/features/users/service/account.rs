@@ -1,11 +1,11 @@
 use uuid::Uuid;
 
 use crate::core::config::AppState;
-use crate::features::auth::password;
 use crate::core::error::AppError;
+use crate::features::auth::password;
 use crate::features::users::error::UsersError;
 use crate::features::users::repository;
-use crate::features::users::types::{MIN_PASSWORD_CHARS, ChangePasswordRequest};
+use crate::features::users::types::{ChangePasswordRequest, MIN_PASSWORD_CHARS};
 
 /// Changes the password of a password-based account.
 pub async fn change_password(
@@ -61,7 +61,9 @@ pub async fn delete_account(
             )));
         };
         if !password::verify_password(&password, &credentials.password_hash)? {
-            return Err(UsersError::Api(AppError::BadRequest("Password is incorrect".to_string())));
+            return Err(UsersError::Api(AppError::BadRequest(
+                "Password is incorrect".to_string(),
+            )));
         }
     }
 

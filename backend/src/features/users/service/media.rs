@@ -1,9 +1,9 @@
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+use crate::core::error::AppError;
 #[cfg(feature = "moderation")]
 use crate::core::moderation::{Verdict, check_image_blocking, discard_rejected_object};
-use crate::core::error::AppError;
 use crate::features::users::error::UsersError;
 use crate::features::users::types::{
     ALLOWED_AVATAR_CONTENT_TYPES, ALLOWED_BANNER_CONTENT_TYPES, AvatarPresignRequest,
@@ -70,8 +70,11 @@ async fn presign_user_media(
         .r2_client
         .presign_put_object(&key, &content_type)
         .await
-        .map_err(|err| UsersError::Api(AppError::Internal(anyhow::anyhow!("{kind} presign failed: {err}"))))?
-    {
+        .map_err(|err| {
+            UsersError::Api(AppError::Internal(anyhow::anyhow!(
+                "{kind} presign failed: {err}"
+            )))
+        })? {
         Some(url) => url,
         None => format!("/api/users/me/{}/local/{key}", kind.trim_end_matches('s')),
     };
@@ -160,7 +163,9 @@ async fn store_local_user_media(
         ))));
     }
     if body.is_empty() {
-        return Err(UsersError::Api(AppError::BadRequest(format!("empty {label} payload"))));
+        return Err(UsersError::Api(AppError::BadRequest(format!(
+            "empty {label} payload"
+        ))));
     }
     if body.len() as i64 > max_bytes {
         return Err(UsersError::FileTooLarge((max_bytes / (1024 * 1024)) as u32));

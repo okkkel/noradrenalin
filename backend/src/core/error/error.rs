@@ -171,9 +171,7 @@ impl IntoResponse for AppError {
             AppError::InsufficientStorage(message) => {
                 (StatusCode::INSUFFICIENT_STORAGE, message.clone())
             }
-            AppError::TooManyRequests(message) => {
-                (StatusCode::TOO_MANY_REQUESTS, message.clone())
-            }
+            AppError::TooManyRequests(message) => (StatusCode::TOO_MANY_REQUESTS, message.clone()),
 
             // --- 2. Technical / Server Errors (500) ---
             err => {

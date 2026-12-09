@@ -16,7 +16,9 @@ use crate::features::interactions::{repository, view_dedup};
 /// (the frontend then prefixes `window.location.origin`).
 /// Best-effort viewer resolution for the public deep-link route.
 pub async fn resolve_active_viewer(state: &AppState, user_id: &str) -> bool {
-    repository::is_active_viewer(&state.db, user_id).await.unwrap_or(false)
+    repository::is_active_viewer(&state.db, user_id)
+        .await
+        .unwrap_or(false)
 }
 
 pub fn public_share_url(config: &Config, video_id: &str) -> String {

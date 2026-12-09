@@ -4,6 +4,7 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 use std::fs;
 use std::path::PathBuf;
+use tracing::{info, warn};
 
 #[derive(Clone, Deserialize)]
 pub struct Config {
@@ -366,6 +367,70 @@ impl Config {
         config.ensure_directories()?;
 
         Ok(config)
+    }
+
+    /// Logs actionable warnings when production-critical settings are missing.
+    ///
+    /// This never blocks startup (tests and embedders construct minimal
+    /// configs), but it makes the common "works on my machine, broken in
+    /// production" mistakes visible in `docker compose logs backend`.
+    pub fn log_production_warnings(&self) {
+        if self.jwt_secret.len() < 32 {
+            warn!(
+                length = self.jwt_secret.len(),
+                "JWT_SECRET is shorter than 32 characters; use `openssl rand -hex 32` in production"
+            );
+        }
+        let secret_lower = self.jwt_secret.to_lowercase();
+        if ["secret", "change", "replace", "example", "your-"]
+            .iter()
+            .any(|needle| secret_lower.contains(needle))
+        {
+            warn!(
+                "JWT_SECRET looks like a placeholder value; rotate it before exposing the server"
+            );
+        }
+
+        if !self.cookie_secure {
+            warn!(
+                "COOKIE_SECURE=false: refresh cookies may travel over plain HTTP. Set it to true behind HTTPS."
+            );
+        }
+
+        let is_local = |url: &str| {
+            let lower = url.to_lowercase();
+            lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("[::1]")
+        };
+
+        if self.r2_endpoint_url.is_none() && is_local(&self.local_media_base_url) {
+            warn!(
+                url = %self.local_media_base_url,
+                "LOCAL_MEDIA_BASE_URL points at localhost; stored video/thumbnail URLs will be broken for users. Set it to https://<domain>/media."
+            );
+        }
+
+        match self.public_app_url.as_deref() {
+            None => warn!("PUBLIC_APP_URL is unset; share links fall back to relative paths."),
+            Some(url) if is_local(url) => warn!(
+                url = %url,
+                "PUBLIC_APP_URL points at localhost; shared links will not open for other people."
+            ),
+            Some(_) => {}
+        }
+
+        if self.moderation_allow_fallback {
+            warn!(
+                "MODERATION_ALLOW_FALLBACK=true: uploads are not checked by an AI model. Fine for a private test instance, not for public traffic."
+            );
+        }
+
+        if self.admin_login_enabled {
+            info!("ADMIN_LOGIN_ENABLED=true: password-based admin login is reachable.");
+        }
+
+        if self.storage_quota_mb == 0 {
+            info!("STORAGE_QUOTA_MB=0: uploads are only bounded by the disk size.");
+        }
     }
 
     /// Creates all required application directories if they do not already exist.

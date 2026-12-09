@@ -1,6 +1,6 @@
-# Deployment Guide — Swipe on Oracle Cloud Free Tier
+# Deployment Guide — Noradrenalin on Oracle Cloud Free Tier
 
-Complete walkthrough for running Swipe on a single Oracle Cloud VM
+Complete walkthrough for running Noradrenalin on a single Oracle Cloud VM
 (2 vCPU / 12 GB RAM) with your own domain, HTTPS, Google login and optional
 Cloudflare R2 storage.
 
@@ -35,6 +35,31 @@ second proxy hop and WebSocket (`/api/chat/ws`) plus SSE work unchanged.
 - [ ] Optional: Cloudflare account (DNS + R2 storage)
 - [ ] This repository on your local machine
 
+### What you must do (short)
+
+**Local wipe + admin login**
+
+1. Stop backend / `docker compose down`.
+2. Delete `storage/app.db` (+ media) **or** `docker compose down -v`.
+3. Set `ADMIN_EMAIL`, `ADMIN_PASSWORD` (≥16 chars), `ADMIN_LOGIN_ENABLED=true`.
+4. Set `VITE_ENABLE_ADMIN_LOGIN=true` in `frontend/.env` (native) or rebuild
+   Compose so the frontend picks up `ADMIN_LOGIN_ENABLED`.
+5. Start again → login screen → “Use admin login”.
+
+**Production server**
+
+1. DNS `noradrenalin.tech` → VM; open ports 80/443 (VCN + iptables).
+2. Server `.env`: `DOMAIN`, secrets, `COOKIE_SECURE=true`,
+   `PUBLIC_APP_URL=https://noradrenalin.tech`,
+   `LOCAL_MEDIA_BASE_URL=https://noradrenalin.tech/media` (critical).
+3. Google OAuth app name **Noradrenalin**; JS origins for the production host.
+4. `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
+5. Smoke `/health`, Google login, media URLs not localhost.
+6. Keep `ADMIN_LOGIN_ENABLED=false` long-term; promote via SQL if needed.
+7. Without ONNX models leave `MODERATION_ALLOW_FALLBACK=true` (uploads are
+   not content-filtered). Swagger stays publicly routed unless you strip the
+   `swagger` Cargo feature.
+
 > **Accounts under 18:** registrars (e.g. Namify) and Cloudflare require a
 > payment method and a person of legal age as the account holder. Register the
 > account with a parent/guardian as billing contact and add yourself as a team
@@ -48,7 +73,7 @@ second proxy hop and WebSocket (`/api/chat/ws`) plus SSE work unchanged.
 
 1. Log in at <https://cloud.oracle.com>.
 2. **Menu → Compute → Instances → Create instance**.
-3. Name: `swipe`.
+3. Name: `noradrenalin`.
 4. Image: **Canonical Ubuntu 24.04** (or 22.04).
 5. Shape: **Ampere A1.Flex** (`VM.Standard.A1.Flex`) with **2 OCPU / 12 GB**
    if available, otherwise any shape with ≥ 2 GB RAM (Rust builds and
@@ -69,9 +94,9 @@ Oracle blocks everything by default in **two** layers. Both must be opened.
 **Layer 1 — VCN Security List (cloud firewall):**
 
 1. Instance → *Primary VNIC* → *Subnet* → *Security Lists* → default list.
-2. **Add Ingress Rule** twice:
-   - Source `0.0.0.0/0`, protocol **TCP**, destination port **80**
-   - Source `0.0.0.0/0`, protocol **TCP**, destination port **443**
+2. ==🟡**Add Ingress Rule** twice:==
+   - ==🟡Source `0.0.0.0/0`, protocol **TCP**, destination port **80**==
+   - ==🟡Source `0.0.0.0/0`, protocol **TCP**, destination port **443**==
 
 **Layer 2 — iptables on the VM (Oracle Ubuntu images block ports locally):**
 
@@ -157,10 +182,10 @@ This guide assumes:
 
 In Cloudflare: **DNS → Records** add:
 
-| Type | Name | Content | Proxy |
-|---|---|---|---|
-| A | `@` | `<SERVER_PUBLIC_IP>` | **DNS only** (grey) first |
-| CNAME | `www` | `noradrenalin.tech` | **DNS only** (grey) first |
+| Type              | Name              | Content                         | Proxy                             |
+| ----------------- | ----------------- | ------------------------------- | --------------------------------- |
+| A                 | `@`               | `<SERVER_PUBLIC_IP>`            | **DNS only** (grey) first         |
+| ==🟢***CNAME***== | ==🟢***`www`***== | ==🟢***`noradrenalin.tech`***== | ==🟢***DNS only (grey) first***== |
 
 Leave the proxy (orange cloud) **off until HTTPS works**. Caddy must be able
 to complete the Let's Encrypt challenge directly on port 80/443.
@@ -182,29 +207,87 @@ dig +short www.noradrenalin.tech    # must resolve too
 
 DNS propagation can take a few minutes up to a few hours.
 
-> **Reserve the public IP** in Oracle (Instance → Attached VNICs → IPv4
-> address → *Reserve public IP*). If the IP changes, DNS and the TLS
-> certificate break.
+> ==🟡**Reserve the public IP** in Oracle (Instance → Attached VNICs → IPv4==
+> ==🟡address → *Reserve public IP*). If the IP changes, DNS and the TLS==
+> ==🟡certificate break.==
 
 ---
 
-## 3. Get the project onto the server
+## 3. Publish the repository and get it onto the server
 
-**Option A — clone with git (recommended):**
+### 3.1 Publish on GitHub (public or private)
+
+The repository is safe to publish: `.env`, `content-bot/config.yaml`,
+`content-bot/bot_state.db`, `storage/` and `.data/` are gitignored. Verify
+once before pushing:
+
+```bash
+cd ~/dev/Swipe
+git ls-files | grep -Ei '\.env$|config\.yaml$|\.db$|\.sqlite|secret|credential'
+# Expected: only *.env.example files — never a real .env
+```
+
+Then:
+
+1. On <https://github.com/new> create an **empty** repository (no README,
+   no .gitignore, no license).
+2. Push the existing history:
+
+   ```bash
+   git remote add origin https://github.com/<YOUR_USER>/<REPO>.git
+   git push -u origin main
+   ```
+
+3. Set the visibility you want (public or private). If the repository was
+   ever pushed with a real `.env`, rotate every secret in it.
+
+### 3.2 Clone on the server
 
 ```bash
 ssh ubuntu@<SERVER_IP>
-git clone <YOUR_REPO_URL> ~/swipe
+git clone https://github.com/<YOUR_USER>/<REPO>.git ~/swipe
 cd ~/swipe
 ```
 
-**Option B — copy from your machine** (if the repo is not pushed yet):
+For a **private** repo use a deploy key or a GitHub token:
 
 ```bash
-rsync -av --exclude target --exclude node_modules --exclude storage \
-  --exclude .env --exclude content-bot/venv \
-  /home/ole_lohmann/dev/Swipe/ ubuntu@<SERVER_IP>:~/swipe/
+git clone https://<TOKEN>@github.com/<YOUR_USER>/<REPO>.git ~/swipe
+# then remove the token from the remote:
+git remote set-url origin https://github.com/<YOUR_USER>/<REPO>.git
 ```
+
+### 3.3 Transfer `.env` without committing it
+
+Create the production file locally (it stays outside git), fill it in, then
+copy it over an encrypted SSH connection:
+
+```bash
+cd ~/dev/Swipe
+cp .env.example .env.production.local
+nano .env.production.local          # fill in the production block
+scp .env.production.local ubuntu@<SERVER_IP>:~/swipe/.env
+ssh ubuntu@<SERVER_IP> 'chmod 600 ~/swipe/.env'
+```
+
+The SSH copy is encrypted; the file never touches GitHub. Alternatives:
+`nano ~/swipe/.env` directly on the server, or a password manager.
+
+Do the same for the optional content bot config:
+
+```bash
+scp content-bot/config.yaml ubuntu@<SERVER_IP>:~/swipe/content-bot/config.yaml
+```
+
+Check on the server that git does not see the secrets:
+
+```bash
+cd ~/swipe
+git status --short        # must not list .env or config.yaml
+```
+
+When you later deploy a new version, `git pull` only updates tracked files;
+your server `.env` stays untouched.
 
 ---
 
@@ -303,7 +386,7 @@ TELEMETRY_RETENTION_DAYS=30
 
 1. Open <https://console.cloud.google.com> → create/select a project.
 2. **APIs & Services → OAuth consent screen**:
-   - User type *External*, app name `Swipe`, your e-mail, developer contact.
+   - User type *External*, app name `Noradrenalin`, your e-mail, developer contact.
    - Add test users while the app is in *Testing*, or publish the app.
 3. **APIs & Services → Credentials → Create credentials →
    OAuth client ID → Web application**.
@@ -410,7 +493,7 @@ upload; the check is exact and free.
 The R2 free tier stays at **0 USD** while all three values stay below the
 monthly limits:
 
-| Resource | Free tier (per month) | Effect in Swipe |
+| Resource | Free tier (per month) | Effect in Noradrenalin |
 |---|---|---|
 | Storage | 10 GB (monthly average) | `STORAGE_QUOTA_MB=9000` stops new uploads at 9 GB (1 GB buffer) with **HTTP 507**. |
 | Class A (writes) | 1 million requests | `UPLOAD_RATE_LIMIT_PER_MINUTE=10` per user; uploads only after JWT auth + quota check; stale multipart uploads are aborted. |
@@ -491,9 +574,22 @@ Open `https://noradrenalin.tech` in the browser and sign in with Google.
 
 ### Admin access
 
-- If `ADMIN_LOGIN_ENABLED=true`: use the toggle on the login screen (the
-  frontend image must be rebuilt after changing it, it is a build-time
-  `VITE_ENABLE_ADMIN_LOGIN` flag) or:
+Admin password login is opt-in. There is **no guest / bypass login**.
+
+**Fresh admin after wiping the database**
+
+1. Stop the stack.
+2. Wipe data:
+   - Docker: `docker compose down -v` (removes volume `swipe_storage`), or
+   - Native: delete `storage/app.db` (and media under `storage/` if desired).
+3. Set in `.env` **before** the next start:
+   - `ADMIN_EMAIL` / `ADMIN_PASSWORD` (≥16 chars)
+   - `ADMIN_LOGIN_ENABLED=true`
+4. Rebuild/restart so the frontend gets `VITE_ENABLE_ADMIN_LOGIN=true`
+   (Compose maps it from `ADMIN_LOGIN_ENABLED`).
+5. On first start the backend bootstraps the admin **only if** `admin_users`
+   is empty. Changing `.env` later does not update an existing admin row.
+6. Sign in via the login-screen toggle, or:
 
   ```bash
   curl -i -c /tmp/admin.cookies \
@@ -502,15 +598,18 @@ Open `https://noradrenalin.tech` in the browser and sign in with Google.
     https://noradrenalin.tech/api/auth/admin/login
   ```
 
-- If disabled: log in with Google, then promote your account once:
+7. For long-lived production set `ADMIN_LOGIN_ENABLED=false` and rebuild the
+   frontend; keep using Google + SQL role promotion instead.
 
-  ```bash
-  docker run --rm -v swipe_swipe_storage:/data alpine sh -c \
-    "apk add -q sqlite && sqlite3 /data/app.db \
-     \"UPDATE users SET role='admin' WHERE email='you@example.com';\""
-  ```
+**Promote a Google user when admin login is disabled**
 
-  (Volume name: `<folder>_swipe_storage`, here `swipe_swipe_storage`.)
+```bash
+docker run --rm -v swipe_swipe_storage:/data alpine sh -c \
+  "apk add -q sqlite && sqlite3 /data/app.db \
+   \"UPDATE users SET role='admin' WHERE email='you@example.com';\""
+```
+
+(Volume name: `<folder>_swipe_storage`, here `swipe_swipe_storage`.)
 
 ---
 
@@ -533,6 +632,20 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 Migrations run automatically. The SQLite DB and media live in the
 `swipe_storage` volume and survive rebuilds.
+
+The backend container runs as the unprivileged user `swipe` (UID 10001).
+Docker creates the named volume with the image directory's ownership, so a
+fresh install needs no extra step. If you upgraded from an older root-running
+image, fix the volume once:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -u 0 backend \
+  chown -R swipe:swipe /app/storage
+docker compose -f docker-compose.yml -f docker-compose.prod.yml restart backend
+```
+
+Container logs are capped by Compose (20 MB × 3 files per service), so the
+Oracle boot disk does not fill up silently.
 
 ### Backup (DB + media)
 

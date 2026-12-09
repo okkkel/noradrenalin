@@ -12,18 +12,18 @@ use crate::features::users::types::FollowStatus;
 // Submodules (split from the former god module). Kept under `social/service/`.
 #[path = "service/common.rs"]
 mod common;
-#[path = "service/follows.rs"]
-mod follows;
 #[path = "service/follow_requests.rs"]
 mod follow_requests;
+#[path = "service/follows.rs"]
+mod follows;
 #[path = "service/friends.rs"]
 mod friends;
 #[path = "service/search.rs"]
 mod search;
 
 pub use common::*;
-pub use follows::*;
 pub use follow_requests::*;
+pub use follows::*;
 pub use friends::*;
 pub use search::*;
 

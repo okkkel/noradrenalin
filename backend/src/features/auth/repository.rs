@@ -7,8 +7,8 @@
 //!
 //! `AdminUserRow` is a public row type returned by `find_admin_by_email`.
 
-use async_trait::async_trait;
 use crate::features::auth::types::User;
+use async_trait::async_trait;
 use sqlx::SqlitePool;
 use tracing::{debug, info};
 use uuid::Uuid;
@@ -35,10 +35,7 @@ pub trait AuthRepository: Send + Sync {
         picture_url: &Option<String>,
     ) -> Result<User, sqlx::Error>;
 
-    async fn find_user_by_token_hash(
-        &self,
-        token_hash: &str,
-    ) -> Result<Option<User>, sqlx::Error>;
+    async fn find_user_by_token_hash(&self, token_hash: &str) -> Result<Option<User>, sqlx::Error>;
 
     async fn revoke_refresh_token(&self, token_hash: &str) -> Result<(), sqlx::Error>;
 
@@ -51,10 +48,7 @@ pub trait AuthRepository: Send + Sync {
 
     async fn count_admin_users(&self) -> Result<i64, sqlx::Error>;
 
-    async fn find_admin_by_email(
-        &self,
-        email: &str,
-    ) -> Result<Option<AdminUserRow>, sqlx::Error>;
+    async fn find_admin_by_email(&self, email: &str) -> Result<Option<AdminUserRow>, sqlx::Error>;
 
     async fn find_user_by_id(&self, user_id: &str) -> Result<Option<User>, sqlx::Error>;
 
@@ -88,10 +82,7 @@ impl AuthRepository for SqlitePool {
         get_or_create_user(self, google_id, email, name, picture_url).await
     }
 
-    async fn find_user_by_token_hash(
-        &self,
-        token_hash: &str,
-    ) -> Result<Option<User>, sqlx::Error> {
+    async fn find_user_by_token_hash(&self, token_hash: &str) -> Result<Option<User>, sqlx::Error> {
         find_user_by_token_hash(self, token_hash).await
     }
 
@@ -112,10 +103,7 @@ impl AuthRepository for SqlitePool {
         count_admin_users(self).await
     }
 
-    async fn find_admin_by_email(
-        &self,
-        email: &str,
-    ) -> Result<Option<AdminUserRow>, sqlx::Error> {
+    async fn find_admin_by_email(&self, email: &str) -> Result<Option<AdminUserRow>, sqlx::Error> {
         find_admin_by_email(self, email).await
     }
 
@@ -143,7 +131,14 @@ impl AuthRepository for SqlitePool {
         new_token_hash: &str,
         expiration_days: u64,
     ) -> Result<bool, sqlx::Error> {
-        rotate_refresh_token(self, old_token_hash, user_id, new_token_hash, expiration_days).await
+        rotate_refresh_token(
+            self,
+            old_token_hash,
+            user_id,
+            new_token_hash,
+            expiration_days,
+        )
+        .await
     }
 }
 

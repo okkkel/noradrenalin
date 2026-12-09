@@ -10,8 +10,8 @@ use crate::core::{
     config::{AppState, Config},
     error::{AppError, AuthError},
 };
-use crate::features::auth::types::{AdminLoginRequest, LoginRequest, TokenResponse};
 use crate::features::auth::service;
+use crate::features::auth::types::{AdminLoginRequest, LoginRequest, TokenResponse};
 
 fn build_refresh_cookie(refresh_token: String, config: &Config) -> Cookie<'static> {
     Cookie::build(("refresh_token", refresh_token))

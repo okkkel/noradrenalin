@@ -11,10 +11,10 @@ use crate::core::config::AppState;
 use crate::core::error::AppError;
 use crate::core::security;
 use crate::features::content::types::FeedVideo;
+use crate::features::interactions::service;
 use crate::features::interactions::types::{
     Reaction, ReactionResponse, SaveResponse, ShareResponse, VideoStatsResponse, ViewCountResponse,
 };
-use crate::features::interactions::service;
 
 #[utoipa::path(
     post,

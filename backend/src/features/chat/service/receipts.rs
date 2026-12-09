@@ -1,9 +1,9 @@
 use uuid::Uuid;
 
-use super::fanout;
 use super::super::error::ChatError;
 use super::super::repository;
 use super::super::types::{MessageDto, ReceiptStatus, ServerFrame};
+use super::fanout;
 use crate::core::config::AppState;
 
 /// Loads a message for a receipt update, enforcing membership and receiver role.

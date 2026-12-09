@@ -51,6 +51,7 @@ async fn main() -> anyhow::Result<()> {
 
     let config = core::config::Config::from_env()
         .context("Failed to load application configuration from environment")?;
+    config.log_production_warnings();
 
     let db_pool = core::db::init_db_pool(&config.database_url)
         .await
@@ -112,7 +113,8 @@ async fn main() -> anyhow::Result<()> {
     }
 
     // 6. Start background video processing worker and recovery task
-    let _scoring_handle = features::processing::worker::start_processing_worker(state.clone(), rx, tx.clone());
+    let _scoring_handle =
+        features::processing::worker::start_processing_worker(state.clone(), rx, tx.clone());
 
     let public_media_dir = state.config.storage_dir.join("videos");
     let public_avatars_dir = state.config.storage_dir.join("avatars");

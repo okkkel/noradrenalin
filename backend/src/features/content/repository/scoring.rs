@@ -80,14 +80,12 @@ pub async fn recompute_video_scores(pool: &SqlitePool) -> Result<(), sqlx::Error
                 .await?;
         let views_total = match stats_views {
             Some(v) => v,
-            None => {
-                sqlx::query_scalar::<_, i64>(
-                    "SELECT COUNT(*) FROM telemetry_events WHERE video_id = ? AND event_type = 'view'",
-                )
-                .bind(&video_id)
-                .fetch_one(pool)
-                .await?
-            }
+            None => sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM telemetry_events WHERE video_id = ? AND event_type = 'view'",
+            )
+            .bind(&video_id)
+            .fetch_one(pool)
+            .await?,
         };
 
         // Completion rate from `watch_time` telemetry events.
@@ -135,7 +133,14 @@ pub async fn recompute_video_scores(pool: &SqlitePool) -> Result<(), sqlx::Error
 
         let trending_score = views_24h as f64 / (views_7d as f64).max(1.0);
 
-        upsert_video_score(pool, &video_id, quality_score, completion_rate, trending_score).await?;
+        upsert_video_score(
+            pool,
+            &video_id,
+            quality_score,
+            completion_rate,
+            trending_score,
+        )
+        .await?;
     }
 
     Ok(())

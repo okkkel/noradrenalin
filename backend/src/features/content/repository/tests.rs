@@ -179,33 +179,17 @@ async fn test_interest_profiles_sort_differently(pool: SqlitePool) {
     seed_interest(&pool, "alice", "skate", 1.0).await;
     seed_interest(&pool, "bob", "cooking", 1.0).await;
 
-    let alice_feed = get_ranked_feed(
-        &pool,
-        "alice",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("alice feed");
+    let alice_feed = get_ranked_feed(&pool, "alice", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("alice feed");
     assert_eq!(
         alice_feed[0].video.id, "v-skate",
         "alice's skate interest must rank the skate video first"
     );
 
-    let bob_feed = get_ranked_feed(
-        &pool,
-        "bob",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("bob feed");
+    let bob_feed = get_ranked_feed(&pool, "bob", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("bob feed");
     assert_eq!(
         bob_feed[0].video.id, "v-cook",
         "bob's cooking interest must rank the cooking video first"
@@ -223,30 +207,14 @@ async fn test_following_mode_filters_to_followed_creators(pool: SqlitePool) {
     seed_video(&pool, "v-stranger", "stranger", REF_TS - 100, 10).await;
     seed_follow(&pool, "viewer", "followed", REF_TS - 500).await;
 
-    let all = get_ranked_feed(
-        &pool,
-        "viewer",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("foryou");
+    let all = get_ranked_feed(&pool, "viewer", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("foryou");
     assert_eq!(all.len(), 2);
 
-    let following = get_ranked_feed(
-        &pool,
-        "viewer",
-        true,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("following");
+    let following = get_ranked_feed(&pool, "viewer", true, REF_TS, None, "http://test", 10)
+        .await
+        .expect("following");
     assert_eq!(following.len(), 1);
     assert_eq!(following[0].video.id, "v-followed");
     assert_eq!(following[0].video.author.is_following, Some(true));
@@ -268,17 +236,9 @@ async fn test_follow_boost_ranks_followed_creator_first(pool: SqlitePool) {
     seed_video(&pool, "v-b", "followed", REF_TS - 100, 10).await;
     seed_follow(&pool, "viewer", "followed", REF_TS - 500).await;
 
-    let feed = get_ranked_feed(
-        &pool,
-        "viewer",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("feed");
+    let feed = get_ranked_feed(&pool, "viewer", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("feed");
 
     assert_eq!(
         feed[0].video.id, "v-b",
@@ -301,17 +261,9 @@ async fn test_score_pagination_no_duplicates_or_gaps_on_ties(pool: SqlitePool) {
         ids.push(id);
     }
 
-    let page1 = get_ranked_feed(
-        &pool,
-        "viewer",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        2,
-    )
-    .await
-    .expect("page1");
+    let page1 = get_ranked_feed(&pool, "viewer", false, REF_TS, None, "http://test", 2)
+        .await
+        .expect("page1");
     assert_eq!(page1.len(), 2);
     for pair in page1.windows(2) {
         assert!(
@@ -397,17 +349,9 @@ async fn test_watch_time_average_uses_watch_time_events(pool: SqlitePool) {
     .await
     .expect("seed view event");
 
-    let feed = get_ranked_feed(
-        &pool,
-        "viewer",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("feed");
+    let feed = get_ranked_feed(&pool, "viewer", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("feed");
 
     assert_eq!(feed[0].video.id, "v-watched");
     // Missing video_scores row defaults to 0 quality/trending: score = 0.30*recency.
@@ -538,17 +482,9 @@ async fn test_ranked_feed_filters_private_accounts(pool: SqlitePool) {
     seed_video(&pool, "v-private", "creator", REF_TS - 100, 10).await;
     seed_private(&pool, "creator").await;
 
-    let stranger_feed = get_ranked_feed(
-        &pool,
-        "viewer",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("stranger feed");
+    let stranger_feed = get_ranked_feed(&pool, "viewer", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("stranger feed");
     assert!(
         stranger_feed
             .iter()
@@ -557,17 +493,9 @@ async fn test_ranked_feed_filters_private_accounts(pool: SqlitePool) {
     );
 
     seed_follow(&pool, "viewer", "creator", REF_TS - 500).await;
-    let follower_feed = get_ranked_feed(
-        &pool,
-        "viewer",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("follower feed");
+    let follower_feed = get_ranked_feed(&pool, "viewer", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("follower feed");
     assert!(
         follower_feed
             .iter()
@@ -575,17 +503,9 @@ async fn test_ranked_feed_filters_private_accounts(pool: SqlitePool) {
         "approved followers must see the private video"
     );
 
-    let owner_feed = get_ranked_feed(
-        &pool,
-        "creator",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("owner feed");
+    let owner_feed = get_ranked_feed(&pool, "creator", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("owner feed");
     assert!(
         owner_feed.iter().any(|entry| entry.video.id == "v-private"),
         "the owner always sees their own videos"
@@ -667,17 +587,9 @@ async fn test_save_count_is_exposed_in_feed_search_and_lists(pool: SqlitePool) {
     seed_saved(&pool, "viewer", "v-counter", 100).await;
     seed_like(&pool, "viewer", "v-counter", 100).await;
 
-    let feed = get_ranked_feed(
-        &pool,
-        "viewer",
-        false,
-        REF_TS,
-        None,
-        "http://test",
-        10,
-    )
-    .await
-    .expect("feed");
+    let feed = get_ranked_feed(&pool, "viewer", false, REF_TS, None, "http://test", 10)
+        .await
+        .expect("feed");
     assert_eq!(feed[0].video.saves_count, 3, "feed exposes savesCount");
 
     let hits = search_videos(&pool, "viewer", "%counted%", None, "http://test", 10)

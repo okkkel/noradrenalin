@@ -2,7 +2,7 @@ use uuid::Uuid;
 
 use super::super::error::ChatError;
 use super::super::repository;
-use super::super::types::{MessageDto, MessagesPage, MAX_MESSAGE_CHARS, ServerFrame};
+use super::super::types::{MAX_MESSAGE_CHARS, MessageDto, MessagesPage, ServerFrame};
 use crate::core::config::AppState;
 
 /// Cursor of the messages pagination: `"{created_at}:{message_id}"`.

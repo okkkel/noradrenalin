@@ -3,9 +3,7 @@ use uuid::Uuid;
 use crate::core::config::AppState;
 use crate::features::users::error::UsersError;
 use crate::features::users::repository;
-use crate::features::users::types::{
-    DmPolicy, UpdateSettingsRequest, UserSettingsDto,
-};
+use crate::features::users::types::{DmPolicy, UpdateSettingsRequest, UserSettingsDto};
 
 /// Loads the user's settings, lazily creating the default row on first access.
 pub async fn get_settings(state: &AppState, user_id: Uuid) -> Result<UserSettingsDto, UsersError> {

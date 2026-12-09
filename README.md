@@ -1,6 +1,6 @@
-# Swipe
+# Noradrenalin
 
-Swipe is a short-video application with a React frontend and a Rust/Axum backend. Users authenticate with Google, receive a JWT access token, load the protected feed, and upload videos directly to local MinIO, Cloudflare R2, or the local filesystem fallback. Uploaded videos are processed asynchronously into HLS. On top of that foundation the wave-1 feature set adds a score-ranked feed, likes/dislikes/shares/views with a dedicated stats endpoint, comments with mentions and image moderation, follows/friends, video search and trends, chat with delivery receipts, and live upload processing status over SSE. Wave 2 completes the playback path (local media URLs served by the backend itself, automatic repair of legacy media URLs at startup), unifies the shell tabs and the action rail (including Save/bookmarks and a share flow that only counts real shares), makes profiles editable with Videos/Liked/Saved tabs, gives Settings real backend persistence, and upgrades Messages/Friends with unread badges, user search, deep links, and DM-policy enforcement.
+Noradrenalin is a short-video application with a React frontend and a Rust/Axum backend. Users authenticate with Google, receive a JWT access token, load the protected feed, and upload videos directly to local MinIO, Cloudflare R2, or the local filesystem fallback. Uploaded videos are processed asynchronously into HLS. On top of that foundation the wave-1 feature set adds a score-ranked feed, likes/dislikes/shares/views with a dedicated stats endpoint, comments with mentions and image moderation, follows/friends, video search and trends, chat with delivery receipts, and live upload processing status over SSE. Wave 2 completes the playback path (local media URLs served by the backend itself, automatic repair of legacy media URLs at startup), unifies the shell tabs and the action rail (including Save/bookmarks and a share flow that only counts real shares), makes profiles editable with Videos/Liked/Saved tabs, gives Settings real backend persistence, and upgrades Messages/Friends with unread badges, user search, deep links, and DM-policy enforcement.
 
 ## Documentation map
 
@@ -95,18 +95,21 @@ ADMIN_PASSWORD=use-a-unique-local-password-at-least-16-characters
 ```
 
 The admin password is hashed with Argon2id and is never stored as plaintext. The bootstrap only runs when
-`admin_users` is empty; changing `.env` later does not overwrite an existing admin. Use a unique password
-of at least 16 characters, and never use the example values outside local development.
+`admin_users` is empty; changing `.env` later does not overwrite an existing admin. To recreate the
+admin after a cleanup, wipe the DB (`rm storage/app.db` or `docker compose down -v`), set
+`ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_LOGIN_ENABLED=true` plus `VITE_ENABLE_ADMIN_LOGIN=true`,
+then start again. Use a unique password of at least 16 characters, and never use the example values
+outside local development.
 
-The password-based admin login (`POST /api/auth/admin/login`) is a deliberate spec deviation and is
-disabled by default. To opt in for local development, set:
+The password-based admin login (`POST /api/auth/admin/login`) is opt-in and disabled by default.
+To enable it locally:
 
 ```dotenv
 ADMIN_LOGIN_ENABLED=true
 ```
 
 When disabled, the endpoint responds with `404` and the frontend hides the admin login toggle
-(`VITE_ENABLE_ADMIN_LOGIN`, see step 3).
+(`VITE_ENABLE_ADMIN_LOGIN`, see step 3). There is no guest / bypass login.
 
 Wave-1 features read further optional variables; `.env.example` lists them all with defaults:
 `PUBLIC_APP_URL` (public share links), `LOCAL_MEDIA_BASE_URL` (base URL for

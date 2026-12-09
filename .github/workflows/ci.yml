@@ -61,7 +61,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare example env (compose requires env_file: .env)
+        run: cp .env.example .env
       - name: Validate production Compose file
-        run: docker compose -f docker-compose.yml config --quiet
+        run: DOMAIN=example.com docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
       - name: Validate development Compose file
         run: docker compose -f docker-compose.dev.yml config --quiet

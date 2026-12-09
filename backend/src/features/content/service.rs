@@ -81,7 +81,9 @@ pub async fn get_feed(
     let mut used: std::collections::HashSet<usize> = std::collections::HashSet::new();
 
     // Simple deterministic pseudo-random for exploration slot selection.
-    let seed = viewer_id.bytes().fold(0u64, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u64)) as usize;
+    let seed = viewer_id
+        .bytes()
+        .fold(0u64, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u64)) as usize;
 
     let mut i = 0;
     while reranked.len() < entries.len() && i < entries.len() * 2 {

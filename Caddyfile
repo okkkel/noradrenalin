@@ -8,9 +8,30 @@
 {$DOMAIN} {
 	encode gzip zstd
 
+	# Security headers on every response (API and SPA). HSTS is safe here
+	# because this site block is HTTPS-only.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Upload parts are 8 MiB; avatars/banners/comment images are <= 8 MiB.
+	# 32 MiB leaves room for JSON/base64 overhead but bounds abusive bodies.
+	request_body {
+		max_size 32MB
+	}
+
 	# WebSocket (chat) and SSE (upload job events) pass through Caddy as-is.
+	# flush_interval -1 disables response buffering so event streams arrive
+	# immediately instead of being held back by the compression/encode layer.
 	handle /api/* {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			flush_interval -1
+		}
 	}
 	handle /media/* {
 		reverse_proxy backend:8000
