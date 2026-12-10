@@ -34,6 +34,14 @@ pub struct Config {
     #[serde(default = "default_upload_rate_limit_per_minute")]
     pub upload_rate_limit_per_minute: u32,
 
+    /// Maximum upload initiations per user per UTC day (`0` = unlimited).
+    ///
+    /// Bounds Class A write operations over time: the per-minute limit alone
+    /// still allows ~200k writes/month per account if a client loops. A daily
+    /// cap keeps one account far away from the R2 free tier (1M writes/month).
+    #[serde(default = "default_upload_daily_limit_per_user")]
+    pub upload_daily_limit_per_user: u32,
+
     /// Lifetime of a multipart upload session in minutes (default 60).
     #[serde(default = "default_upload_session_ttl_minutes")]
     pub upload_session_ttl_minutes: u64,
@@ -164,6 +172,10 @@ fn default_upload_session_ttl_minutes() -> u64 {
 
 fn default_upload_rate_limit_per_minute() -> u32 {
     10
+}
+
+fn default_upload_daily_limit_per_user() -> u32 {
+    100
 }
 
 fn default_telemetry_retention_days() -> i64 {
@@ -316,6 +328,7 @@ impl Config {
             .set_default("max_file_size_mb", 100)?
             .set_default("storage_quota_mb", 0)?
             .set_default("upload_rate_limit_per_minute", 10)?
+            .set_default("upload_daily_limit_per_user", 100)?
             .set_default("upload_session_ttl_minutes", 60)?
             .set_default("telemetry_retention_days", 30)?
             .set_default("video_score_recompute_interval_secs", 300)?

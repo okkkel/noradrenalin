@@ -171,7 +171,8 @@ rm .env.production.local
 | `ADMIN_EMAIL` | E-Mail für den Bootstrap-Admin (muss nicht existieren) |
 | `ADMIN_PASSWORD` | Mindestens 16 Zeichen, einzigartig |
 | `ADMIN_LOGIN_ENABLED` | `true` aktiviert Operator-/Admin-Login und den Content-Bot. Passwort lang und einzigartig wählen; `false`, wenn du nur Google nutzt und Admins per SQL ernennst. |
-| `STORAGE_QUOTA_MB` | Lokale Platte: ca. 70–80 % des freien Platzes (`df -h /`), z. B. `20000`; R2: `9000` |
+| `STORAGE_QUOTA_MB` | Lokale Platte: ca. 70–80 % des freien Platzes (`df -h /`), z. B. `20000`; R2-Free-Tier: `7000` |
+| `UPLOAD_DAILY_LIMIT_PER_USER` | Tageslimit pro Konto (Default `100`); schützt die R2-Class-A-Writes auch bei Dauer-Loops |
 | `R2_*` | Optional — für den Start auskommentiert lassen |
 
 Secrets erzeugen (auf dem Server):
@@ -247,10 +248,21 @@ R2_ACCESS_KEY_ID=<Access Key ID>
 R2_SECRET_ACCESS_KEY=<Secret Access Key>
 R2_BUCKET_NAME=swipe-videos
 R2_PUBLIC_URL_PREFIX=https://cdn.noradrenalin.tech
-STORAGE_QUOTA_MB=9000
+STORAGE_QUOTA_MB=7000
 ```
 
-`STORAGE_QUOTA_MB=9000` hält 1 GB Sicherheitsabstand zum 10-GB-Free-Tier.
+`STORAGE_QUOTA_MB=7000` lässt unter dem 10-GB-Free-Tier bewusst Luft für den
+Roh-Upload und die HLS-Ausgabe, die während der Verarbeitung kurzzeitig
+gleichzeitig im Bucket liegen, sowie für Thumbnails/Avatare. Die Buchhaltung
+ersetzt nach dem Transcoding die Rohgröße durch die echte HLS-Größe und gibt
+den Platz fehlgeschlagener Uploads wieder frei.
+
+**Class B (Lesezugriffe) schonen:** Die HLS-Dateien werden mit
+`Cache-Control: immutable` hochgeladen. Lege in Cloudflare zusätzlich eine
+Cache Rule an (**Caching → Cache Rules**): Host
+`cdn.noradrenalin.tech` → *Eligible for cache*, Edge TTL **1 Monat**. Ohne
+diese Regel cached Cloudflare `.m4s`/`.m3u8` nicht automatisch, und jede
+Wiedergabe zählt als R2-Lesezugriff.
 
 ### Backend neu erstellen
 

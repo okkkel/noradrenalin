@@ -30,6 +30,22 @@ export interface UploadCallbacks {
   signal?: AbortSignal;
 }
 
+/**
+ * Upload failure carrying the backend's stable error code.
+ *
+ * The hook maps known codes (`insufficient_storage`, `too_many_requests`, …)
+ * to localized, user-friendly messages instead of showing raw API text.
+ */
+export class UploadApiError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code: string) {
+    super(message);
+    this.name = 'UploadApiError';
+    this.code = code;
+  }
+}
+
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) {
     const error = new Error('Upload aborted');
@@ -58,7 +74,10 @@ export async function uploadVideo(
     file_size: file.size,
   });
   if (!initiated.ok) {
-    throw new Error(initiated.error.message || 'Could not start the upload');
+    throw new UploadApiError(
+      initiated.error.message || 'Could not start the upload',
+      initiated.error.code,
+    );
   }
 
   const session = initiated.data;
@@ -79,13 +98,19 @@ export async function uploadVideo(
           { signal },
         );
         if (!response.ok) {
-          throw new Error(`Upload part ${part.part_number} failed`);
+          throw new UploadApiError(
+            response.error.message || `Upload part ${part.part_number} failed`,
+            response.error.code,
+          );
         }
         completedParts.push({ part_number: part.part_number, etag: '' });
       } else {
         const response = await fetch(part.url, { method: 'PUT', body, signal });
         if (!response.ok) {
-          throw new Error(`Upload part ${part.part_number} failed`);
+          throw new UploadApiError(
+            `Upload part ${part.part_number} failed`,
+            'part_failed',
+          );
         }
         completedParts.push({
           part_number: part.part_number,
@@ -114,7 +139,10 @@ export async function uploadVideo(
       completeRequest,
     );
     if (!completed.ok) {
-      throw new Error(completed.error.message || 'Could not finish the upload');
+      throw new UploadApiError(
+        completed.error.message || 'Could not finish the upload',
+        completed.error.code,
+      );
     }
     return completed.data;
   } catch (error) {

@@ -248,6 +248,35 @@ pub async fn process_video_pipeline(
         "Processing service: Step completed"
     );
 
+    // Step 6e: Replace the raw-upload size with the real artifact size in the
+    // storage-quota accounting. The raw file is deleted in the next step, so
+    // keeping its declared size would overstate the bucket footprint; failed
+    // purges would never release quota at all.
+    let stored_bytes = hls_artifacts.total_bytes();
+    match crate::features::upload::session_repository::update_tracked_size(
+        &state.db,
+        &raw_file_key,
+        stored_bytes as i64,
+    )
+    .await
+    {
+        Ok(updated) if updated > 0 => debug!(
+            raw_file_key = %raw_file_key,
+            stored_bytes,
+            "Processing service: Updated tracked storage size to HLS artifact size"
+        ),
+        Ok(_) => debug!(
+            raw_file_key = %raw_file_key,
+            stored_bytes,
+            "Processing service: No tracked upload session to update"
+        ),
+        Err(err) => warn!(
+            raw_file_key = %raw_file_key,
+            error = %err,
+            "Processing service: Failed to update tracked storage size (quota stays conservative)"
+        ),
+    }
+
     // Step 7: Delete old original raw video from R2
     info!(raw_file_key = %raw_file_key, "Step 7: Deleting original raw video from R2...");
     let step_started = Instant::now();

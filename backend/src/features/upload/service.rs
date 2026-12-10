@@ -176,6 +176,33 @@ pub async fn initiate_multipart_upload(
         }
     }
 
+    // Per-user daily upload limit (0 = unlimited). Keeps a looping client far
+    // below the R2 free tier's 1M Class A writes per month even when it stays
+    // under the per-minute rate limit.
+    let daily_limit = state.config.upload_daily_limit_per_user;
+    if daily_limit > 0 {
+        let day_start = chrono::Utc::now()
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .expect("midnight is a valid time")
+            .and_utc()
+            .timestamp();
+        match session_repository::count_sessions_since(&state.db, &user_id.to_string(), day_start)
+            .await
+        {
+            Ok(today) if today >= daily_limit as i64 => {
+                warn!(user_id = %user_id, today, daily_limit, "Upload service: Daily upload limit hit");
+                return Err(AppError::TooManyRequests(format!(
+                    "daily upload limit of {daily_limit} reached"
+                )));
+            }
+            Ok(_) => {}
+            Err(err) => {
+                warn!(error = %err, "Upload service: Could not check daily upload limit");
+            }
+        }
+    }
+
     let extension = std::path::Path::new(&req.filename)
         .extension()
         .and_then(|e| e.to_str())
@@ -695,6 +722,7 @@ mod tests {
             session("inflight", user, 200, "initiated", now - 10, now + 600),
             session("expired", user, 400, "initiated", now - 600, now - 1),
             session("aborted", user, 800, "aborted", now - 10, now + 600),
+            session("purged", user, 1600, "purged", now - 600, now - 300),
         ] {
             session_repository::insert_session(&pool, &s).await.unwrap();
         }
@@ -704,6 +732,61 @@ mod tests {
                 .await
                 .unwrap(),
             300
+        );
+    }
+
+    /// After processing, the quota accounting uses the actual HLS artifact
+    /// size instead of the (now deleted) raw upload. Purging a failed video
+    /// releases its session completely.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_processed_and_purged_sessions_stop_counting_raw_sizes(pool: SqlitePool) {
+        let user = Uuid::new_v4();
+        seed_user(&pool, user, "Uploader").await;
+        let now = chrono::Utc::now().timestamp();
+
+        let mut processed = session("processed", user, 10_000, "completed", now, now);
+        processed.object_key = "uploads/processed.mp4".to_string();
+        let mut failed = session("failed", user, 20_000, "completed", now, now);
+        failed.object_key = "uploads/failed.mp4".to_string();
+        session_repository::insert_session(&pool, &processed)
+            .await
+            .unwrap();
+        session_repository::insert_session(&pool, &failed)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            session_repository::sum_tracked_file_sizes(&pool)
+                .await
+                .unwrap(),
+            30_000
+        );
+
+        assert_eq!(
+            session_repository::update_tracked_size(&pool, "uploads/processed.mp4", 2_500)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            session_repository::mark_purged(&pool, "uploads/failed.mp4")
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            session_repository::sum_tracked_file_sizes(&pool)
+                .await
+                .unwrap(),
+            2_500
+        );
+
+        // Second purge is a no-op (idempotent).
+        assert_eq!(
+            session_repository::mark_purged(&pool, "uploads/failed.mp4")
+                .await
+                .unwrap(),
+            0
         );
     }
 

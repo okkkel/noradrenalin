@@ -20,7 +20,7 @@ pub struct UploadSession {
     pub part_size: i64,
     /// Total number of parts.
     pub part_count: i64,
-    /// Session status: "initiated", "completed", "aborted", "expired".
+    /// Session status: "initiated", "completed", "aborted", "expired", "purged".
     pub status: String,
     /// Creation timestamp (Unix seconds).
     pub created_at: i64,
@@ -115,14 +115,58 @@ pub async fn count_sessions_since(
     Ok(row.count)
 }
 
-/// Sum of the declared sizes of all tracked multipart sessions (completed
-/// uploads plus still-valid in-flight ones).
+/// Replaces the tracked size of a completed session with the actual stored
+/// artifact size once processing finished.
+///
+/// The quota guard counts the declared raw upload while a video is in flight.
+/// After transcoding has replaced the raw file with HLS segments, playlist and
+/// thumbnail, the artifact size is the real bucket footprint. Updating the row
+/// keeps the quota close to reality without a `ListObjects` call (Class A).
+pub async fn update_tracked_size(
+    pool: &SqlitePool,
+    object_key: &str,
+    file_size: i64,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        UPDATE upload_sessions SET file_size = ?
+        WHERE object_key = ? AND status = 'completed'
+        "#,
+        file_size,
+        object_key
+    )
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+/// Stops counting the session of a purged video against the storage quota.
+///
+/// Failed or rejected videos delete their raw upload and every derived
+/// artifact. The `upload_sessions` row stays for auditing, but its size must
+/// no longer consume quota — otherwise every failed upload would permanently
+/// shrink the usable storage until the quota blocks all new uploads.
+pub async fn mark_purged(pool: &SqlitePool, object_key: &str) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        UPDATE upload_sessions SET status = 'purged'
+        WHERE object_key = ? AND status = 'completed'
+        "#,
+        object_key
+    )
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+/// Sum of the tracked sizes of all sessions that currently occupy storage:
+/// completed uploads plus still-valid in-flight ones.
 ///
 /// Used by the storage-quota guard in remote (R2) mode, where the bucket
 /// cannot be listed cheaply: `ListObjects` is a Class A operation and would
-/// burn the free tier. The raw source size is a good proxy for the stored HLS
-/// output (the transcoder derives it), so the quota check stays conservative
-/// without any bucket API calls.
+/// burn the free tier. Completed rows are updated to the real artifact size
+/// after processing and marked `purged` when their files are deleted, so the
+/// sum stays close to the actual footprint without any bucket API calls.
 pub async fn sum_tracked_file_sizes(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
     let row = sqlx::query!(
         r#"

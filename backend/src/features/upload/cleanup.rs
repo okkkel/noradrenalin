@@ -97,6 +97,26 @@ pub async fn purge_video(state: &AppState, video_id: Uuid) -> Result<PurgeReport
         report.files_deleted += 1;
     }
 
+    // The failed upload no longer occupies storage, so its session must stop
+    // consuming the quota. Without this, every rejected/failed video would
+    // permanently shrink the usable storage.
+    match crate::features::upload::session_repository::mark_purged(&state.db, &row.raw_file_key)
+        .await
+    {
+        Ok(0) => {
+            debug!(video_id = %video_id, "No tracked upload session to release during purge")
+        }
+        Ok(_) => {
+            debug!(video_id = %video_id, "Released upload session quota during purge")
+        }
+        Err(err) => warn!(
+            video_id = %video_id,
+            key = %row.raw_file_key,
+            error = %err,
+            "Failed to release upload session quota during purge"
+        ),
+    }
+
     let hls_prefix = format!("videos/{video_id}");
     match state.r2_client.delete_prefix(&hls_prefix).await {
         Ok(deleted) => report.files_deleted += deleted,

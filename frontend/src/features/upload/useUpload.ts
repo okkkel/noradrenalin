@@ -10,12 +10,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { SseConnection } from '../../core/net/sse';
-import type { I18nContextValue } from '../../core/i18n';
 import { useTranslation } from '../../core/i18n';
 import { logger } from '../../core/logger';
 import { fetchUploadStatus, openUploadEvents, uploadVideo } from './api';
 import type { UploadJobStatus, UploadMetadata, UploadPhase, UploadStatusResponse } from './types';
 import { isTerminalStatus } from './uploadStatus';
+import { uploadErrorMessage } from './uploadErrors';
 
 /** State and actions returned by {@link useUpload}. */
 export interface UseUploadResult {
@@ -43,11 +43,6 @@ export interface UseUploadResult {
   cancel: () => void;
   /** Resets to idle without cancelling (used after terminal states). */
   reset: () => void;
-}
-
-function errorMessageOf(error: unknown, t: I18nContextValue['t']): string {
-  if (error instanceof Error && error.message) return error.message;
-  return t('upload.status.error');
 }
 
 function isAbortError(error: unknown): boolean {
@@ -173,7 +168,7 @@ export function useUpload(): UseUploadResult {
         if (!mountedRef.current) return;
         logger.warn('upload failed', error);
         setPhase('error');
-        setErrorMessage(errorMessageOf(error, t));
+        setErrorMessage(uploadErrorMessage(error, t));
       }
     },
     [closeFeed, subscribeToStatus, t],

@@ -207,6 +207,11 @@ impl R2Client {
                 .bucket(&self.bucket)
                 .key(key)
                 .content_type(content_type)
+                // HLS artifacts are immutable (path contains the video UUID),
+                // so Cloudflare can cache them for a year. Without this header
+                // every playlist/segment request would hit R2 and burn Class B
+                // reads of the free tier.
+                .cache_control("public, max-age=31536000, immutable")
                 .body(body)
                 .send()
                 .await
@@ -638,6 +643,7 @@ mod tests {
             max_file_size_mb: 50,
             storage_quota_mb: 0,
             upload_rate_limit_per_minute: 0,
+            upload_daily_limit_per_user: 0,
             upload_session_ttl_minutes: 60,
             telemetry_retention_days: 30,
             video_score_recompute_interval_secs: 300,

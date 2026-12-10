@@ -119,6 +119,36 @@ describe('api-client request', () => {
     }
   });
 
+  it('extracts the stable code and message from a JSON error body', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: 'storage quota of 7000 MB is exhausted', code: 'insufficient_storage' },
+        507,
+      ),
+    );
+
+    const result = await apiClient.post('/api/videos/upload/initiate', {});
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.statusCode).toBe(507);
+      expect(result.error.code).toBe('insufficient_storage');
+      expect(result.error.message).toBe('storage quota of 7000 MB is exhausted');
+    }
+  });
+
+  it('keeps the raw text for non-JSON error bodies', async () => {
+    fetchMock.mockResolvedValue(textResponse('Bad Gateway', 502));
+
+    const result = await apiClient.get('/api/things');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('502');
+      expect(result.error.message).toBe('Bad Gateway');
+    }
+  });
+
   it('returns undefined data on 204', async () => {
     fetchMock.mockResolvedValue(emptyResponse(204));
     const result = await apiClient.delete('/api/things/1');

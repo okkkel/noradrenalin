@@ -61,6 +61,10 @@ Optional flags: `--max-duration 120`, `--category tech`,
 The defaults live in `sources.platforms` in `config.yaml`. If you choose a
 format that needs muxing (`bestvideo+bestaudio`), install `ffmpeg` on the host.
 
+The backend's `MAX_FILE_SIZE_MB` (default `100`) applies to imported files too.
+Keep `--max-duration` low enough for your target quality, or raise the backend
+limit together with `STORAGE_QUOTA_MB`.
+
 Every imported video keeps the original title and description, gets a
 `Source: … | Creator: … (URL)` credit, and is tracked in `bot_state.db` so
 re-running the same URL is a no-op.

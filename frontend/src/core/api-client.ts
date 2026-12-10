@@ -210,11 +210,33 @@ async function parseResponse<T>(response: Response): Promise<ApiResult<T>> {
     }
     return { ok: true, data: (await response.json()) as T };
   }
-  const message = await response.text();
+
+  // The backend returns `{ "error": "...", "code": "..." }`. Extract both so
+  // callers can show a human-readable message and branch on the stable code
+  // instead of rendering the raw JSON body.
+  const raw = await response.text();
+  const contentType = response.headers.get('content-type') ?? '';
+  let code = response.status.toString();
+  let message = raw;
+
+  if (raw && contentType.includes('application/json')) {
+    try {
+      const body = JSON.parse(raw) as { error?: unknown; code?: unknown };
+      if (typeof body.error === 'string' && body.error.trim()) {
+        message = body.error;
+      }
+      if (typeof body.code === 'string' && body.code.trim()) {
+        code = body.code;
+      }
+    } catch {
+      // Keep the raw text when the body is not valid JSON.
+    }
+  }
+
   return {
     ok: false,
     error: {
-      code: response.status.toString(),
+      code,
       message,
       statusCode: response.status,
     },

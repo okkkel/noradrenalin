@@ -383,7 +383,7 @@ Open `.env.production.example` and replace every `<...>` placeholder.
 | `ADMIN_EMAIL` | Any e-mail address for the bootstrap admin. It does not need to exist. |
 | `ADMIN_PASSWORD` | At least 16 characters, unique. |
 | `ADMIN_LOGIN_ENABLED` | `true` enables the operator/admin login and the content bot. Use a long unique password; set `false` if you only use Google and promote admins via SQL. |
-| `STORAGE_QUOTA_MB` | Local disk: about 80 % of free space (`df -h /`). R2 free tier: `9000`. |
+| `STORAGE_QUOTA_MB` | R2 free tier: `7000` (headroom for raw + HLS during processing and non-video objects). Local disk: about 80 % of free space (`df -h /`). |
 | `R2_*` | Optional. Leave commented out to use local disk storage. See section 6.2. |
 
 The simplest start: **leave all `R2_*` lines commented out.** Media is then
@@ -556,7 +556,7 @@ upload; the check is exact and free.
    R2_SECRET_ACCESS_KEY=...
    R2_BUCKET_NAME=swipe-videos
    R2_PUBLIC_URL_PREFIX=https://cdn.noradrenalin.tech
-   STORAGE_QUOTA_MB=9000
+   STORAGE_QUOTA_MB=7000
    ```
 
 6. Recreate the backend so it reads the new values:
@@ -583,9 +583,9 @@ monthly limits:
 
 | Resource | Free tier (per month) | Effect in Noradrenalin |
 |---|---|---|
-| Storage | 10 GB (monthly average) | `STORAGE_QUOTA_MB=9000` stops new uploads at 9 GB (1 GB buffer) with **HTTP 507**. |
-| Class A (writes) | 1 million requests | `UPLOAD_RATE_LIMIT_PER_MINUTE=10` per user; uploads only after JWT auth + quota check; stale multipart uploads are aborted. |
-| Class B (reads) | 10 million requests | Media is served through the Cloudflare-cached custom domain, so most reads never reach R2. Storage accounting uses SQLite, not bucket listings. |
+| Storage | 10 GB (monthly average) | `STORAGE_QUOTA_MB=7000` stops new uploads at 7 GB tracked storage with **HTTP 507**. The remaining ~3 GB cover the raw file and HLS output existing side by side while a video is transcoded, thumbnails/avatars, and incomplete multipart uploads. |
+| Class A (writes) | 1 million requests | `UPLOAD_RATE_LIMIT_PER_MINUTE=10` **and** `UPLOAD_DAILY_LIMIT_PER_USER=100` per account; uploads only after JWT auth + quota check; stale multipart uploads are aborted. |
+| Class B (reads) | 10 million requests | HLS artifacts are uploaded with `Cache-Control: immutable` and cached by Cloudflare (Cache Rule, see below), so most segment requests never reach R2. Storage accounting uses SQLite, not bucket listings. |
 | Egress | unlimited, free | n/a |
 
 What the backend already enforces (all configurable via `.env`):
@@ -593,16 +593,40 @@ What the backend already enforces (all configurable via `.env`):
 - **No direct upload path around the backend.** Upload sessions are only
   created after JWT auth, size validation and the quota check; API keys never
   reach the browser.
-- **Hard per-file cap:** `MAX_FILE_SIZE_MB` (default 100).
-- **Quota:** `STORAGE_QUOTA_MB` (`0` disables it). Remote mode uses the size of
-  tracked upload sessions instead of expensive bucket listings.
+- **Hard per-file cap:** `MAX_FILE_SIZE_MB` (default 100). The frontend rejects
+  larger files before starting the upload.
+- **Quota:** `STORAGE_QUOTA_MB` (`0` disables it). Remote mode sums tracked
+  sessions instead of expensive bucket listings. When processing finishes, the
+  raw-upload size in the session is replaced by the actual HLS artifact size,
+  and purging a rejected/failed video releases its session — without that, every
+  failure would silently shrink the usable storage.
 - **Per-user rate limit:** `UPLOAD_RATE_LIMIT_PER_MINUTE` returns **HTTP 429**
   when a user starts too many uploads. It is per account, so it works behind
   Caddy/Cloudflare.
+- **Per-user daily cap:** `UPLOAD_DAILY_LIMIT_PER_USER` (default `100`) bounds
+  the monthly Class A writes even if a client keeps looping below the
+  per-minute limit. `0` disables it.
 - **Automatic cleanup:** sessions untouched for `UPLOAD_SESSION_TTL_MINUTES`
   are marked expired and their multipart uploads are aborted in R2.
 - **No `ListObjects` for accounting or admin lists:** usage comes from SQLite;
   bucket listings happen only when deleting the artifacts of a failed video.
+
+The upload UI maps these failures to plain-language messages (storage full,
+rate limited, expired session, lost connection) instead of showing raw API
+text. Quota and rate-limit errors never expose internal numbers in the UI.
+
+**Cache HLS at Cloudflare (Class B protection).** R2 custom domains are proxied
+by Cloudflare, but `.m4s`/`.m3u8` are not in Cloudflare's default cacheable
+extension list. Add one Cache Rule:
+
+**Caching → Cache Rules → Create rule**
+- If: `http.host eq "cdn.noradrenalin.tech"`
+- Then: **Eligible for cache**, Edge TTL **1 month**, Browser TTL **1 year**
+
+The backend already sends `Cache-Control: public, max-age=31536000, immutable`
+for every HLS artifact, so the rule can cache safely: paths contain the video
+UUID and never change. Check with `curl -I` against a segment URL for
+`cf-cache-status: HIT` after the second request.
 
 Add one Cloudflare WAF rate-limit rule for the CDN host (the Free plan includes
 one rule) as protection against scrapers and broken client loops:

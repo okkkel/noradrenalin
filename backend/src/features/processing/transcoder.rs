@@ -22,6 +22,23 @@ pub struct HlsArtifacts {
     pub duration_seconds: i64,
 }
 
+impl HlsArtifacts {
+    /// Total size in bytes of every generated file that is uploaded to storage.
+    ///
+    /// Used to replace the tracked raw-upload size with the real artifact size
+    /// in the storage-quota accounting. Missing files count as zero; the quota
+    /// guard only turns more conservative if a file cannot be stat'ed.
+    pub fn total_bytes(&self) -> u64 {
+        std::iter::once(&self.init_segment_path)
+            .chain(self.media_segments.iter())
+            .chain(std::iter::once(&self.playlist_path))
+            .chain(std::iter::once(&self.thumbnail_path))
+            .filter_map(|path| std::fs::metadata(path).ok())
+            .map(|metadata| metadata.len())
+            .sum()
+    }
+}
+
 pub struct VideoTranscoder;
 
 impl VideoTranscoder {

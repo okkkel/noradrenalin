@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE upload_sessions SET status = 'purged'\n        WHERE object_key = ? AND status = 'completed'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "4d7a1c6b51407dceb30ecc7740983d1ee77a4dc25d8120a7b5a6d066001c3101"
+}

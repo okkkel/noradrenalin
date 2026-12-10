@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE upload_sessions SET file_size = ?\n        WHERE object_key = ? AND status = 'completed'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f11abcc923656cdf2931ee5b60f41b3cf8fd5535da03281218f01a2ad044c642"
+}

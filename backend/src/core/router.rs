@@ -115,6 +115,7 @@ mod tests {
             max_file_size_mb: 50,
             storage_quota_mb: 0,
             upload_rate_limit_per_minute: 0,
+            upload_daily_limit_per_user: 0,
             upload_session_ttl_minutes: 60,
             telemetry_retention_days: 30,
             video_score_recompute_interval_secs: 300,

@@ -2,8 +2,13 @@
  * Pure file helpers of the upload feature (validation, titles, hashtags).
  */
 
-/** Maximum accepted file size (matches the wave-0 frontend limit). */
-export const MAX_UPLOAD_BYTES = 3 * 1024 * 1024 * 1024;
+/**
+ * Maximum accepted file size.
+ *
+ * Must match `MAX_FILE_SIZE_MB` on the backend (100 MB default). Keeping the
+ * client limit in sync avoids uploading gigabytes only to get a 413.
+ */
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 /** MIME types accepted by the upload form. */
 export const ALLOWED_VIDEO_TYPES = [
