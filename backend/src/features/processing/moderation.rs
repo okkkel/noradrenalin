@@ -85,11 +85,11 @@ impl ContentModerator {
             }
             Err(err) => {
                 if allow_fallback {
-                    tracing::error!(path = ?path, model = %model_type, "Failed to compile moderation model; using development fallback: {err}");
+                    tracing::error!(path = ?path, model = %model_type, "Failed to compile moderation model; using development fallback: {err:#}");
                     Ok(None)
                 } else {
                     Err(ProcessingError::ModerationUnavailable(format!(
-                        "failed to compile {model_type} model: {err}"
+                        "failed to compile {model_type} model: {err:#}"
                     )))
                 }
             }

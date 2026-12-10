@@ -650,10 +650,12 @@ restart.
 
 ### Install content-moderation models
 
-The production config expects the two pinned Apache-2.0 int8 ONNX models below.
-Install them once into the persistent storage volume before starting the new
-backend. Five evenly sampled frames are checked, and model sessions are loaded
-once at startup and reused for every upload.
+The production config expects two pinned int8 ONNX models. Install them once
+into the persistent storage volume before starting the new backend. Five evenly
+sampled frames are checked, and model sessions are loaded once at startup and
+reused for every upload. The violence model is prepared with static image
+dimensions and its stale intermediate shape metadata removed so tract can
+compile the graph reliably.
 
 ```bash
 cd ~/swipe
@@ -663,7 +665,18 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-de
     curl -fL "https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5/onnx/model_int8.onnx" -o /app/storage/models/nsfw.onnx &&
     curl -fL "https://huggingface.co/onnx-community/vit-base-violence-detection-ONNX/resolve/c04818da5a78f241275f7b58184b24e2f15e3265/onnx/model_int8.onnx" -o /app/storage/models/violence.onnx
   '
+docker run --rm \
+  -v swipe_swipe_storage:/app/storage \
+  -v "$PWD/scripts/prepare_violence_onnx.py:/prepare_violence_onnx.py:ro" \
+  python:3.12-slim sh -c '
+    pip install --no-cache-dir onnx==1.23.2 &&
+    python /prepare_violence_onnx.py /app/storage/models/violence.onnx
+  '
 ```
+
+The script verifies the pinned source hash and the prepared model hash before
+replacing the source file. The prepared violence model SHA-256 is
+`36de6b062bc1e57c6a132724bc25d32d3ce90c75a8bfda37847e7b3da36fca11`.
 
 Set `MODERATION_ALLOW_FALLBACK=false` and the model paths in `.env` as shown
 in `.env.production.example`. The backend refuses to start if a required model
