@@ -86,6 +86,26 @@ export function computeTargetSize(
 }
 
 /**
+ * Largest centered square of an image.
+ *
+ * Used by avatar flows without an interactive crop (settings page): the
+ * output is square, so the source should be cropped the same way instead of
+ * squashing the whole image into a square.
+ */
+export function centeredSquareCrop(image: {
+  width: number;
+  height: number;
+}): { x: number; y: number; width: number; height: number } {
+  const side = Math.min(image.width, image.height);
+  return {
+    x: Math.max(0, Math.round((image.width - side) / 2)),
+    y: Math.max(0, Math.round((image.height - side) / 2)),
+    width: side,
+    height: side,
+  };
+}
+
+/**
  * Decodes a picked file into a detached image element.
  *
  * @throws {ImageProcessingError} `decode_failed` / `canvas_unsupported`.

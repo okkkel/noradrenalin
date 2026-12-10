@@ -281,7 +281,7 @@
   "settings.error.password": { "en": "Could not change the password", "de": "Passwort konnte nicht geändert werden" },
   "settings.error.delete": { "en": "Could not delete the account", "de": "Konto konnte nicht gelöscht werden" },
   "settings.account.photo.change": { "en": "Change photo", "de": "Foto ändern" },
-  "settings.account.photo.hint": { "en": "JPEG, PNG or WebP, max 5 MB.", "de": "JPEG, PNG oder WebP, max. 5 MB." },
+  "settings.account.photo.hint": { "en": "JPEG, PNG or WebP, max 8 MB. Cropped and compressed before upload.", "de": "JPEG, PNG oder WebP, max. 8 MB. Wird vor dem Hochladen zugeschnitten und komprimiert." },
   "settings.account.photo.upload_aria": { "en": "Upload avatar", "de": "Profilbild hochladen" },
   "settings.account.display_name": { "en": "Display name", "de": "Anzeigename" },
   "settings.account.display_name.placeholder": { "en": "Your name", "de": "Dein Name" },

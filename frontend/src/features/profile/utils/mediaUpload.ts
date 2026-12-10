@@ -10,6 +10,7 @@
 
 import type { CropRect } from '../../../core/ui/imageCrop';
 import {
+  centeredSquareCrop,
   decodeImageFile,
   encodeCroppedImage,
   ImageProcessingError,
@@ -24,15 +25,25 @@ import {
 } from '../api/profileService';
 import { AVATAR_PRESET, BANNER_PRESET } from './mediaPresets';
 
-/** Validates, crops, compresses and uploads a new avatar. */
+/**
+ * Validates, crops, compresses and uploads a new avatar.
+ *
+ * Without a `crop` (settings flow, no crop UI) the largest centered square is
+ * used, so the image is still re-encoded to 512×512 WebP instead of uploading
+ * the raw file.
+ */
 export async function uploadAvatarFromFile(
   file: File,
-  crop: CropRect,
+  crop?: CropRect | null,
   onProgress?: (percent: number) => void,
 ): Promise<ProfileData> {
   validateSourceImage(file);
   const image = await decodeImageFile(file);
-  const prepared = await encodeCroppedImage(image, crop, AVATAR_PRESET);
+  const prepared = await encodeCroppedImage(
+    image,
+    crop ?? centeredSquareCrop(image),
+    AVATAR_PRESET,
+  );
   if (prepared.size > MAX_AVATAR_BYTES) {
     throw new ImageProcessingError('too_large');
   }

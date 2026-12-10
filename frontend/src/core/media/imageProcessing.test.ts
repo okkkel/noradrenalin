@@ -11,6 +11,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  centeredSquareCrop,
   computeTargetSize,
   encodeCroppedImage,
   ImageProcessingError,
@@ -57,6 +58,35 @@ describe('validateSourceImage', () => {
 
   it('accepts a file exactly at the limit', () => {
     expect(() => validateSourceImage(makeFile('image/webp', MAX_SOURCE_BYTES))).not.toThrow();
+  });
+});
+
+describe('centeredSquareCrop', () => {
+  it('takes the largest centered square of a landscape image', () => {
+    expect(centeredSquareCrop({ width: 4000, height: 3000 })).toEqual({
+      x: 500,
+      y: 0,
+      width: 3000,
+      height: 3000,
+    });
+  });
+
+  it('takes the largest centered square of a portrait image', () => {
+    expect(centeredSquareCrop({ width: 1080, height: 1920 })).toEqual({
+      x: 0,
+      y: 420,
+      width: 1080,
+      height: 1080,
+    });
+  });
+
+  it('keeps square images unchanged', () => {
+    expect(centeredSquareCrop({ width: 512, height: 512 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 512,
+      height: 512,
+    });
   });
 });
 

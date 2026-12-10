@@ -91,6 +91,20 @@ describe('uploadAvatarFromFile', () => {
     expect(result).toBe(freshProfile);
   });
 
+  it('uses a centered square crop when no crop UI is involved (settings)', async () => {
+    const file = makeFile('image/jpeg', 3 * 1024 * 1024);
+
+    await uploadAvatarFromFile(file);
+
+    expect(encodeMock).toHaveBeenCalledWith(expect.anything(), {
+      x: 500,
+      y: 0,
+      width: 3000,
+      height: 3000,
+    }, AVATAR_PRESET);
+    expect(api.uploadAvatar).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects unsupported file types before any decoding', async () => {
     const error = await uploadAvatarFromFile(makeFile('image/gif', 1024), crop).catch((e) => e);
     expect(error).toBeInstanceOf(ImageProcessingError);

@@ -221,6 +221,11 @@ impl VideoTranscoder {
         let segment_pattern = output_dir.join("segment_%03d.m4s");
         let thumbnail_path = output_dir.join("thumbnail.jpg");
 
+        // Scale the long edge to 720 px, same orientation rule as the HLS
+        // encode below. A full-resolution 4K frame as JPEG q=2 would waste
+        // hundreds of KB of storage/quota for a card-sized poster.
+        let scale_filter = "scale='if(gt(ih,iw),720,-2)':'if(gt(ih,iw),-2,720)'";
+
         // 1. Generate poster thumbnail at the middle of the video
         let thumb_time = format!("{:.2}", (probe.duration_seconds / 2.0).max(0.0));
         let thumb_status = tokio::process::Command::new("ffmpeg")
@@ -231,8 +236,10 @@ impl VideoTranscoder {
             .arg(video_path)
             .arg("-vframes")
             .arg("1")
+            .arg("-vf")
+            .arg(scale_filter)
             .arg("-q:v")
-            .arg("2")
+            .arg("4")
             .arg(&thumbnail_path)
             .output()
             .await
@@ -253,8 +260,6 @@ impl VideoTranscoder {
         // 2. Transcode to 720p fMP4 HLS segments
         // Scale proportionally: if height > width (portrait 9:16), width is 720, height is proportional.
         // If landscape (16:9), height is 720, width is proportional.
-        let scale_filter = "scale='if(gt(ih,iw),720,-2)':'if(gt(ih,iw),-2,720)'";
-
         let output = tokio::process::Command::new("ffmpeg")
             .arg("-y")
             .arg("-i")

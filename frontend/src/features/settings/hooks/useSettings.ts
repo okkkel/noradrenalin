@@ -7,6 +7,7 @@ import {
   type ProfileData,
   type UpdateProfilePatch,
 } from '../../profile/api/profileService';
+import { uploadAvatarFromFile } from '../../profile/utils/mediaUpload';
 import {
   settingsService,
   type UpdateSettingsPatch,
@@ -196,7 +197,9 @@ export function useSettings(): UseSettingsReturn {
       setSectionStatus('account', 'saving');
       setSectionError('account', null);
       try {
-        const updated = await profileService.uploadAvatar(file);
+        // Same pipeline as the profile page: validate → center square crop →
+        // 512×512 WebP → presign/PUT. Never upload the raw picker file.
+        const updated = await uploadAvatarFromFile(file);
         setProfile(updated);
         void refreshCurrentUser();
         setSectionStatus('account', 'saved');
