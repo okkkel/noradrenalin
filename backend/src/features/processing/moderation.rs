@@ -72,11 +72,13 @@ impl ContentModerator {
             )));
         }
 
-        match tract_onnx::onnx()
-            .model_for_path(path)
-            .and_then(|m| m.into_optimized())
-            .and_then(|m| m.into_runnable())
-        {
+        let model = (|| {
+            let mut model = tract_onnx::onnx().model_for_path(path)?;
+            model.set_input_fact(0, f32::fact([1, 3, 224, 224]).into())?;
+            model.into_optimized()?.into_runnable()
+        })();
+
+        match model {
             Ok(runnable) => {
                 tracing::info!(path = ?path, model = %model_type, "Loaded ONNX model successfully");
                 Ok(Some(runnable))
