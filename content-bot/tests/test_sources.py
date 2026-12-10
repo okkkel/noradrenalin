@@ -65,6 +65,15 @@ class PexelsParseTest(unittest.TestCase):
         self.assertEqual(len(videos), 1)
         self.assertEqual(videos[0].download_url, "sd-only")
 
+    def test_uses_search_term_when_video_has_no_descriptive_url(self):
+        videos = self.source._parse_videos(
+            {"videos": [make_video(url="https://www.pexels.com/video/")]},
+            "basketball trick shot",
+        )
+
+        self.assertEqual(videos[0].title, "Basketball Trick Shot - Clip 1")
+        self.assertEqual(videos[0].tags, ["basketball", "trick", "shot"])
+
     def test_popular_uses_the_popular_endpoint(self):
         calls = {}
 

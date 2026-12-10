@@ -80,12 +80,19 @@ class PexelsSource:
             best = max(hd_files, key=lambda f: f.get("width", 0) * f.get("height", 0))
 
             creator = video.get("user", {})
+            video_path = video.get("url", "").rstrip("/")
+            title_slug = video_path.rsplit("/", 1)[-1] if video_path else ""
+            title = (
+                title_slug.replace("-", " ").title()
+                if title_slug and title_slug != "video"
+                else f"{query.title()} - Clip {len(results) + 1}"
+            )
             results.append(VideoMetadata(
                 source="pexels",
                 source_id=str(video["id"]),
-                title=video.get("url", "").split("/")[-1].replace("-", " ").title() or f"Pexels Video {video['id']}",
+                title=title,
                 description="",
-                tags=[query],
+                tags=query.lower().split(),
                 creator_id=str(creator.get("id", "")),
                 creator_name=creator.get("name", "Pexels Creator"),
                 creator_url=creator.get("url", ""),
