@@ -205,10 +205,14 @@ export function GoogleLoginButton() {
             {/*
               Real GIS button: invisible, stretched over the branded CTA.
               `inert` blocks clicks while the ID token is being exchanged.
+              The opacity is an inline style on purpose: Google injects its
+              own iframe/card (white logo tile, outline) and some browsers
+              paint it above utility classes; inline opacity always wins.
             */}
             <div
               ref={slotRef}
-              className="absolute left-0 right-0 top-1/2 z-10 flex h-10 -translate-y-1/2 items-center justify-center overflow-hidden opacity-0"
+              className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden"
+              style={{ opacity: 0 }}
               inert={isSubmitting}
               onClick={() => {
                 // If the GIS iframe is not rendered yet, fall back to One Tap.
