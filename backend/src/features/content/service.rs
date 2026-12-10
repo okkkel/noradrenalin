@@ -129,6 +129,23 @@ pub async fn get_feed(
         i += 1;
     }
 
+    // Backfill: keep the creator cap a preference, not a hard limit. When
+    // only a few creators have content (e.g. freshly seeded platforms), a
+    // strict cap starves the feed and leaves the viewer with a handful of
+    // videos. Fill the remaining slots with the best unused entries instead.
+    if reranked.len() < entries.len() {
+        for (j, entry) in entries.iter().enumerate() {
+            if reranked.len() >= entries.len() {
+                break;
+            }
+            if used.contains(&j) {
+                continue;
+            }
+            used.insert(j);
+            reranked.push(entry.clone());
+        }
+    }
+
     // Replace entries with reranked
     entries = reranked;
 
