@@ -18,21 +18,60 @@ cp config.example.yaml config.yaml
 ## Usage
 
 ```bash
-# Import from all sources
+# Import from all stock sources
 python run.py --source all --n 30
 
-# Import from specific source
+# Import from a specific stock source
 python run.py --source pexels --queries nature landscape ocean --n 10
 
 # Show stats
 python run.py --stats
 ```
 
+## Import from platforms (yt-dlp)
+
+`import_urls.py` downloads direct video URLs, playlists and channel pages from
+every site supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp) (YouTube,
+TikTok, Instagram, Vimeo, X, …), reads their metadata and pushes them through
+the normal Swipe upload pipeline.
+
+> **Rights:** yt-dlp is only a download tool. Only import videos you own or have
+> explicit permission to redistribute. The script refuses to run without
+> `--confirm-rights` (or `sources.platforms.confirm_rights: true`).
+
+```bash
+source venv/bin/activate
+pip install -r requirements.txt   # installs yt-dlp
+
+# One or more direct URLs
+python import_urls.py --urls "https://youtu.be/…" --confirm-rights
+
+# A file with one URL per line (# comments allowed), including playlists/channels
+python import_urls.py --urls-file urls.txt --limit 50 --confirm-rights
+
+# Preview metadata without uploading anything
+python import_urls.py --urls-file urls.txt --dry-run --confirm-rights
+
+# Login-gated content: pass browser cookies
+python import_urls.py --urls-file urls.txt --cookies-from-browser chrome --confirm-rights
+```
+
+Optional flags: `--max-duration 120`, `--category tech`,
+`--visibility public|unlisted|private`, `--format "best[ext=mp4]/best"`.
+The defaults live in `sources.platforms` in `config.yaml`. If you choose a
+format that needs muxing (`bestvideo+bestaudio`), install `ffmpeg` on the host.
+
+Every imported video keeps the original title and description, gets a
+`Source: … | Creator: … (URL)` credit, and is tracked in `bot_state.db` so
+re-running the same URL is a no-op.
+
 ## Requirements
 
 - Python 3.10+
 - Swipe backend running with admin login enabled
-- API keys for Pexels/Pixabay/Coverr
+- API keys for Pexels/Pixabay/Coverr (stock sources only)
+- `yt-dlp` for `import_urls.py` (installed via `requirements.txt`)
+- `ffmpeg` only if you override the default single-file format
 
 ## Scheduling
 

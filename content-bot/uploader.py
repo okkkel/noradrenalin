@@ -5,7 +5,9 @@ processing pipeline (HLS transcoding, thumbnails, moderation).
 """
 
 import logging
+import mimetypes
 import os
+
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -22,131 +24,218 @@ class SwipeUploader:
             timeout=120.0,
         )
 
-    def initiate_upload(self, filename: str, file_size: int, mime_type: str = "video/mp4",
-                        visibility: str = "public", category: str = "general") -> dict | None:
-        """Create an upload session."""
+    @staticmethod
+    def _error_detail(response: httpx.Response) -> str:
         try:
-            resp = self.client.post(
+            return f"{response.status_code} {response.text[:300]}"
+        except Exception:
+            return str(response.status_code)
+
+    def initiate_upload(
+        self,
+        filename: str,
+        file_size: int,
+        content_type: str = "video/mp4",
+    ) -> dict | None:
+        """Creates a multipart upload session."""
+        try:
+            response = self.client.post(
                 f"{self.backend_url}/api/videos/upload/initiate",
                 json={
                     "filename": filename,
+                    "content_type": content_type,
                     "file_size": file_size,
-                    "mime_type": mime_type,
-                    "visibility": visibility,
-                    "category": category,
                 },
             )
-            resp.raise_for_status()
-            return resp.json()
-        except Exception as e:
-            logger.error(f"Failed to initiate upload: {e}")
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPError as error:
+            response = getattr(error, "response", None)
+            detail = self._error_detail(response) if response is not None else str(error)
+            logger.error("Failed to initiate upload: %s", detail)
+            return None
+        except Exception as error:
+            logger.error("Failed to initiate upload: %s", error)
             return None
 
     def upload_part_local(self, session_id: str, part_number: int, data: bytes) -> str | None:
-        """Upload a part via the local endpoint. Returns ETag."""
+        """Uploads one part via the local backend endpoint. Returns its ETag."""
         try:
-            resp = self.client.put(
+            response = self.client.put(
                 f"{self.backend_url}/api/videos/upload/local/{session_id}/{part_number}",
                 content=data,
                 headers={"Content-Type": "application/octet-stream"},
             )
-            resp.raise_for_status()
-            # ETag from response header or body
-            etag = resp.headers.get("ETag", f"part-{part_number}")
-            return etag
-        except Exception as e:
-            logger.error(f"Failed to upload part {part_number}: {e}")
+            response.raise_for_status()
+            return response.headers.get("ETag", "")
+        except httpx.HTTPError as error:
+            response = getattr(error, "response", None)
+            detail = self._error_detail(response) if response is not None else str(error)
+            logger.error("Failed to upload part %s: %s", part_number, detail)
+            return None
+        except Exception as error:
+            logger.error("Failed to upload part %s: %s", part_number, error)
             return None
 
-    def complete_upload(self, session_id: str, parts: list[dict]) -> dict | None:
-        """Complete the upload session."""
+    def complete_upload(
+        self,
+        session_id: str,
+        parts: list[dict],
+        *,
+        title: str,
+        description: str = "",
+        hashtags: list[str] | None = None,
+        visibility: str = "public",
+        allow_comments: bool = True,
+        category: str | None = None,
+        tags: str | None = None,
+        language: str | None = None,
+    ) -> dict | None:
+        """Completes the session and creates the video record."""
+        payload = {
+            "session_id": session_id,
+            "parts": parts,
+            "title": title,
+            "description": description or None,
+            "hashtags": hashtags or [],
+            "visibility": visibility,
+            "allow_comments": allow_comments,
+            "category": category,
+            "tags": tags or None,
+            "language": language,
+        }
         try:
-            resp = self.client.post(
+            response = self.client.post(
                 f"{self.backend_url}/api/videos/upload/complete",
-                json={
-                    "session_id": session_id,
-                    "parts": parts,
-                },
+                json=payload,
             )
-            resp.raise_for_status()
-            return resp.json()
-        except Exception as e:
-            logger.error(f"Failed to complete upload: {e}")
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPError as error:
+            response = getattr(error, "response", None)
+            detail = self._error_detail(response) if response is not None else str(error)
+            logger.error("Failed to complete upload: %s", detail)
+            return None
+        except Exception as error:
+            logger.error("Failed to complete upload: %s", error)
             return None
 
-    def abort_upload(self, session_id: str):
-        """Abort an upload session."""
+    def abort_upload(self, session_id: str) -> None:
+        """Best-effort teardown of a multipart session."""
         try:
             self.client.post(
                 f"{self.backend_url}/api/videos/upload/abort",
                 json={"session_id": session_id},
             )
-        except Exception as e:
-            logger.error(f"Failed to abort upload: {e}")
+        except Exception as error:
+            logger.error("Failed to abort upload: %s", error)
 
-    def upload_video(self, file_path: str, title: str, description: str = "",
-                     visibility: str = "public", category: str = "general") -> str | None:
+    def upload_video(
+        self,
+        file_path: str,
+        title: str,
+        description: str = "",
+        *,
+        visibility: str = "public",
+        category: str | None = "general",
+        tags: str | None = None,
+        hashtags: list[str] | None = None,
+        language: str | None = None,
+    ) -> str | None:
         """Full upload pipeline: initiate → upload parts → complete. Returns video ID."""
         file_size = os.path.getsize(file_path)
         filename = os.path.basename(file_path)
+        content_type = mimetypes.guess_type(filename)[0] or "video/mp4"
 
-        # Initiate
-        session = self.initiate_upload(filename, file_size, "video/mp4", visibility, category)
+        session = self.initiate_upload(filename, file_size, content_type)
         if not session:
             return None
 
         session_id = session.get("session_id") or session.get("id")
-        local_mode = session.get("local_mode", True)
+        local_mode = bool(session.get("local_mode", True))
         parts_info = session.get("parts", [])
+        expected_parts = int(session.get("part_count") or 0)
 
         if not session_id:
             logger.error("No session_id in initiate response")
             return None
+        if expected_parts and len(parts_info) != expected_parts:
+            logger.warning(
+                "Initiate returned %d presigned parts but part_count is %d",
+                len(parts_info),
+                expected_parts,
+            )
 
-        # Upload parts
-        parts = []
-        with open(file_path, "rb") as f:
+        uploaded_parts: list[dict] = []
+        with open(file_path, "rb") as file_handle:
             part_number = 1
             while True:
-                chunk = f.read(PART_SIZE)
+                chunk = file_handle.read(PART_SIZE)
                 if not chunk:
                     break
+
                 if local_mode:
                     etag = self.upload_part_local(session_id, part_number, chunk)
-                    if not etag:
+                    if etag is None:
                         self.abort_upload(session_id)
                         return None
-                    parts.append({"part_number": part_number, "etag": etag})
+                    uploaded_parts.append({"part_number": part_number, "etag": etag})
                 else:
-                    # Remote: use presigned URL from parts_info
-                    part_url = None
-                    for p in parts_info:
-                        if p.get("part_number") == part_number:
-                            part_url = p.get("upload_url")
-                            break
+                    part_url = next(
+                        (
+                            part.get("url") or part.get("upload_url")
+                            for part in parts_info
+                            if part.get("part_number") == part_number
+                        ),
+                        None,
+                    )
                     if not part_url:
-                        logger.error(f"No presigned URL for part {part_number}")
+                        logger.error("No presigned URL for part %s", part_number)
                         self.abort_upload(session_id)
                         return None
                     try:
-                        resp = httpx.put(part_url, content=chunk, timeout=120.0)
-                        resp.raise_for_status()
-                        etag = resp.headers.get("ETag", f"part-{part_number}")
-                        parts.append({"part_number": part_number, "etag": etag})
-                    except Exception as e:
-                        logger.error(f"Failed to upload part {part_number} to S3: {e}")
+                        response = httpx.put(part_url, content=chunk, timeout=120.0)
+                        response.raise_for_status()
+                    except Exception as error:
+                        logger.error("Failed to upload part %s to storage: %s", part_number, error)
                         self.abort_upload(session_id)
                         return None
+                    uploaded_parts.append(
+                        {
+                            "part_number": part_number,
+                            "etag": response.headers.get("ETag", ""),
+                        }
+                    )
+
                 part_number += 1
 
-        # Complete
-        result = self.complete_upload(session_id, parts)
-        if not result:
+        if expected_parts and len(uploaded_parts) != expected_parts:
+            logger.error(
+                "Uploaded %d parts but the session expects %d",
+                len(uploaded_parts),
+                expected_parts,
+            )
+            self.abort_upload(session_id)
             return None
 
-        video_id = result.get("video_id") or result.get("id")
-        logger.info(f"Upload complete: video_id={video_id}")
+        result = self.complete_upload(
+            session_id,
+            uploaded_parts,
+            title=title,
+            description=description,
+            hashtags=hashtags,
+            visibility=visibility,
+            category=category,
+            tags=tags,
+            language=language,
+        )
+        if not result:
+            self.abort_upload(session_id)
+            return None
+
+        video_id = result.get("id") or result.get("video_id")
+        logger.info("Upload complete: video_id=%s", video_id)
         return video_id
 
-    def close(self):
+    def close(self) -> None:
         self.client.close()

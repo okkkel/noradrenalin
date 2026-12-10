@@ -382,7 +382,7 @@ Open `.env.production.example` and replace every `<...>` placeholder.
 | `GOOGLE_CLIENT_ID` | Google Cloud Console → APIs & Services → Credentials → your OAuth **Web client**. Copy the Client ID (ends in `.apps.googleusercontent.com`), not the secret. See section 5. |
 | `ADMIN_EMAIL` | Any e-mail address for the bootstrap admin. It does not need to exist. |
 | `ADMIN_PASSWORD` | At least 16 characters, unique. |
-| `ADMIN_LOGIN_ENABLED` | Keep `false` for public operation. |
+| `ADMIN_LOGIN_ENABLED` | `true` enables the operator/admin login and the content bot. Use a long unique password; set `false` if you only use Google and promote admins via SQL. |
 | `STORAGE_QUOTA_MB` | Local disk: about 80 % of free space (`df -h /`). R2 free tier: `9000`. |
 | `R2_*` | Optional. Leave commented out to use local disk storage. See section 6.2. |
 
@@ -717,8 +717,9 @@ Admin password login is opt-in. There is **no guest / bypass login**.
     https://noradrenalin.tech/api/auth/admin/login
   ```
 
-7. For long-lived production set `ADMIN_LOGIN_ENABLED=false` and rebuild the
-   frontend; keep using Google + SQL role promotion instead.
+7. If you later no longer need the password login, set
+   `ADMIN_LOGIN_ENABLED=false`, rebuild the frontend and promote admins with
+   Google + SQL role promotion instead.
 
 **Promote a Google user when admin login is disabled**
 

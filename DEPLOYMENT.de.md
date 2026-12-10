@@ -19,6 +19,7 @@ Platzhalter, die du ersetzen musst: `<SERVER_IP>`, `<DEIN_GITHUB_USER>`,
 7. [DNS bei Cloudflare setzen](#6-dns-bei-cloudflare-setzen)
 8. [Stack bauen und starten](#7-stack-bauen-und-starten)
 9. [Prüfen](#8-prüfen)
+10. [Updates ausrollen](#9-updates-ausrollen)
 
 R2 ist **optional**. Für den ersten Start reicht die lokale Festplatte; du
 kannst R2 später ergänzen.
@@ -169,7 +170,7 @@ rm .env.production.local
 | `GOOGLE_CLIENT_ID` | Client-ID aus der Google Cloud Console (endet auf `.apps.googleusercontent.com`) |
 | `ADMIN_EMAIL` | E-Mail für den Bootstrap-Admin (muss nicht existieren) |
 | `ADMIN_PASSWORD` | Mindestens 16 Zeichen, einzigartig |
-| `ADMIN_LOGIN_ENABLED` | Für öffentlichen Betrieb `false` |
+| `ADMIN_LOGIN_ENABLED` | `true` aktiviert Operator-/Admin-Login und den Content-Bot. Passwort lang und einzigartig wählen; `false`, wenn du nur Google nutzt und Admins per SQL ernennst. |
 | `STORAGE_QUOTA_MB` | Lokale Platte: ca. 70–80 % des freien Platzes (`df -h /`), z. B. `20000`; R2: `9000` |
 | `R2_*` | Optional — für den Start auskommentiert lassen |
 
@@ -386,6 +387,43 @@ das als `Timeout during connect (likely firewall problem)`.
 
 ---
 
+## 9. Updates ausrollen
+
+Auf deinem Rechner: Änderungen committen und pushen. Auf dem **Server**:
+
+```bash
+cd ~/swipe
+git pull --ff-only
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
+```
+
+Nur ein Teil wurde geändert? Dann gezielt neu bauen:
+
+```bash
+# UI-Änderungen (Login, Upload, …)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build frontend
+
+# Backend-Änderungen
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build backend
+```
+
+**Admin-Login wieder aktivieren** (steht in `.env` auf dem Server):
+
+```bash
+cd ~/swipe
+sed -i 's/^ADMIN_LOGIN_ENABLED=.*/ADMIN_LOGIN_ENABLED=true/' .env
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build frontend
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --force-recreate backend
+```
+
+Wichtig: `docker compose restart` liest die `.env` **nicht** neu. Nach
+Env-Änderungen immer `up -d --force-recreate <service>` verwenden. Das Frontend
+backt `VITE_ENABLE_ADMIN_LOGIN` beim Build ein, deshalb ist dort ein
+`--build frontend` nötig.
+
+---
+
 ## Wenn etwas nicht geht
 
 | Problem | Lösung |
@@ -397,6 +435,6 @@ das als `Timeout during connect (likely firewall problem)`.
 | Upload `507` | `STORAGE_QUOTA_MB` voll — Limit erhöhen oder alte Medien löschen. |
 | Upload `429` | Rate-Limit erreicht — eine Minute warten. |
 | Medien-URLs zeigen auf `localhost` | `LOCAL_MEDIA_BASE_URL=https://noradrenalin.tech/media` setzen und Backend neu starten. |
-| Admin-Login `404` | `ADMIN_LOGIN_ENABLED=false` — für öffentlichen Betrieb so gewollt. |
+| Admin-Login `404` | `ADMIN_LOGIN_ENABLED` steht auf `false` oder das Frontend wurde ohne `VITE_ENABLE_ADMIN_LOGIN=true` gebaut. |
 
 Mehr Hilfe: [`DEPLOYMENT.md`](DEPLOYMENT.md), Abschnitt 9.

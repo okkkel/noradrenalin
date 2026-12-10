@@ -6,30 +6,13 @@ Rate limit: 50/hour Demo, 2000/hour Production
 """
 
 import logging
-from dataclasses import dataclass
-
 import httpx
+
+from .base import VideoMetadata
 
 logger = logging.getLogger(__name__)
 
 API_BASE = "https://api.coverr.co"
-
-
-@dataclass
-class VideoMetadata:
-    source: str
-    source_id: str
-    title: str
-    description: str
-    tags: list[str]
-    creator_id: str
-    creator_name: str
-    creator_url: str
-    download_url: str
-    thumbnail_url: str
-    duration: int
-    width: int
-    height: int
 
 
 class CoverrSource:

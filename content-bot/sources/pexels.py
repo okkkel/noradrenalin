@@ -7,30 +7,13 @@ Rate limit: 200 req/hour, 20,000/month
 
 import logging
 import os
-from dataclasses import dataclass
-
 import httpx
+
+from .base import VideoMetadata
 
 logger = logging.getLogger(__name__)
 
 API_BASE = "https://api.pexels.com/videos"
-
-
-@dataclass
-class VideoMetadata:
-    source: str
-    source_id: str
-    title: str
-    description: str
-    tags: list[str]
-    creator_id: str
-    creator_name: str
-    creator_url: str
-    download_url: str
-    thumbnail_url: str
-    duration: int
-    width: int
-    height: int
 
 
 class PexelsSource:

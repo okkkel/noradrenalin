@@ -160,9 +160,22 @@ sources:
     per_query: 10
     max_duration: 60
 
+  # Direct URLs, playlists and channel pages via yt-dlp (import_urls.py).
+  # Only import content you own or may redistribute.
+  platforms:
+    enabled: false
+    confirm_rights: false
+    max_duration: 180
+    format: "best[ext=mp4]/best"
+    # urls_file: "urls.txt"
+    # cookies_from_browser: "chrome"
+    # cookiefile: "cookies.txt"
+
 bot:
   max_videos_per_run: 200
   delay_between_uploads: 3  # seconds
+  visibility: "public"      # public | unlisted | private
+  category: "general"
   # Uploads use the configured admin account; the original creator is credited
   # in the title/description when attribution is enabled.
   attribution: true
