@@ -1,10 +1,15 @@
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from '../i18n';
+import { Icon } from '../ui';
 import { useNavigation, type FeedTab } from '../navigation/NavigationContext';
 
 interface TopBarProps {
   /** Page title shown on the left. */
   title: string;
+  /** Mobile drawer state (drives `aria-expanded`). */
+  menuOpen?: boolean;
+  /** Opens the mobile navigation drawer. */
+  onMenuClick?: () => void;
 }
 
 /** The feed routes that show the Following / For You tab strip. */
@@ -37,7 +42,7 @@ function resolveMetaKey(pathname: string): string | null {
  * router location — never from mirrored state — so it can not desynchronise
  * with the sidebar or the browser back button.
  */
-export function TopBar({ title }: TopBarProps) {
+export function TopBar({ title, menuOpen = false, onMenuClick }: TopBarProps) {
   const { navigateToFeed } = useNavigation();
   const location = useLocation();
   const { t } = useTranslation();
@@ -47,12 +52,29 @@ export function TopBar({ title }: TopBarProps) {
   const metaKey = resolveMetaKey(location.pathname);
 
   return (
-    <header className="fixed left-sidebar right-0 top-0 z-40 flex h-topbar items-center gap-4 border-b border-border-subtle bg-surface px-4">
-      <span className="text-body-md font-semibold text-text-primary">{title}</span>
+    <header className="fixed left-0 right-0 top-0 z-40 flex h-topbar items-center gap-2 border-b border-border-subtle bg-surface px-3 sm:gap-4 sm:px-4 lg:left-sidebar">
+      <button
+        aria-controls="app-sidebar"
+        aria-expanded={menuOpen}
+        aria-label={t('nav.open_menu')}
+        className="icon-btn icon-btn--sm lg:hidden"
+        onClick={onMenuClick}
+        type="button"
+      >
+        <Icon name="menu" />
+      </button>
+
+      <span
+        className={`min-w-0 truncate text-body-md font-semibold text-text-primary ${
+          isFeedRoute ? 'hidden sm:inline' : ''
+        }`}
+      >
+        {title}
+      </span>
       {isFeedRoute ? (
         <nav
           aria-label={t('topbar.a11y.feed_selection')}
-          className="flex h-full flex-1 items-center justify-center gap-6"
+          className="flex h-full min-w-0 flex-1 items-center justify-center gap-4 sm:gap-6"
           role="tablist"
         >
           {FEED_TABS.map(({ tab, labelKey }) => {

@@ -1,5 +1,5 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { NavBadge } from '../../features/chat/components/NavBadge';
 import { NotificationsBadge } from '../../features/notifications/components/NotificationsBadge';
 import { HexMark } from '../brand';
@@ -28,14 +28,42 @@ function navItemClass(isActive: boolean): string {
 /**
  * Left navigation column.
  *
+ * On desktop (`lg+`) it is always visible. Below `lg` it becomes a drawer:
+ * hidden by default, opened from the top-bar menu button and closed again by
+ * the backdrop, Escape, the close button, or any navigation.
+ *
  * Active states come exclusively from the router location (`NavLink`), so the
  * sidebar and the top-bar tabs can never disagree. The search field navigates
  * to `/discover?q=…` on submit.
  */
-export function Sidebar() {
+export interface SidebarProps {
+  /** Drawer state on mobile; ignored on desktop. */
+  mobileOpen?: boolean;
+  /** Closes the mobile drawer (backdrop/Escape/navigation). */
+  onClose?: () => void;
+}
+
+export function Sidebar({ mobileOpen = false, onClose }: SidebarProps = {}) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
+
+  // A navigation always closes the mobile drawer (including settings/logout
+  // flows that do not pass through the nav links below).
+  useEffect(() => {
+    onClose?.();
+  }, [location.pathname, onClose]);
+
+  // Escape closes the drawer without trapping focus in an off-screen nav.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose?.();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, onClose]);
 
   const handleSearchChange = (event: ChangeEvent<HTMLInputElement>) => {
     setSearch(event.target.value);
@@ -46,15 +74,31 @@ export function Sidebar() {
     const query = search.trim();
     if (!query) return;
     navigate(`/discover?q=${encodeURIComponent(query)}`);
+    onClose?.();
   };
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-50 flex w-sidebar flex-col border-r border-border-subtle bg-surface-low">
+    <aside
+      className={`fixed inset-y-0 left-0 z-[60] flex w-sidebar flex-col border-r border-border-subtle bg-surface-low transition-transform duration-200 ease-out lg:visible lg:translate-x-0 ${
+        mobileOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
+      }`}
+      id="app-sidebar"
+    >
       <div className="custom-scroll flex flex-1 flex-col gap-4 overflow-y-auto p-3">
-        <NavLink className="flex items-center gap-2 px-2" to="/for-you">
-          <HexMark className="h-6 w-6 text-primary" />
-          <span className="font-serif text-title-lg text-text-primary">Noradrenalin</span>
-        </NavLink>
+        <div className="flex items-center justify-between gap-2 px-2">
+          <NavLink className="flex items-center gap-2" onClick={onClose} to="/for-you">
+            <HexMark className="h-6 w-6 text-primary" />
+            <span className="font-serif text-title-lg text-text-primary">Noradrenalin</span>
+          </NavLink>
+          <button
+            aria-label={t('nav.close_menu')}
+            className="icon-btn icon-btn--sm lg:hidden"
+            onClick={onClose}
+            type="button"
+          >
+            <Icon name="close" />
+          </button>
+        </div>
         <form className="relative" onSubmit={handleSearchSubmit} role="search">
           <Icon
             name="search"
@@ -72,7 +116,12 @@ export function Sidebar() {
         </form>
         <nav className="flex flex-col gap-1" aria-label={t('sidebar.a11y.primary_nav')}>
           {navigation.map((item) => (
-            <NavLink className={({ isActive }) => navItemClass(isActive)} key={item.to} to={item.to}>
+            <NavLink
+              className={({ isActive }) => navItemClass(isActive)}
+              key={item.to}
+              onClick={onClose}
+              to={item.to}
+            >
               {({ isActive }) => (
                 <>
                   <span className="flex items-center gap-3">
@@ -101,6 +150,7 @@ export function Sidebar() {
         <div className="mx-1 my-1 h-px bg-border-subtle" />
         <NavLink
           className="flex min-h-9.5 items-center justify-center gap-2 rounded-lg border border-primary/40 bg-primary-container px-3 text-body-sm font-medium text-on-primary-container transition-colors hover:border-primary hover:bg-primary hover:text-on-primary"
+          onClick={onClose}
           to="/upload"
         >
           <Icon name="add" />

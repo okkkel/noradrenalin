@@ -105,6 +105,7 @@ export default {
         '15': '60px',
         sidebar: sidebarWidth,
         topbar: topbarHeight,
+        'bottom-nav': '56px',
         'gutter-xs': '4px',
         'gutter-sm': '8px',
         'gutter-md': '16px',

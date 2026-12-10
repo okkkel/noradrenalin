@@ -2970,6 +2970,33 @@ a {
 }
 
 /*
+ * Mobile app chrome: the fixed bottom navigation consumes real viewport
+ * height. Page shells that use `h-page`/`min-h-page` must end above the bar so
+ * the composer (messages) and the last form row (upload/settings) stay
+ * scrollable, not hidden behind it. Desktop keeps the full topbar-only height.
+ */
+@media (max-width: 1023px) {
+  .h-page {
+    height: calc(
+      100dvh - theme('spacing.topbar') - theme('spacing.bottom-nav') - env(safe-area-inset-bottom)
+    );
+  }
+
+  .min-h-page {
+    min-height: calc(
+      100dvh - theme('spacing.topbar') - theme('spacing.bottom-nav') - env(safe-area-inset-bottom)
+    );
+  }
+
+  /* The full-page snap feed must end above the fixed mobile bar too. */
+  .feed-root {
+    height: calc(
+      100dvh - theme('spacing.topbar') - theme('spacing.bottom-nav') - env(safe-area-inset-bottom)
+    );
+  }
+}
+
+/*
  * ---------------------------------------------------------------------------
  * Reduced motion (a11y) — honors the OS-level "reduce motion" setting.
  * Animations and transitions collapse to ~0ms instead of being removed, so

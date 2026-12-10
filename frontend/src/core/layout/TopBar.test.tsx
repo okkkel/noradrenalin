@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { TopBar } from './TopBar';
@@ -70,5 +70,21 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Following' }));
 
     expect(screen.getByTestId('probe-path').textContent).toBe('/following');
+  });
+
+  it('opens the mobile drawer from the menu button', () => {
+    const onMenuClick = vi.fn();
+    render(
+      <MemoryRouter initialEntries={['/discover']}>
+        <NavigationProvider>
+          <TopBar menuOpen={false} onMenuClick={onMenuClick} title="Discover" />
+        </NavigationProvider>
+      </MemoryRouter>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Open navigation' });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(button);
+    expect(onMenuClick).toHaveBeenCalledTimes(1);
   });
 });

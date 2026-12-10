@@ -1,7 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './core/auth/context/AuthContext';
 import { LoginScreen } from './core/auth/components/LoginScreen';
+import { MobileNav } from './core/layout/MobileNav';
 import { Sidebar } from './core/layout/Sidebar';
 import { TopBar } from './core/layout/TopBar';
 import { ToastHost } from './core/ui';
@@ -54,26 +55,51 @@ function AppShell() {
   const { t } = useTranslation();
   const location = useLocation();
   const pageTitle = t(resolveTitleKey(location.pathname));
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
 
   // Keep the browser tab title in sync with the routed page.
   useEffect(() => {
     document.title = `${pageTitle} · Noradrenalin`;
   }, [pageTitle]);
 
+  // Close the mobile drawer on navigation and lock body scroll while open.
+  // (The Sidebar observes the pathname itself; setState stays out of effects.)
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [mobileNavOpen]);
+
   if (!isAuthenticated) return <LoginScreen />;
   if (!currentUser) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-surface text-body-md text-text-secondary">
+      <div className="flex min-h-dvh items-center justify-center bg-surface text-body-md text-text-secondary">
         {t('app.loading_profile')}
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-surface">
-      <Sidebar />
-      <TopBar title={pageTitle} />
-      <main className="ml-sidebar pt-topbar min-h-page">
+    <div className="min-h-dvh bg-surface">
+      <Sidebar mobileOpen={mobileNavOpen} onClose={closeMobileNav} />
+      {mobileNavOpen && (
+        <button
+          aria-label={t('nav.close_menu')}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm lg:hidden"
+          onClick={closeMobileNav}
+          type="button"
+        />
+      )}
+      <TopBar
+        menuOpen={mobileNavOpen}
+        onMenuClick={() => setMobileNavOpen(true)}
+        title={pageTitle}
+      />
+      <main className="ml-0 min-h-page pb-[calc(56px+env(safe-area-inset-bottom))] pt-topbar lg:ml-sidebar lg:pb-0">
         <Suspense
           fallback={
             <div className="flex min-h-page items-center justify-center text-body-md text-text-secondary">
@@ -99,6 +125,7 @@ function AppShell() {
           </Routes>
         </Suspense>
       </main>
+      <MobileNav />
     </div>
   );
 }

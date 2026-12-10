@@ -73,13 +73,13 @@ export function LoginScreen() {
               )}
 
               {adminLoginEnabled && (
-                <footer className="flex items-center justify-between gap-2 border-t border-border-subtle pt-4">
+                <footer className="flex flex-col gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <span className="text-caption-md font-medium text-text-secondary">
                     {t('auth.card.operator')}
                   </span>
                   <button
                     aria-expanded={showAdminLogin}
-                    className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-caption-md font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary"
+                    className="inline-flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-caption-md font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary sm:justify-start"
                     onClick={() => setShowAdminLogin((value) => !value)}
                     type="button"
                   >
