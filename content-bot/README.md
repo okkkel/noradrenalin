@@ -30,9 +30,18 @@ python run.py --source pexels --per-query 2 --n 100
 # Pexels' most popular videos (no search query)
 python run.py --popular --n 20
 
+# Search for relevant portrait clips and upload them
+python run.py --source pexels \
+  --queries "funny dogs" "street food" "basketball trick shot" "dance" \
+  --per-query 2 --n 8
+
 # Show stats
 python run.py --stats
 ```
+
+Keyword searches use the configured stock-video API and upload matching clips
+directly; they do not need a URL list. `import_urls.py` is for specific platform
+video links and only imports content you own or may redistribute.
 
 ## Import from platforms (yt-dlp)
 
