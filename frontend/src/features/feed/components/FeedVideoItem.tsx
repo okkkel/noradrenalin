@@ -275,8 +275,8 @@ export function FeedVideoItem({
             onTimeUpdate={setCurrentTime}
           />
 
-          {/* Letterbox tint + bottom scrim (opaque surface alpha, no blur). */}
-          <div className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-surface via-surface/85 to-transparent" />
+          {/* Keep the video bright; darken only the lower caption/control area. */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[40%] bg-gradient-to-t from-surface/70 via-surface/20 to-transparent" />
 
           <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between p-3">
             <span
