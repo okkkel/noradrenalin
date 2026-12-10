@@ -653,9 +653,9 @@ restart.
 The production config expects two pinned int8 ONNX models. Install them once
 into the persistent storage volume before starting the new backend. Five evenly
 sampled frames are checked, and model sessions are loaded once at startup and
-reused for every upload. The violence model is prepared with static image
-dimensions and its stale intermediate shape metadata removed so tract can
-compile the graph reliably.
+reused for every upload. Both models are prepared with static image dimensions
+and their stale intermediate shape metadata removed so tract can compile the
+graphs reliably.
 
 ```bash
 cd ~/swipe
@@ -667,16 +667,19 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-de
   '
 docker run --rm \
   -v swipe_swipe_storage:/app/storage \
-  -v "$PWD/scripts/prepare_violence_onnx.py:/prepare_violence_onnx.py:ro" \
+  -v "$PWD/scripts/prepare_moderation_onnx.py:/prepare_moderation_onnx.py:ro" \
   python:3.12-slim sh -c '
     pip install --no-cache-dir onnx==1.23.2 &&
-    python /prepare_violence_onnx.py /app/storage/models/violence.onnx
+    python /prepare_moderation_onnx.py /app/storage/models/nsfw.onnx &&
+    python /prepare_moderation_onnx.py /app/storage/models/violence.onnx
   '
 ```
 
 The script verifies the pinned source hash and the prepared model hash before
-replacing the source file. The prepared violence model SHA-256 is
-`36de6b062bc1e57c6a132724bc25d32d3ce90c75a8bfda37847e7b3da36fca11`.
+replacing each source file. The prepared model SHA-256 hashes are
+`a5f0ec2986951e7333868b23aa80bb3175e0c55c26bf2e2088356d4d0eeb0462` (NSFW)
+and `36de6b062bc1e57c6a132724bc25d32d3ce90c75a8bfda37847e7b3da36fca11`
+(violence).
 
 Set `MODERATION_ALLOW_FALLBACK=false` and the model paths in `.env` as shown
 in `.env.production.example`. The backend refuses to start if a required model
