@@ -58,14 +58,13 @@ describe('phaseMessage', () => {
     expect(phaseMessage('processing', null, t)).toContain('processed');
   });
 
-  it('includes the server reason for rejected/failed', () => {
-    expect(phaseMessage('rejected', 'nudity detected', t)).toBe(
-      'The video was rejected: nudity detected',
-    );
+  it('uses a friendly moderation message and preserves technical failure reasons', () => {
+    const rejection = phaseMessage('rejected', 'NSFW content detected (score: 0.99)', t);
+    expect(rejection).toContain('explicit sexual');
+    expect(rejection).not.toContain('0.99');
     expect(phaseMessage('failed', 'transcode crashed', t)).toBe(
       'Processing failed: transcode crashed',
     );
-    expect(phaseMessage('rejected', null, t)).toContain('unknown reason');
     expect(phaseMessage('failed', null, t)).toContain('unknown error');
   });
 

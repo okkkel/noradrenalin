@@ -84,7 +84,7 @@ class PexelsSource:
                 source="pexels",
                 source_id=str(video["id"]),
                 title=video.get("url", "").split("/")[-1].replace("-", " ").title() or f"Pexels Video {video['id']}",
-                description=f"Source: Pexels | Creator: {creator.get('name', 'Unknown')}",
+                description="",
                 tags=[query],
                 creator_id=str(creator.get("id", "")),
                 creator_name=creator.get("name", "Pexels Creator"),

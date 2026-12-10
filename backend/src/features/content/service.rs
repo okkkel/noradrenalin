@@ -330,6 +330,7 @@ fn created_at_epoch(created_at: &str) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::SqlitePool;
 
     #[test]
     fn test_score_cursor_roundtrip() {
@@ -385,5 +386,71 @@ mod tests {
             crate::core::validation::escape_like("back\\slash"),
             "back\\\\slash"
         );
+    }
+
+    #[sqlx::test]
+    async fn feed_backfills_full_pages_when_all_videos_share_one_creator(pool: SqlitePool) {
+        let creator_id = "single-creator";
+        sqlx::query(
+            "INSERT INTO users (id, google_id, email, name, username) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(creator_id)
+        .bind("google-single-creator")
+        .bind("creator@example.com")
+        .bind("Creator")
+        .bind("creator")
+        .execute(&pool)
+        .await
+        .expect("seed creator");
+
+        for index in 0..30 {
+            let id = format!("video-{index:02}");
+            sqlx::query(
+                r#"
+                INSERT INTO videos
+                    (id, creator_id, title, hashtags, raw_file_key, status, visibility, created_at, updated_at)
+                VALUES (?, ?, ?, '[]', ?, 'ready', 'public', 2000000000, 2000000000)
+                "#,
+            )
+            .bind(&id)
+            .bind(creator_id)
+            .bind(format!("Video {index}"))
+            .bind(format!("raw/{id}.mp4"))
+            .execute(&pool)
+            .await
+            .expect("seed video");
+        }
+
+        let config = crate::features::interactions::tests::test_config();
+        let mut cursor = None;
+        let mut ids = Vec::new();
+        loop {
+            let page = get_feed(
+                &pool,
+                &config,
+                "viewer",
+                FeedQuery {
+                    cursor,
+                    limit: Some(10),
+                    mode: None,
+                },
+            )
+            .await
+            .expect("feed page");
+
+            ids.extend(page.videos.into_iter().map(|video| video.id));
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+
+        assert_eq!(
+            ids.len(),
+            30,
+            "the diversity preference must not starve the feed"
+        );
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), 30, "pagination must not duplicate videos");
     }
 }

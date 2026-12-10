@@ -301,6 +301,12 @@ pub struct AppState {
     /// is held as a trait object so tests can inject deterministic verdicts.
     #[cfg(feature = "moderation")]
     pub moderator: Option<std::sync::Arc<dyn crate::core::moderation::ImageInspector>>,
+
+    /// The same loaded model sessions are shared with the video-processing
+    /// worker so model loading does not repeat for every upload.
+    #[cfg(feature = "moderation")]
+    pub video_moderator:
+        Option<std::sync::Arc<crate::features::processing::moderation::ContentModerator>>,
 }
 
 impl Config {

@@ -176,7 +176,5 @@ bot:
   delay_between_uploads: 3  # seconds
   visibility: "public"      # public | unlisted | private
   category: "general"
-  # Uploads use the configured admin account; the original creator is credited
-  # in the title/description when attribution is enabled.
-  attribution: true
+  # Source/creator API metadata stays internal; public title/description remain clean.
   state_db: "bot_state.db"

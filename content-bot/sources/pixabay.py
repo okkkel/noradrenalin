@@ -59,7 +59,7 @@ class PixabaySource:
                 source="pixabay",
                 source_id=str(video["id"]),
                 title=f"Pixabay Video {video['id']}",
-                description=f"Source: Pixabay | Creator: {creator} | Tags: {', '.join(tags[:5])}",
+                description="",
                 tags=tags[:5] if tags else [query],
                 creator_id=str(video.get("user_id", "")),
                 creator_name=creator,

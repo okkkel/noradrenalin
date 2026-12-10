@@ -161,6 +161,8 @@ mod tests {
             chat_hub: Arc::new(crate::features::chat::ChatHub::new()),
             #[cfg(feature = "moderation")]
             moderator: None,
+            #[cfg(feature = "moderation")]
+            video_moderator: None,
         };
         build_app_router().layer(axum::Extension(Arc::new(state.clone())))
     }

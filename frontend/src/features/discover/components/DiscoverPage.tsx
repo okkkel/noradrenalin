@@ -207,7 +207,7 @@ export function DiscoverPage() {
               >
                 #{trend.tag}
                 <span className={selected ? 'text-on-primary/80' : 'text-text-muted'}>
-                  {formatCount(trend.viewCount)}
+                  {formatCount(trend.videoCount)}
                 </span>
               </button>
             );

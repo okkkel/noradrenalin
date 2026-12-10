@@ -6,9 +6,11 @@ use uuid::Uuid;
 use crate::core::config::AppState;
 use crate::core::error::ProcessingError;
 #[cfg(feature = "moderation")]
-use crate::features::processing::moderation::ContentModerator;
+use crate::features::processing::moderation::ModerationResult;
 use crate::features::processing::transcoder::VideoTranscoder;
 use crate::features::upload::jobs::{self, TransitionSpec, UploadJobStatus};
+#[cfg(feature = "moderation")]
+use std::sync::Arc;
 
 /// Applies the `rejected` transition (videos + upload_jobs + event, one
 /// transaction), publishes it and then purges the video completely: the
@@ -144,14 +146,36 @@ pub async fn process_video_pipeline(
         let step_started = Instant::now();
         let sample_frames =
             VideoTranscoder::extract_sample_frames(&raw_download_path, &frames_dir, 5).await?;
+        let frame_count = sample_frames.len();
 
-        let moderator = ContentModerator::new(&state.config)?;
-        let mod_result = moderator.evaluate_frames(&sample_frames)?;
+        let mod_result = if let Some(moderator) = state.video_moderator.as_ref() {
+            let moderator = Arc::clone(moderator);
+            tokio::task::spawn_blocking(move || moderator.evaluate_frames(&sample_frames))
+                .await
+                .map_err(|err| {
+                    ProcessingError::ModerationError(format!("Video moderation task failed: {err}"))
+                })??
+        } else if state.config.moderation_allow_fallback {
+            tracing::warn!(
+                video_id = %video_id,
+                "Video moderation skipped because no moderator is configured"
+            );
+            ModerationResult {
+                is_safe: true,
+                violence_score: 0.0,
+                nsfw_score: 0.0,
+                reason: None,
+            }
+        } else {
+            return Err(ProcessingError::ModerationUnavailable(
+                "video moderation models are not configured".to_string(),
+            ));
+        };
 
         debug!(
             step = "moderate",
             elapsed_ms = step_started.elapsed().as_millis() as u64,
-            frame_count = sample_frames.len(),
+            frame_count,
             violence_score = %mod_result.violence_score,
             nsfw_score = %mod_result.nsfw_score,
             is_safe = %mod_result.is_safe,

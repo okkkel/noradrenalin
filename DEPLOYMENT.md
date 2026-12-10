@@ -648,6 +648,29 @@ restart.
 
 ## 7. Build and start
 
+### Install content-moderation models
+
+The production config expects the two pinned Apache-2.0 int8 ONNX models below.
+Install them once into the persistent storage volume before starting the new
+backend. Five evenly sampled frames are checked, and model sessions are loaded
+once at startup and reused for every upload.
+
+```bash
+cd ~/swipe
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps \
+  --entrypoint sh backend -c '
+    mkdir -p /app/storage/models &&
+    curl -fL "https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5/onnx/model_int8.onnx" -o /app/storage/models/nsfw.onnx &&
+    curl -fL "https://huggingface.co/onnx-community/vit-base-violence-detection-ONNX/resolve/c04818da5a78f241275f7b58184b24e2f15e3265/onnx/model_int8.onnx" -o /app/storage/models/violence.onnx
+  '
+```
+
+Set `MODERATION_ALLOW_FALLBACK=false` and the model paths in `.env` as shown
+in `.env.production.example`. The backend refuses to start if a required model
+is missing or cannot load; unchecked uploads are not silently accepted. These
+classifiers are practical filters, not guarantees: sampled frames can miss
+brief events and automated decisions may need human review.
+
 ```bash
 cd ~/swipe
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
@@ -843,7 +866,7 @@ e.g. daily via cron.
 | Upload returns `429` | `UPLOAD_RATE_LIMIT_PER_MINUTE` reached for this user. Wait a minute or raise the value (0 = unlimited). |
 | Cloudflare `522`/`524` | The proxy is on but the origin is unreachable: check ports 80/443 in both Oracle layers, `docker compose ps`, and set SSL mode **Full (strict)** (never *Flexible*). |
 | R2 media `403` / broken images | Custom domain not connected, CORS missing, or `R2_PUBLIC_URL_PREFIX` points at the wrong host. |
-| Upload rejected / processing failed | Moderation has no ONNX models and `MODERATION_ALLOW_FALLBACK=false` → set it to `true` or provide model files. |
+| Backend does not start | Check that both model files exist under `/app/storage/models` and `.env` points to them with `MODERATION_ALLOW_FALLBACK=false`; inspect `docker compose logs backend`. |
 | Video stays `processing` forever | Check worker logs; ffmpeg is bundled in the backend image. Large videos take time on 2 vCPUs. |
 | Media URLs point at `localhost` | `LOCAL_MEDIA_BASE_URL` not set to `https://noradrenalin.tech/media`; restart the backend to repair stored URLs. |
 | Chat does not connect | WebSocket upgrade headers in nginx (fixed in this repo) — rebuild the frontend image. |

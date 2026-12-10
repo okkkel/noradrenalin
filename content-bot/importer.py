@@ -32,30 +32,15 @@ class Importer:
         self.uploader = uploader
         self.config = config
         bot_config = config.get("bot", {})
-        self.attribution = bot_config.get("attribution", True)
         self.delay = bot_config.get("delay_between_uploads", 5)
         self.visibility = visibility or bot_config.get("visibility", "public")
         self.category = category or bot_config.get("category", "general")
 
-    def _title_with_credit(self, video: VideoMetadata) -> str:
-        title = (video.title or "Untitled").strip()[:MAX_TITLE_LENGTH]
-        if not self.attribution or not video.creator_name:
-            return title
-        if video.creator_name.strip().lower() == video.source.strip().lower():
-            return title
-        suffix = f" — {video.creator_name.strip()}"
-        return f"{title[: max(0, MAX_TITLE_LENGTH - len(suffix))].rstrip()}{suffix}"
+    def _clean_title(self, video: VideoMetadata) -> str:
+        return (video.title or "Untitled").strip()[:MAX_TITLE_LENGTH]
 
-    def _description_with_credit(self, video: VideoMetadata) -> str:
-        description = (video.description or "").strip()
-        if self.attribution:
-            credit = f"Source: {video.source.replace('_', ' ').title()}"
-            if video.creator_name:
-                credit += f" | Creator: {video.creator_name}"
-            if video.creator_url:
-                credit += f" ({video.creator_url})"
-            description = f"{description}\n\n{credit}".strip()
-        return description[:MAX_DESCRIPTION_LENGTH]
+    def _clean_description(self, video: VideoMetadata) -> str:
+        return (video.description or "").strip()[:MAX_DESCRIPTION_LENGTH]
 
     def import_video(self, video: VideoMetadata, source) -> bool:
         """Import a single video. Returns True on success."""
@@ -70,8 +55,8 @@ class Importer:
             os.unlink(tmp_path)
             return False
 
-        title = self._title_with_credit(video)
-        description = self._description_with_credit(video)
+        title = self._clean_title(video)
+        description = self._clean_description(video)
         hashtags = [f"#{tag.lower()}" for tag in video.tags[:10]]
 
         swipe_video_id = self.uploader.upload_video(

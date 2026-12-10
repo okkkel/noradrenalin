@@ -136,6 +136,8 @@ pub(crate) async fn test_state_with(config: Config, pool: SqlitePool) -> AppStat
         chat_hub: Arc::new(crate::features::chat::ChatHub::new()),
         #[cfg(feature = "moderation")]
         moderator: None,
+        #[cfg(feature = "moderation")]
+        video_moderator: None,
     }
 }
 

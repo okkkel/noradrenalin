@@ -2,7 +2,7 @@
 
 Automated bot that downloads videos from open sources (Pexels, Pixabay, Coverr)
 and uploads them through the Swipe pipeline using the configured admin account,
-crediting the original creator in the title/description.
+keeping source/creator metadata out of the public title and description.
 
 ## Setup
 
@@ -71,9 +71,9 @@ The backend's `MAX_FILE_SIZE_MB` (default `100`) applies to imported files too.
 Keep `--max-duration` low enough for your target quality, or raise the backend
 limit together with `STORAGE_QUOTA_MB`.
 
-Every imported video keeps the original title and description, gets a
-`Source: … | Creator: … (URL)` credit, and is tracked in `bot_state.db` so
-re-running the same URL is a no-op.
+Every imported video keeps its title and original description. Stock-source
+API metadata is not copied into public details; imports are tracked in
+`bot_state.db` so re-running the same URL is a no-op.
 
 ## Requirements
 
@@ -93,6 +93,6 @@ Run via cron or systemd timer:
 
 ## License
 
-All downloaded videos are from sources that allow commercial use.
-Pexels requires attribution (included in video description).
-Pixabay and Coverr do not require attribution.
+Use only footage permitted by the relevant source license. Pexels attribution
+is appreciated but optional; source and creator identifiers remain in the
+bot's local state rather than appearing as duplicate public description text.

@@ -71,6 +71,8 @@ pub async fn test_state_with_config(pool: SqlitePool, config: Config) -> AppStat
         chat_hub: Arc::new(ChatHub::new()),
         #[cfg(feature = "moderation")]
         moderator: None,
+        #[cfg(feature = "moderation")]
+        video_moderator: None,
     }
 }
 

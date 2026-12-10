@@ -94,7 +94,7 @@ impl ContentModerator {
         }
     }
 
-    /// Preprocesses a decoded image into standard 1x3x224x224 normalized NCHW tensor.
+    /// Preprocesses a decoded image using the ImageNet classifier's [-1, 1] input scale.
     fn preprocess_image(img: image::DynamicImage) -> Result<Tensor, ProcessingError> {
         let resized = img
             .resize_exact(224, 224, image::imageops::FilterType::Triangle)
@@ -103,12 +103,7 @@ impl ContentModerator {
         let ndarray = tract_ndarray::Array4::from_shape_fn((1, 3, 224, 224), |(_, c, y, x)| {
             let pixel = resized.get_pixel(x as u32, y as u32);
             let norm = pixel[c] as f32 / 255.0;
-            let (mean, std) = match c {
-                0 => (0.485, 0.229),
-                1 => (0.456, 0.224),
-                _ => (0.406, 0.225),
-            };
-            (norm - mean) / std
+            (norm - 0.5) / 0.5
         });
 
         Ok(ndarray.into())
@@ -131,14 +126,21 @@ impl ContentModerator {
             ProcessingError::ModerationError(format!("Model forward inference failed: {err}"))
         })?;
 
-        if output.is_empty() {
-            return Ok(0.0);
-        }
+        let Some(first_output) = output.first() else {
+            return Err(ProcessingError::ModerationError(
+                "Model returned no output tensors".to_string(),
+            ));
+        };
 
         // Extract probabilities or logits from the first output tensor
-        let view = output[0].to_plain_array_view::<f32>().map_err(|err| {
+        let view = first_output.to_plain_array_view::<f32>().map_err(|err| {
             ProcessingError::ModerationError(format!("Failed to parse output tensor: {err}"))
         })?;
+        if view.is_empty() {
+            return Err(ProcessingError::ModerationError(
+                "Model returned an empty output tensor".to_string(),
+            ));
+        }
 
         // If multiple outputs, take probability of the flagged class (index 1 or last)
         let score = if view.len() >= 2 {
@@ -155,7 +157,12 @@ impl ContentModerator {
             0.0
         };
 
-        Ok(score)
+        if !score.is_finite() {
+            return Err(ProcessingError::ModerationError(
+                "Model returned a non-finite score".to_string(),
+            ));
+        }
+        Ok(score.clamp(0.0, 1.0))
     }
 
     /// Runs both configured models on one preprocessed tensor.

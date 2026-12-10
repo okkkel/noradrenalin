@@ -44,6 +44,7 @@ class PexelsParseTest(unittest.TestCase):
         self.assertEqual(video.source_id, "101")
         self.assertEqual(video.download_url, "hd-large")
         self.assertEqual(video.tags, ["nature"])
+        self.assertEqual(video.description, "")
         self.assertEqual(video.creator_name, "Ada")
         self.assertEqual((video.width, video.height), (1080, 1920))
 
@@ -85,6 +86,7 @@ class PexelsParseTest(unittest.TestCase):
         self.assertEqual(calls["params"]["per_page"], 5)
         self.assertEqual(calls["params"]["page"], 2)
         self.assertEqual(calls["params"]["orientation"], "portrait")
+        self.assertEqual(videos[0].description, "")
 
 
 if __name__ == "__main__":

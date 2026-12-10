@@ -103,15 +103,15 @@ class NormalizeTagsTest(unittest.TestCase):
         self.assertTrue(all(len(tag) <= 30 for tag in tags))
 
 
-class ImporterCreditTest(unittest.TestCase):
+class ImporterPublicMetadataTest(unittest.TestCase):
     def setUp(self):
         self.importer = Importer(
             state=None,  # type: ignore[arg-type]
             uploader=None,  # type: ignore[arg-type]
-            config={"bot": {"attribution": True}},
+            config={"bot": {}},
         )
 
-    def test_title_gets_creator_credit_within_limit(self):
+    def test_title_does_not_append_creator_credit(self):
         video = VideoMetadata(
             source="youtube",
             source_id="1",
@@ -119,11 +119,11 @@ class ImporterCreditTest(unittest.TestCase):
             description="",
             creator_name="Creator",
         )
-        title = self.importer._title_with_credit(video)
+        title = self.importer._clean_title(video)
         self.assertLessEqual(len(title), MAX_TITLE_LENGTH)
-        self.assertTrue(title.endswith("— Creator"))
+        self.assertEqual(title, "t" * MAX_TITLE_LENGTH)
 
-    def test_description_gets_source_credit(self):
+    def test_description_does_not_append_source_credit(self):
         video = VideoMetadata(
             source="youtube",
             source_id="1",
@@ -132,27 +132,18 @@ class ImporterCreditTest(unittest.TestCase):
             creator_name="Creator",
             creator_url="https://example.com/video",
         )
-        description = self.importer._description_with_credit(video)
-        self.assertIn("Original", description)
-        self.assertIn("Source: Youtube", description)
-        self.assertIn("Creator: Creator", description)
-        self.assertIn("https://example.com/video", description)
+        self.assertEqual(self.importer._clean_description(video), "Original")
 
-    def test_credit_can_be_disabled(self):
-        importer = Importer(
-            state=None,  # type: ignore[arg-type]
-            uploader=None,  # type: ignore[arg-type]
-            config={"bot": {"attribution": False}},
-        )
+    def test_empty_source_metadata_stays_empty(self):
         video = VideoMetadata(
-            source="youtube",
+            source="pexels",
             source_id="1",
             title="Title",
-            description="Original",
+            description="",
             creator_name="Creator",
         )
-        self.assertEqual(importer._title_with_credit(video), "Title")
-        self.assertEqual(importer._description_with_credit(video), "Original")
+        self.assertEqual(self.importer._clean_title(video), "Title")
+        self.assertEqual(self.importer._clean_description(video), "")
 
 
 if __name__ == "__main__":

@@ -41,9 +41,7 @@ export function phaseMessage(
     case 'ready':
       return t('upload.status.ready');
     case 'rejected':
-      return t('upload.status.rejected', {
-        reason: errorMessage ?? t('upload.status.unknown_reason'),
-      });
+      return t('upload.error.content_rejected');
     case 'failed':
       return t('upload.status.failed', {
         reason: errorMessage ?? t('upload.status.unknown_error'),

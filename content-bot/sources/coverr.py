@@ -58,7 +58,7 @@ class CoverrSource:
                 source="coverr",
                 source_id=video.get("id", video.get("public_id", "")),
                 title=video.get("title", f"Coverr Video {video.get('id', '')}"),
-                description=f"Source: Coverr | Tags: {', '.join(tags[:5])}",
+                description="",
                 tags=tags[:5] if tags else [query],
                 creator_id="coverr",
                 creator_name="Coverr",

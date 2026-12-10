@@ -65,7 +65,7 @@ class ImporterPerQueryTest(unittest.TestCase):
         source = FakeSource([make_video(i) for i in range(1, 6)])
         state = FakeState()
         config = {
-            "bot": {"delay_between_uploads": 0, "attribution": False},
+            "bot": {"delay_between_uploads": 0},
             "sources": {"pexels": {}},
         }
 
@@ -88,7 +88,7 @@ class ImporterPerQueryTest(unittest.TestCase):
         source = FakeSource([make_video(i) for i in range(1, 6)])
         state = FakeState()
         config = {
-            "bot": {"delay_between_uploads": 0, "attribution": False},
+            "bot": {"delay_between_uploads": 0},
             "sources": {"pexels": {"per_query": 3}},
         }
 

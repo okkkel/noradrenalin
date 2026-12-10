@@ -65,18 +65,16 @@ async fn main() -> anyhow::Result<()> {
     // 4. Create background processing queue channel
     let (tx, rx) = mpsc::channel(features::processing::PROCESSING_QUEUE_CAPACITY);
 
-    // 5. Frozen wave-0 additions: upload job event bus, chat hub, optional moderator.
-    //    Moderator init failure only warns; processing keeps its own fail-closed check.
+    // 5. Frozen wave-0 additions: upload job event bus, chat hub and moderator.
+    //    The loaded model sessions are shared by image uploads and the video worker.
     let (job_events, _) = tokio::sync::broadcast::channel(128);
     #[cfg(feature = "moderation")]
-    let moderator: Option<Arc<dyn core::moderation::ImageInspector>> =
-        match features::processing::moderation::ContentModerator::new(&config) {
-            Ok(moderator) => Some(Arc::new(moderator)),
-            Err(err) => {
-                tracing::warn!("Content moderator unavailable at startup: {err}");
-                None
-            }
-        };
+    let video_moderator = Arc::new(
+        features::processing::moderation::ContentModerator::new(&config)
+            .context("Failed to load content moderation models")?,
+    );
+    #[cfg(feature = "moderation")]
+    let moderator: Arc<dyn core::moderation::ImageInspector> = video_moderator.clone();
 
     let state = core::config::AppState {
         db: db_pool,
@@ -87,7 +85,9 @@ async fn main() -> anyhow::Result<()> {
         job_events,
         chat_hub: Arc::new(features::chat::ChatHub::new()),
         #[cfg(feature = "moderation")]
-        moderator,
+        moderator: Some(moderator),
+        #[cfg(feature = "moderation")]
+        video_moderator: Some(video_moderator),
     };
 
     features::auth::service::bootstrap_admin_if_needed(&state)
