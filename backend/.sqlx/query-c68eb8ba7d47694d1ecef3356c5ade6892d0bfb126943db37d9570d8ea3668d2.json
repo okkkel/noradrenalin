@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        UPDATE admin_users\n        SET password_hash = $1,\n            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')\n        WHERE user_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c68eb8ba7d47694d1ecef3356c5ade6892d0bfb126943db37d9570d8ea3668d2"
+}

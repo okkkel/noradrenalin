@@ -178,7 +178,13 @@ pub async fn revoke_refresh_token(state: &AppState, token_hash: &str) {
 /// Creates the first admin from ADMIN_EMAIL / ADMIN_PASSWORD if none exist.
 ///
 /// Called on application startup. Only runs if both admin_email and
-/// admin_password are configured and no admin users exist yet.
+/// admin_password are configured.
+///
+/// The environment is authoritative for this bootstrap account: if an admin
+/// with the configured email already exists but the stored hash no longer
+/// matches `ADMIN_PASSWORD` (e.g. the password was rotated in `.env`), the hash
+/// is updated on startup. Without this, a first boot would pin the very first
+/// password forever and later `.env` changes would silently do nothing.
 pub async fn bootstrap_admin_if_needed(state: &AppState) -> Result<(), AppError> {
     let Some(email) = state.config.admin_email.as_ref() else {
         debug!("Auth service: No admin email configured, skipping bootstrap");
@@ -196,19 +202,36 @@ pub async fn bootstrap_admin_if_needed(state: &AppState) -> Result<(), AppError>
     }
 
     let count = repository::count_admin_users(&state.db).await?;
-    if count > 0 {
-        debug!("Auth service: Admin users already exist, skipping bootstrap");
+    if count == 0 {
+        info!(email = %email, "Auth service: Bootstrapping initial admin user");
+
+        let password_hash = password::hash_password(password_raw)?;
+        let name = email.split('@').next().unwrap_or("admin").to_string();
+
+        repository::create_admin_user(&state.db, &email, &name, &password_hash).await?;
+
+        info!(email = %email, "Auth service: Initial admin user bootstrapped");
         return Ok(());
     }
 
-    info!(email = %email, "Auth service: Bootstrapping initial admin user");
+    let Some(admin) = repository::find_admin_by_email(&state.db, &email).await? else {
+        debug!(
+            email = %email,
+            "Auth service: Admin users exist, but none matches ADMIN_EMAIL; skipping password sync"
+        );
+        return Ok(());
+    };
 
-    let password_hash = password::hash_password(password_raw)?;
-    let name = email.split('@').next().unwrap_or("admin").to_string();
-
-    repository::create_admin_user(&state.db, &email, &name, &password_hash).await?;
-
-    info!(email = %email, "Auth service: Initial admin user bootstrapped");
+    // Treat an unparsable/corrupt hash as a mismatch so the operator can always
+    // recover by setting a new password in `.env` and restarting.
+    let matches = password::verify_password(password_raw, &admin.password_hash).unwrap_or(false);
+    if !matches {
+        info!(email = %email, "Auth service: ADMIN_PASSWORD changed, updating admin hash");
+        let password_hash = password::hash_password(password_raw)?;
+        repository::update_admin_password_hash(&state.db, &admin.user_id, &password_hash).await?;
+    } else {
+        debug!(email = %email, "Auth service: Admin password matches the environment");
+    }
 
     Ok(())
 }

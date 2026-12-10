@@ -50,6 +50,12 @@ pub trait AuthRepository: Send + Sync {
 
     async fn find_admin_by_email(&self, email: &str) -> Result<Option<AdminUserRow>, sqlx::Error>;
 
+    async fn update_admin_password_hash(
+        &self,
+        user_id: &str,
+        password_hash: &str,
+    ) -> Result<(), sqlx::Error>;
+
     async fn find_user_by_id(&self, user_id: &str) -> Result<Option<User>, sqlx::Error>;
 
     async fn create_admin_user(
@@ -105,6 +111,14 @@ impl AuthRepository for SqlitePool {
 
     async fn find_admin_by_email(&self, email: &str) -> Result<Option<AdminUserRow>, sqlx::Error> {
         find_admin_by_email(self, email).await
+    }
+
+    async fn update_admin_password_hash(
+        &self,
+        user_id: &str,
+        password_hash: &str,
+    ) -> Result<(), sqlx::Error> {
+        update_admin_password_hash(self, user_id, password_hash).await
     }
 
     async fn find_user_by_id(&self, user_id: &str) -> Result<Option<User>, sqlx::Error> {
@@ -372,6 +386,33 @@ pub async fn find_admin_by_email(
     }
 
     result
+}
+
+/// Replaces the stored password hash of the bootstrap admin account.
+///
+/// Used on startup to keep `ADMIN_EMAIL`/`ADMIN_PASSWORD` authoritative: if the
+/// operator rotates the password in `.env`, the next backend start updates the
+/// hash instead of silently keeping the old one forever.
+pub async fn update_admin_password_hash(
+    pool: &SqlitePool,
+    user_id: &str,
+    password_hash: &str,
+) -> Result<(), sqlx::Error> {
+    debug!(user_id = %user_id, "Auth repository: Updating admin password hash");
+    sqlx::query!(
+        r#"
+        UPDATE admin_users
+        SET password_hash = $1,
+            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE user_id = $2
+        "#,
+        password_hash,
+        user_id
+    )
+    .execute(pool)
+    .await?;
+    debug!(user_id = %user_id, "Auth repository: Admin password hash updated");
+    Ok(())
 }
 
 pub async fn find_user_by_id(
