@@ -59,6 +59,8 @@ export interface CompleteUploadRequest {
   visibility?: 'public' | 'private' | 'unlisted';
   allow_comments?: boolean;
   language?: string;
+  category?: string;
+  tags?: string;
 }
 
 /** Metadata sent with the complete call. */
@@ -68,6 +70,10 @@ export interface UploadMetadata {
   hashtags: string[];
   visibility: 'public' | 'private' | 'unlisted';
   allowComments: boolean;
+  /** Free-form category key (e.g. `pets`, `tech`). */
+  category?: string;
+  /** Comma-separated tag list as entered by the user. */
+  tags?: string;
 }
 
 /** Subset of the created video returned by `complete` (snake_case wire format). */

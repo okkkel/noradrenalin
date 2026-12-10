@@ -106,6 +106,8 @@ export async function uploadVideo(
       hashtags: metadata.hashtags,
       visibility: metadata.visibility,
       allow_comments: metadata.allowComments,
+      category: metadata.category,
+      tags: metadata.tags,
     };
     const completed = await apiClient.post<CompletedUploadVideo>(
       '/api/videos/upload/complete',

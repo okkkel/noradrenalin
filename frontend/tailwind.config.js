@@ -202,6 +202,12 @@ export default {
         'focus-ring': '0 0 0 2px #A3C995',
       },
 
+      backgroundImage: {
+        // Soft sage light used behind the unauthenticated split screen.
+        'login-ambient':
+          'radial-gradient(52rem 32rem at 72% 8%, rgba(163, 201, 149, 0.07), transparent 65%), radial-gradient(38rem 26rem at 0% 100%, rgba(163, 201, 149, 0.05), transparent 70%)',
+      },
+
       backdropBlur: {
         xs: '2px',
         sm: '4px',

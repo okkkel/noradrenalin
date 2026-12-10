@@ -1,6 +1,14 @@
-import { useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Input, Textarea, Chip, Modal } from '../core/ui';
+import { Button, Chip, Icon, Input, Modal, Textarea } from '../core/ui';
 import { UploadStatusPanel } from '../features/upload/components/UploadStatusPanel';
 import {
   defaultTitleFromFilename,
@@ -12,7 +20,7 @@ import { isSubmitDisabled } from '../features/upload/uploadStatus';
 import { useTranslation } from '../core/i18n';
 import { formatFileSize } from '../core/utils/format';
 
-/** Category chips; the backend does not receive a category yet. */
+/** Category chips; values are forwarded to `POST /api/videos/upload/complete`. */
 const CATEGORIES = [
   { value: 'pets', labelKey: 'upload.category.pets' },
   { value: 'tech', labelKey: 'upload.category.tech' },
@@ -27,69 +35,87 @@ const CATEGORIES = [
 ] as const;
 
 const VISIBILITY_OPTIONS = [
-  { labelKey: 'upload.privacy.public', value: 'public' as const },
-  { labelKey: 'upload.privacy.unlisted', value: 'unlisted' as const },
-  { labelKey: 'upload.privacy.private', value: 'private' as const },
+  { icon: 'public', labelKey: 'upload.privacy.public', value: 'public' as const },
+  { icon: 'group', labelKey: 'upload.privacy.unlisted', value: 'unlisted' as const },
+  { icon: 'lock', labelKey: 'upload.privacy.private', value: 'private' as const },
 ] as const;
+
+const MAX_TAGS = 10;
+const MAX_TAG_LENGTH = 30;
 
 type VisibilityValue = typeof VISIBILITY_OPTIONS[number]['value'];
 
-function TagInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function TagInput({
+  disabled = false,
+  onChange,
+  value,
+}: {
+  disabled?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
   const { t } = useTranslation();
   const [tags, setTags] = useState<string[]>(() =>
-    value.split(',').map((t) => t.trim()).filter(Boolean)
+    value.split(',').map((tag) => tag.trim()).filter(Boolean),
   );
+  const [draft, setDraft] = useState('');
 
-  const handleTagChange = (newValue: string) => {
-    onChange(newValue);
-    setTags(newValue.split(',').map((t) => t.trim()).filter(Boolean));
+  const updateTags = (nextTags: string[]) => {
+    setTags(nextTags);
+    onChange(nextTags.join(', '));
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault();
-      const newTag = e.currentTarget.value.trim();
-      if (newTag) {
-        const currentTags = tags;
-        if (!currentTags.includes(newTag)) {
-          setTags([...currentTags, newTag]);
-          onChange([...currentTags, newTag].join(', '));
-        }
-        e.currentTarget.value = '';
-      }
+  const commitDraft = () => {
+    const candidate = draft.trim().replace(/^#+/, '').slice(0, MAX_TAG_LENGTH);
+    setDraft('');
+    if (!candidate || tags.length >= MAX_TAGS || tags.includes(candidate)) return;
+    updateTags([...tags, candidate]);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' || event.key === ',') {
+      event.preventDefault();
+      commitDraft();
+    }
+    if (event.key === 'Backspace' && draft === '' && tags.length > 0) {
+      updateTags(tags.slice(0, -1));
     }
   };
 
   const removeTag = (tag: string) => {
-    const newTags = tags.filter((t) => t !== tag);
-    setTags(newTags);
-    onChange(newTags.join(', '));
+    updateTags(tags.filter((item) => item !== tag));
   };
 
   return (
-    <div className="w-full">
-      <div className="flex flex-wrap gap-2 mb-2">
-        {tags.map((tag) => (
-          <Chip
-            key={tag}
-            variant="primary"
-            size="sm"
-            removable
-            onRemove={() => removeTag(tag)}
-          >
-            {tag.startsWith('#') ? tag : `#${tag}`}
-          </Chip>
-        ))}
-        <input
-          type="text"
-          placeholder={t('upload.field.tags_placeholder')}
-          onChange={(e) => handleTagChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          className="flex-1 min-w-tag-input px-3 py-2 text-body-sm text-text-primary bg-surface-high border border-border-default rounded-xl focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent placeholder:text-text-secondary"
-          aria-label={t('upload.field.tags')}
-        />
-      </div>
-      <p className="text-caption-sm text-text-secondary">
+    <div className="flex w-full flex-col gap-2">
+      <label className="field__label" htmlFor="upload-tags">
+        {t('upload.field.tags')}
+      </label>
+
+      {tags.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {tags.map((tag) => (
+            <Chip key={tag} onRemove={() => removeTag(tag)} removable size="sm" variant="primary">
+              {tag.startsWith('#') ? tag : `#${tag}`}
+            </Chip>
+          ))}
+        </div>
+      )}
+
+      <input
+        aria-describedby="upload-tags-hint"
+        className="input input--md"
+        disabled={disabled || tags.length >= MAX_TAGS}
+        id="upload-tags"
+        maxLength={MAX_TAG_LENGTH}
+        onBlur={commitDraft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder={t('upload.field.tags_placeholder')}
+        type="text"
+        value={draft}
+      />
+      <p className="text-caption-sm text-text-muted" id="upload-tags-hint">
         {t('upload.field.tags_hint', { count: tags.length })}
       </p>
     </div>
@@ -99,7 +125,9 @@ function TagInput({ value, onChange }: { value: string; onChange: (value: string
 export function UploadPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
+  const replaceInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
@@ -118,8 +146,12 @@ export function UploadPage() {
     startUpload,
     retry,
     cancel,
-    reset,
   } = useUpload();
+
+  useEffect(() => {
+    if (!previewUrl) return;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
   function chooseFile(nextFile: File | undefined) {
     if (!nextFile) return;
@@ -129,7 +161,13 @@ export function UploadPage() {
       return;
     }
     setFileError(null);
+    setPreviewUrl(URL.createObjectURL(nextFile));
     setFile(nextFile);
+  }
+
+  function removeFile() {
+    setPreviewUrl(null);
+    setFile(null);
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -149,7 +187,7 @@ export function UploadPage() {
     }
 
     const finalTitle = title.trim() || defaultTitleFromFilename(file.name);
-    const hashtags = normalizeHashtags(tags.split(',').map((t) => t.trim()).filter(Boolean));
+    const hashtags = normalizeHashtags(tags.split(',').map((tag) => tag.trim()).filter(Boolean));
 
     try {
       await startUpload(file, {
@@ -158,6 +196,8 @@ export function UploadPage() {
         hashtags,
         visibility,
         allowComments: true,
+        category,
+        tags: tags.trim() || undefined,
       });
     } catch {
       // Failures are surfaced through the hook state.
@@ -178,8 +218,9 @@ export function UploadPage() {
     navigate('/for-you');
   };
 
-  const submitDisabled = isSubmitDisabled(phase);
+  const submitDisabled = !file || isSubmitDisabled(phase);
   const canRetry = (phase === 'rejected' || phase === 'failed' || phase === 'error') && file !== null;
+  const fieldsDisabled = isBusy || phase === 'ready';
 
   const submitLabel =
     phase === 'preparing'
@@ -193,192 +234,229 @@ export function UploadPage() {
             : t('upload.submit.publish');
 
   return (
-    <div className="relative min-h-page bg-surface overflow-hidden">
-      {/* Background feed preview */}
-      <div className="absolute inset-0 opacity-40 blur-sm pointer-events-none" aria-hidden="true">
-        <div className="grid h-full grid-cols-12 gap-6 p-6">
-          <div className="col-span-8 aspect-video rounded-xl bg-surface-high" />
-          <div className="col-span-4 space-y-4">
-            <div className="aspect-card rounded-xl bg-surface-high" />
-            <div className="aspect-card rounded-xl bg-surface-high" />
-            <div className="aspect-card rounded-xl bg-surface-high" />
+    <div className="min-h-page bg-surface">
+      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+        <header className="mb-6 flex items-start justify-between gap-4">
+          <div>
+            <h1 className="font-serif text-heading-lg text-text-primary">{t('nav.upload')}</h1>
+            <p className="mt-1 max-w-prose text-body-sm text-text-secondary">
+              {t('upload.page.subtitle')}
+            </p>
           </div>
-        </div>
-      </div>
+          <button
+            aria-label={t('upload.a11y.close')}
+            className="icon-btn icon-btn--sm icon-btn--muted shrink-0"
+            onClick={handleClose}
+            type="button"
+          >
+            <Icon name="close" size={20} />
+          </button>
+        </header>
 
-      {/* Scrim */}
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
-
-      {/* Upload Modal */}
-      <div className="relative z-10 flex min-h-page items-center justify-center p-4">
-        <form className="w-full max-w-md" onSubmit={handleSubmit}>
-          <div className="bg-surface-low border border-border-subtle rounded-2xl p-6 shadow-glass-lg">
-            <div className="flex items-center justify-between mb-6">
-              <h1 className="text-heading-md text-text-primary font-semibold">{t('nav.upload')}</h1>
-              <button
-                type="button"
-                onClick={handleClose}
-                className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
-                aria-label={t('upload.a11y.close')}
-              >
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-
-            {/* Drop Zone */}
-            <label
-              className={`relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-8 transition-colors cursor-pointer ${
-                file ? 'border-transparent bg-surface-high' : 'border-border-default hover:border-primary/50'
-              }`}
-              onDragEnter={(event) => { event.preventDefault(); }}
-              onDragLeave={() => {}}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={handleDrop}
-            >
-              <input accept="video/mp4,video/webm,video/quicktime,video/x-matroska" onChange={handleFileChange} type="file" className="absolute inset-0 opacity-0" />
-              <span className="material-symbols-outlined text-5xl text-primary">cloud_upload</span>
-              <span className="text-body-md text-text-primary text-center">
-                {file ? file.name : (
-                  <>
-                    {t('upload.drop.before')}
-                    <em className="underline decoration-primary">{t('upload.drop.browse')}</em>
-                  </>
-                )}
-              </span>
-              <span className="text-caption-sm text-text-secondary">{t('upload.drop.formats')}</span>
-              {file && (
-                <div className="w-full flex items-center justify-between gap-4 p-3 bg-surface bg-surface-high rounded-lg">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="material-symbols-outlined text-primary flex-shrink-0">video_file</span>
-                    <div className="min-w-0">
-                      <p className="text-body-sm text-text-primary truncate">{file.name}</p>
-                      <p className="text-caption-sm text-text-secondary">{formatFileSize(file.size)}</p>
-                    </div>
+        <form
+          className="grid items-start gap-6 lg:grid-cols-5"
+          onSubmit={handleSubmit}
+        >
+          {/* Media column: drop zone or local preview. */}
+          <section className="flex flex-col gap-3 lg:sticky lg:top-20 lg:col-span-2">
+            {file && previewUrl ? (
+              <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-container">
+                <video
+                  aria-label={file.name}
+                  autoPlay
+                  className="aspect-[3/4] w-full bg-black object-cover"
+                  controls
+                  loop
+                  muted
+                  playsInline
+                  src={previewUrl}
+                />
+                <div className="flex items-center justify-between gap-3 border-t border-border-subtle px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-body-sm font-medium text-text-primary">{file.name}</p>
+                    <p className="text-caption-xs text-text-muted">{formatFileSize(file.size)}</p>
                   </div>
                   <button
-                    type="button"
-                    onClick={() => setFile(null)}
-                    className="p-1.5 rounded-lg text-text-secondary hover:text-error hover:bg-error/10 transition-colors flex-shrink-0"
                     aria-label={t('upload.a11y.remove_file')}
+                    className="shrink-0 rounded-md p-2 text-text-secondary transition-colors hover:bg-error/10 hover:text-error"
+                    onClick={removeFile}
+                    type="button"
                   >
-                    <span className="material-symbols-outlined">close</span>
+                    <Icon name="delete" size={18} />
                   </button>
                 </div>
-              )}
-            </label>
+              </div>
+            ) : (
+              <label
+                className="group flex min-h-[340px] cursor-pointer flex-col items-center justify-center gap-5 rounded-xl border border-dashed border-border-strong/70 bg-surface-low/60 p-6 text-center transition-colors hover:border-primary/70 hover:bg-surface-low lg:min-h-[520px]"
+                onDragEnter={(event) => event.preventDefault()}
+                onDragLeave={() => {}}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={handleDrop}
+              >
+                <input
+                  accept="video/mp4,video/webm,video/quicktime,video/x-matroska"
+                  className="sr-only"
+                  onChange={handleFileChange}
+                  type="file"
+                />
+                <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-container/80 text-primary ring-1 ring-primary/30 transition-transform group-hover:scale-105">
+                  <Icon name="upload" size={30} />
+                </span>
+                <span className="flex flex-col gap-1.5">
+                  <span className="text-title-md font-medium text-text-primary">
+                    {t('upload.drop.before')}
+                    <span className="text-primary underline decoration-primary/50 underline-offset-4">
+                      {t('upload.drop.browse')}
+                    </span>
+                  </span>
+                  <span className="text-caption-lg text-text-secondary">
+                    {t('upload.drop.formats')}
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {file && (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-caption-xs text-text-muted">{t('upload.drop.formats')}</p>
+                <Button
+                  disabled={fieldsDisabled}
+                  onClick={() => replaceInputRef.current?.click()}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  <Icon name="swap_horiz" size={16} />
+                  {t('upload.replace')}
+                </Button>
+                <input
+                  ref={replaceInputRef}
+                  accept="video/mp4,video/webm,video/quicktime,video/x-matroska"
+                  className="sr-only"
+                  onClick={(event) => {
+                    event.currentTarget.value = '';
+                  }}
+                  onChange={handleFileChange}
+                  type="file"
+                />
+              </div>
+            )}
 
             {fileError && (
-              <p className="mt-2 text-body-sm text-error" role="alert">
+              <p className="text-body-sm text-error" role="alert">
                 {fileError}
               </p>
             )}
+          </section>
 
-            {/* Title */}
-            <Input
-              label={t('upload.field.title')}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={t('upload.field.title_placeholder')}
-              maxLength={100}
-              hint={`${title.length} / 100`}
-              className="mb-4"
-            />
+          {/* Metadata column. */}
+          <section className="overflow-hidden rounded-xl border border-border-subtle bg-surface-low shadow-glass lg:col-span-3">
+            <fieldset className="m-0 min-w-0 border-0 p-0" disabled={fieldsDisabled}>
+              <div className="flex flex-col gap-6 p-5 sm:p-6">
+                <div className="flex flex-col gap-4">
+                  <h2 className="text-title-md font-semibold text-text-primary">
+                    {t('upload.section.details')}
+                  </h2>
 
-            {/* Description */}
-            <Textarea
-              label={t('upload.field.description')}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={t('upload.field.description_placeholder')}
-              rows={4}
-              maxLength={2200}
-              hint={`${description.length} / 2200`}
-              className="mb-4"
-            />
+                  <Input
+                    label={t('upload.field.title')}
+                    maxLength={100}
+                    onChange={(event) => setTitle(event.target.value)}
+                    placeholder={t('upload.field.title_placeholder')}
+                    value={title}
+                  />
 
-            {/* Tags */}
-            <div className="mb-4">
-              <label className="block text-caption-lg text-text-secondary mb-1.5 font-medium">
-                {t('upload.field.tags')}
-              </label>
-              <TagInput value={tags} onChange={setTags} />
-            </div>
+                  <Textarea
+                    label={t('upload.field.description')}
+                    maxLength={2200}
+                    onChange={(event) => setDescription(event.target.value)}
+                    placeholder={t('upload.field.description_placeholder')}
+                    rows={4}
+                    value={description}
+                  />
 
-            {/* Privacy */}
-            <div className="mb-4">
-              <label className="block text-caption-lg text-text-secondary mb-3 font-medium">
-                {t('upload.field.privacy')}
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {VISIBILITY_OPTIONS.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => setVisibility(item.value)}
-                    className={`px-3 py-2.5 text-body-sm font-medium rounded-xl transition-colors ${
-                      visibility === item.value
-                        ? 'bg-primary text-text-inverse border-primary'
-                        : 'bg-surface-high text-text-secondary border border-border-default hover:border-border-strong hover:text-text-primary'
-                    }`}
-                  >
-                    {t(item.labelKey)}
-                  </button>
-                ))}
+                  <TagInput onChange={setTags} value={tags} />
+                </div>
+
+                <div className="flex flex-col gap-4 border-t border-border-subtle pt-6">
+                  <h2 className="text-title-md font-semibold text-text-primary">
+                    {t('upload.section.discovery')}
+                  </h2>
+
+                  <div className="flex flex-col gap-2">
+                    <span className="field__label">{t('upload.field.privacy')}</span>
+                    <div className="grid grid-cols-3 gap-2" role="group">
+                      {VISIBILITY_OPTIONS.map((item) => {
+                        const selected = visibility === item.value;
+                        return (
+                          <button
+                            aria-pressed={selected}
+                            className={`flex items-center justify-center gap-2 rounded-md border px-2 py-3 text-label-md transition-colors ${
+                              selected
+                                ? 'border-primary/70 bg-primary/15 text-primary'
+                                : 'border-border-subtle bg-surface-container text-text-secondary hover:border-border-strong hover:text-text-primary'
+                            }`}
+                            key={item.value}
+                            onClick={() => setVisibility(item.value)}
+                            type="button"
+                          >
+                            <Icon name={item.icon} size={18} />
+                            <span>{t(item.labelKey)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <span className="field__label">{t('upload.field.category')}</span>
+                    <div className="flex flex-wrap gap-2">
+                      {CATEGORIES.map((item) => (
+                        <Chip
+                          key={item.value}
+                          onClick={() => setCategory(item.value)}
+                          selected={category === item.value}
+                          size="sm"
+                          variant="outline"
+                        >
+                          {t(item.labelKey)}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <UploadStatusPanel
+                  canRetry={canRetry}
+                  errorMessage={errorMessage}
+                  onRetry={() => {
+                    void retry();
+                  }}
+                  phase={phase}
+                  progress={progress}
+                  totalParts={totalParts}
+                  uploadedPart={uploadedPart}
+                />
               </div>
-            </div>
+            </fieldset>
 
-            {/* Category */}
-            <div className="mb-6">
-              <label className="block text-caption-lg text-text-secondary mb-3 font-medium">
-                {t('upload.field.category')}
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {CATEGORIES.map((item) => (
-                  <Chip
-                    key={item.value}
-                    variant={category === item.value ? 'primary' : 'outline'}
-                    size="sm"
-                    onClick={() => setCategory(item.value)}
-                  >
-                    {t(item.labelKey)}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-
-            {/* Live job status (SSE) */}
-            <UploadStatusPanel
-              phase={phase}
-              progress={progress}
-              uploadedPart={uploadedPart}
-              totalParts={totalParts}
-              errorMessage={errorMessage}
-              canRetry={canRetry}
-              onRetry={() => { void retry(); }}
-            />
-
-            <div className="flex gap-3 pt-4 border-t border-border-subtle">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => reset()}
-                disabled={isBusy || phase === 'ready'}
-                className="flex-1"
-              >
-                {t('upload.save_draft')}
+            <div className="flex items-center justify-between gap-3 border-t border-border-subtle bg-surface-container/40 px-5 py-4 sm:px-6">
+              <Button onClick={handleClose} type="button" variant="ghost">
+                {t('upload.cancel.discard')}
               </Button>
               <Button
+                className="min-w-36"
+                disabled={submitDisabled}
+                loading={isBusy && phase !== 'ready'}
                 type="submit"
                 variant="primary"
-                loading={submitDisabled && phase !== 'ready' && phase !== 'rejected' && phase !== 'failed'}
-                disabled={submitDisabled}
-                className="flex-1"
               >
-                {phase === 'ready' && <span className="material-symbols-outlined">done</span>}
+                {phase === 'ready' && <Icon name="done" size={18} />}
                 {submitLabel}
               </Button>
             </div>
-          </div>
+          </section>
         </form>
       </div>
 
@@ -389,8 +467,8 @@ export function UploadPage() {
         title={t('upload.cancel.title')}
         size="sm"
       >
-        <p className="text-body-md text-text-secondary mb-6">{t('upload.cancel.body')}</p>
-        <div className="flex justify-end gap-3">
+        <p className="text-body-md text-text-secondary">{t('upload.cancel.body')}</p>
+        <div className="mt-6 flex justify-end gap-3">
           <Button variant="ghost" onClick={() => setShowCloseConfirm(false)}>
             {t('upload.cancel.stay')}
           </Button>
