@@ -43,6 +43,29 @@ class PexelsSource:
             logger.error(f"Pexels search failed for '{query}': {e}")
             return []
 
+        return self._parse_videos(data, query)
+
+    def popular(self, per_page: int = 10, page: int = 1) -> list[VideoMetadata]:
+        """Fetch Pexels' most popular videos (no search query)."""
+        try:
+            resp = self.client.get(
+                f"{API_BASE}/popular",
+                params={
+                    "per_page": per_page,
+                    "page": page,
+                    "orientation": "portrait",
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as e:
+            logger.error(f"Pexels popular feed failed: {e}")
+            return []
+
+        return self._parse_videos(data, "popular")
+
+    def _parse_videos(self, data: dict, query: str) -> list[VideoMetadata]:
+        """Map the shared Pexels video payload (search and popular)."""
         results = []
         for video in data.get("videos", []):
             if video.get("duration", 0) > self.max_duration:

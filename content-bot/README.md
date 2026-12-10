@@ -24,6 +24,12 @@ python run.py --source all --n 30
 # Import from a specific stock source
 python run.py --source pexels --queries nature landscape ocean --n 10
 
+# Exactly two videos per configured search term
+python run.py --source pexels --per-query 2 --n 100
+
+# Pexels' most popular videos (no search query)
+python run.py --popular --n 20
+
 # Show stats
 python run.py --stats
 ```

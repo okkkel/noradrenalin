@@ -65,6 +65,17 @@ def main():
     parser.add_argument("--source", default="all", help="Source: pexels, pixabay, coverr, all")
     parser.add_argument("--queries", nargs="*", help="Search queries (overrides config)")
     parser.add_argument("--n", type=int, default=None, help="Max videos per run")
+    parser.add_argument(
+        "--per-query",
+        type=int,
+        default=None,
+        help="Max videos per search query (default: sources.<name>.per_query or 5)",
+    )
+    parser.add_argument(
+        "--popular",
+        action="store_true",
+        help="Import Pexels' most popular videos instead of searching queries",
+    )
     parser.add_argument("--stats", action="store_true", help="Show import stats")
     args = parser.parse_args()
 
@@ -83,28 +94,43 @@ def main():
         sys.exit(1)
 
     uploader = SwipeUploader(config["swipe"]["backend_url"], token)
-
-    # Determine sources
-    sources_cfg = config.get("sources", {})
-    if args.source == "all":
-        sources = [s for s in ["pexels", "pixabay", "coverr"] if sources_cfg.get(s, {}).get("enabled", False)]
-    else:
-        sources = [args.source]
-
-    # Determine queries
-    if args.queries:
-        queries = args.queries
-    else:
-        queries = []
-        for s in sources:
-            queries.extend(sources_cfg.get(s, {}).get("queries", []))
-        queries = list(dict.fromkeys(queries))  # dedup
-
-    per_query = 5
-    max_videos = args.n or config.get("bot", {}).get("max_videos_per_run", 30)
-
     importer = Importer(state, uploader, config)
-    stats = importer.run(sources, queries, per_query=per_query, max_videos=max_videos)
+
+    if args.popular:
+        # Popular videos are a single feed, so `--n` is the total count.
+        stats = importer.run_popular(
+            "pexels",
+            per_page=20,
+            max_videos=args.n or 20,
+        )
+    else:
+        # Determine sources
+        sources_cfg = config.get("sources", {})
+        if args.source == "all":
+            sources = [
+                s
+                for s in ["pexels", "pixabay", "coverr"]
+                if sources_cfg.get(s, {}).get("enabled", False)
+            ]
+        else:
+            sources = [args.source]
+
+        # Determine queries
+        if args.queries:
+            queries = args.queries
+        else:
+            queries = []
+            for s in sources:
+                queries.extend(sources_cfg.get(s, {}).get("queries", []))
+            queries = list(dict.fromkeys(queries))  # dedup
+
+        max_videos = args.n or config.get("bot", {}).get("max_videos_per_run", 30)
+        stats = importer.run(
+            sources,
+            queries,
+            per_query=args.per_query,
+            max_videos=max_videos,
+        )
 
     logger.info(f"Run complete: {stats}")
     state.close()

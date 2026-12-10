@@ -107,10 +107,14 @@ class Importer:
         self,
         sources: list,
         queries: list[str],
-        per_query: int = 5,
+        per_query: int | None = None,
         max_videos: int = 30,
     ) -> dict:
-        """Run the stock-source import process."""
+        """Run the stock-source import process.
+
+        `per_query` caps how many videos are imported per search term (the
+        config value under `sources.<name>.per_query` is used when omitted).
+        """
         stats = {"imported": 0, "skipped": 0, "errors": 0}
         imported_count = 0
 
@@ -123,6 +127,9 @@ class Importer:
             if not source:
                 continue
 
+            source_cfg = self.config.get("sources", {}).get(source_name, {})
+            source_per_query = per_query or source_cfg.get("per_query", 5)
+
             run_id = self.state.start_run(source_name)
             run_imported = 0
             run_skipped = 0
@@ -133,15 +140,16 @@ class Importer:
                     break
 
                 logger.info("  Searching: '%s' on %s", query, source_name)
+                query_imported = 0
                 for page in range(1, 4):
-                    if imported_count >= max_videos:
+                    if imported_count >= max_videos or query_imported >= source_per_query:
                         break
-                    videos = source.search(query, per_page=per_query, page=page)
+                    videos = source.search(query, per_page=source_per_query, page=page)
                     if not videos:
                         break
 
                     for video in videos:
-                        if imported_count >= max_videos:
+                        if imported_count >= max_videos or query_imported >= source_per_query:
                             break
 
                         if self.state.is_imported(video.source, video.source_id):
@@ -154,6 +162,7 @@ class Importer:
                                 stats["imported"] += 1
                                 run_imported += 1
                                 imported_count += 1
+                                query_imported += 1
                                 time.sleep(self.delay)
                             else:
                                 stats["errors"] += 1
@@ -171,6 +180,57 @@ class Importer:
             source.close()
             self.state.finish_run(run_id, run_imported, run_skipped, run_errors)
 
+        return stats
+
+    def run_popular(
+        self,
+        source_name: str = "pexels",
+        per_page: int = 20,
+        max_videos: int = 20,
+    ) -> dict:
+        """Import the most popular videos of a source (currently Pexels)."""
+        stats = {"imported": 0, "skipped": 0, "errors": 0}
+        source = self._create_source(source_name)
+        if not source or not hasattr(source, "popular"):
+            logger.error("Source %s does not support a popular feed", source_name)
+            return stats
+
+        run_id = self.state.start_run(source_name)
+        imported_count = 0
+        page = 1
+
+        while imported_count < max_videos and page <= 20:
+            logger.info("Fetching popular page %s from %s", page, source_name)
+            videos = source.popular(per_page=per_page, page=page)
+            if not videos:
+                break
+
+            for video in videos:
+                if imported_count >= max_videos:
+                    break
+                if self.state.is_imported(video.source, video.source_id):
+                    stats["skipped"] += 1
+                    continue
+                try:
+                    if self.import_video(video, source):
+                        stats["imported"] += 1
+                        imported_count += 1
+                        time.sleep(self.delay)
+                    else:
+                        stats["errors"] += 1
+                except Exception as error:
+                    logger.error(
+                        "Error importing %s/%s: %s",
+                        video.source,
+                        video.source_id,
+                        error,
+                    )
+                    stats["errors"] += 1
+
+            page += 1
+
+        source.close()
+        self.state.finish_run(run_id, stats["imported"], stats["skipped"], stats["errors"])
         return stats
 
     def _create_source(self, source_name: str):
