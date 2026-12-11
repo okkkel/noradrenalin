@@ -268,19 +268,31 @@ describe('FeedPage', () => {
     expect((rail as HTMLElement).style.right).toBe('');
   });
 
-  it('gives a landscape video the full-width stage plus a quiet layout hint', async () => {
+  it('labels a real 16:9 landscape video with a quiet format chip', async () => {
     stubImageSize(1920, 1080);
     const { container } = renderFeed();
 
     await waitFor(() => expect(container.querySelector('.feed-stage--wide')).toBeTruthy());
+    await waitFor(() => expect(container.querySelector('.feed-format-pill')).toBeTruthy());
 
-    const hint = container.querySelector('.feed-format-pill--wide');
-    expect(hint).toBeTruthy();
+    const hint = container.querySelector('.feed-format-pill');
     expect(hint?.getAttribute('aria-hidden')).toBe('true');
-    expect(hint?.textContent).toContain('Landscape view');
+    expect(hint?.textContent?.trim()).toBe('16:9');
   });
 
-  it('keeps a portrait video on the plain stage without the landscape hint', async () => {
+  it('hides the format chip for landscape videos that are not 16:9', async () => {
+    stubImageSize(1024, 768);
+    const { container } = renderFeed();
+
+    await waitFor(() => expect(container.querySelector('.feed-stage--wide')).toBeTruthy());
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('.feed-format-pill')).toBeNull();
+  });
+
+  it('keeps a portrait video on the plain stage without any format chip', async () => {
     stubImageSize(1080, 1920);
     const { container } = renderFeed();
 
@@ -290,7 +302,7 @@ describe('FeedPage', () => {
 
     expect(container.querySelector('.feed-stage')).toBeTruthy();
     expect(container.querySelector('.feed-stage--wide')).toBeNull();
-    expect(container.querySelector('.feed-format-pill--wide')).toBeNull();
+    expect(container.querySelector('.feed-format-pill')).toBeNull();
   });
 
   it('shows the saves counter from the stats response', async () => {

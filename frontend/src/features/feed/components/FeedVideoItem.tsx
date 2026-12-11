@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Link } from 'react-router-dom';
 import type { Video } from '../../../core/types';
 import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
-import { useTranslation } from '../../../core/i18n';
 import { logger } from '../../../core/logger';
 import { formatDuration } from '../../../core/utils/format';
 import { useVideoPlayer } from '../../../core/utils/hooks/useVideoPlayer';
@@ -68,7 +67,6 @@ export function FeedVideoItem({
   onPlaybackIntent,
   registerToggle,
 }: FeedVideoItemProps) {
-  const { t } = useTranslation();
   const playerRef = useRef<VideoPlayerHandle>(null);
   const playerBoxRef = useRef<HTMLDivElement>(null);
   const [stats, setStats] = useState<InteractionStats | null>(null);
@@ -87,6 +85,11 @@ export function FeedVideoItem({
   } = useVideoPlayer(true);
   const { orientation, reportSize, frameAspectRatio } = useVideoOrientation(video);
   const wide = orientation === 'landscape';
+  // Only label real 16:9 frames; the label is pure chrome, so every other
+  // format stays clean. `frameAspectRatio` is `null` until the thumbnail or
+  // media metadata has been measured.
+  const is16By9 =
+    wide && frameAspectRatio !== null && Math.abs(frameAspectRatio - 16 / 9) <= 0.05;
   const frameInsets = useVideoFrameInsets({
     enabled: wide,
     frameAspectRatio,
@@ -279,13 +282,12 @@ export function FeedVideoItem({
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[40%] bg-gradient-to-t from-surface/70 via-surface/20 to-transparent" />
 
           <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between p-3">
-            <span
-              aria-hidden="true"
-              className={wide ? 'feed-format-pill feed-format-pill--wide' : 'feed-format-pill'}
-            >
-              {wide ? t('feed.landscape_hint') : '9:16'}
-            </span>
-            <div className="pointer-events-auto">
+            {is16By9 && (
+              <span aria-hidden="true" className="feed-format-pill feed-format-pill--wide">
+                16:9
+              </span>
+            )}
+            <div className="pointer-events-auto ml-auto">
               <MuteToggle
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface/80 text-text-primary transition-colors hover:bg-surface"
                 muted={muted}
