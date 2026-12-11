@@ -2953,6 +2953,55 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Single-video page (/video/:id): frame the player to the clip's real
+ * orientation instead of forcing every video into a 16:9 box. Portrait clips
+ * are height-capped so they do not dominate the viewport; landscape clips keep
+ * 16:9 but stop growing at a comfortable reading width.
+ */
+.video-detail__frame {
+  margin-inline: auto;
+}
+
+.video-detail__frame--portrait {
+  /* 68dvh tall at 9:16 = 38.25dvh wide. */
+  width: min(100%, 38.25dvh);
+  aspect-ratio: 9 / 16;
+}
+
+.video-detail__frame--landscape {
+  width: 100%;
+  max-width: 48rem;
+  aspect-ratio: 16 / 9;
+}
+
+/* Phones: the interaction rail becomes one compact horizontal action bar. */
+@media (max-width: 1023px) {
+  .video-detail__rail {
+    display: flex;
+    justify-content: center;
+  }
+
+  .video-detail__rail .rail {
+    flex-direction: row;
+    align-items: center;
+    gap: theme('spacing.4');
+    padding: theme('spacing.2') theme('spacing.4');
+    border: 1px solid theme('colors.border-subtle');
+    border-radius: theme('borderRadius.pill');
+    background-color: theme('colors.surface-raised');
+  }
+
+  .video-detail__rail .rail__action {
+    width: theme('spacing.10');
+    height: theme('spacing.10');
+  }
+
+  .video-detail__rail .rail__action .icon {
+    font-size: theme('fontSize.icon-md');
+  }
+}
+
 /* Global focus style driven by design tokens */
 :focus-visible {
   outline: theme('spacing[0.5]') solid theme('colors.primary');

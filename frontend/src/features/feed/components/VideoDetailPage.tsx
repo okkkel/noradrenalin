@@ -5,6 +5,7 @@ import { ShareMenu } from './ShareMenu';
 import { MuteToggle, SeekBar } from './PlaybackControls';
 import { absoluteShareUrl, countShare, shareExternally } from '../share';
 import { VideoPlayer, type VideoPlayerHandle } from '../../../core/hls/VideoPlayer';
+import { useVideoOrientation } from '../hooks/useVideoOrientation';
 import { useTranslation } from '../../../core/i18n';
 import { Icon } from '../../../core/ui';
 import type { Video } from '../../../core/types';
@@ -39,6 +40,10 @@ export function VideoDetailPage() {
   const [shareDialogUrl, setShareDialogUrl] = useState<string | null>(null);
   const playerRef = useRef<VideoPlayerHandle>(null);
   const currentIdRef = useRef<string | undefined>(id);
+  const { orientation, reportSize } = useVideoOrientation({
+    thumbnailUrl: video?.thumbnailUrl ?? null,
+  });
+  const portrait = orientation === 'portrait';
 
   // `load` is an effect dependency; reading `t` through a ref keeps the
   // callback identity stable so a language switch does not reload the video
@@ -137,6 +142,17 @@ export function VideoDetailPage() {
     setCurrentTime(timeSeconds);
   }, []);
 
+  const handleLoadedMetadata = useCallback(
+    (seconds: number) => {
+      setDuration(seconds);
+      const element = playerRef.current?.getElement();
+      if (element) {
+        reportSize(element.videoWidth, element.videoHeight);
+      }
+    },
+    [reportSize],
+  );
+
   const interactionStats = useMemo<VideoStatsResponse>(() => {
     if (stats) {
       return stats;
@@ -193,23 +209,34 @@ export function VideoDetailPage() {
       </div>
 
       <div className="flex flex-col gap-4 lg:flex-row">
-        {/* Player */}
-        <div className="relative flex-1 min-w-0">
-          <div className="group relative aspect-video overflow-hidden rounded-lg border border-hairline bg-video-bg">
+        {/* Player — framed to the video's real orientation instead of a
+            forced 16:9 box, and height-capped so portrait clips do not fill
+            the whole viewport. */}
+        <div className="relative min-w-0 flex-1">
+          <div
+            className={`group relative overflow-hidden rounded-lg border border-hairline bg-video-bg ${
+              portrait
+                ? 'video-detail__frame video-detail__frame--portrait'
+                : 'video-detail__frame video-detail__frame--landscape'
+            }`}
+          >
             <VideoPlayer
-              className="w-full h-full"
+              className="h-full w-full"
+              fit="contain"
               muted={muted}
               paused={paused}
               ref={playerRef}
               status={video.status}
               video={video}
-              onLoadedMetadata={setDuration}
+              onLoadedMetadata={handleLoadedMetadata}
               onTimeUpdate={setCurrentTime}
               showLoading={true}
             />
             <button
               aria-label={paused ? t('player.a11y.play') : t('player.a11y.pause')}
-              className="absolute inset-0 flex items-center justify-center text-text-primary/80 opacity-0 hover:opacity-80 transition-opacity pointer-events-auto"
+              className={`absolute inset-0 flex items-center justify-center text-text-primary/80 transition-opacity pointer-events-auto ${
+                paused ? 'opacity-80' : 'opacity-0 hover:opacity-80'
+              }`}
               onClick={() => setPaused((value) => !value)}
               type="button"
             >
@@ -271,15 +298,18 @@ export function VideoDetailPage() {
           </section>
         </div>
 
-        {/* Interaction Rail */}
-        <InteractionRail
-          author={video.author}
-          shareUrl={video.shareUrl}
-          stats={interactionStats}
-          videoId={video.id}
-          onOpenComments={() => setCommentsOpen((prev) => !prev)}
-          onShareResolved={handleShareRequest}
-        />
+        {/* Interaction Rail — a sidebar on desktop, a compact action bar on
+            phones (see `.video-detail__rail` in index.css). */}
+        <div className="video-detail__rail">
+          <InteractionRail
+            author={video.author}
+            shareUrl={video.shareUrl}
+            stats={interactionStats}
+            videoId={video.id}
+            onOpenComments={() => setCommentsOpen((prev) => !prev)}
+            onShareResolved={handleShareRequest}
+          />
+        </div>
       </div>
 
       {/* Comments Drawer */}
