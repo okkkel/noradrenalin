@@ -42,10 +42,13 @@ describe('UploadStatusPanel', () => {
     expect(screen.getByRole('button', { name: /Try again/i })).toBeTruthy();
   });
 
-  it('labels rejected videos with their server reason', () => {
-    renderPanel('rejected', 'nudity detected');
+  it('labels rejected videos with the friendly content policy message', () => {
+    renderPanel('rejected', 'NSFW content detected (score: 0.99 >= threshold: 0.75)');
 
-    expect(screen.getByRole('alert').textContent).toContain('Video rejected');
-    expect(screen.getByRole('alert').textContent).toContain('nudity detected');
+    const text = screen.getByRole('alert').textContent;
+    expect(text).toContain('Video rejected');
+    expect(text).toContain('explicit sexual or graphic violence content');
+    // Raw model scores stay out of the UI.
+    expect(text).not.toContain('0.99');
   });
 });
