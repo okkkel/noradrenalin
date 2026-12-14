@@ -80,6 +80,9 @@ use utoipa::OpenApi;
         crate::features::notifications::handler::mark_all_read,
         // Telemetry (wave 0)
         crate::features::telemetry::handler::batch,
+        // Visitor analytics
+        crate::features::analytics::handler::track,
+        crate::features::analytics::handler::stats,
         // Chat (wave 1)
         crate::features::chat::handler::ws_ticket,
         crate::features::chat::handler::create_conversation,
@@ -172,6 +175,17 @@ use utoipa::OpenApi;
             crate::features::telemetry::types::TelemetryEventType,
             crate::features::telemetry::types::TelemetryBatchRequest,
             crate::features::telemetry::types::TelemetryBatchResponse,
+            // Visitor analytics
+            crate::features::analytics::types::VisitKind,
+            crate::features::analytics::types::VisitRequest,
+            crate::features::analytics::types::VisitorTotals,
+            crate::features::analytics::types::DailyVisitors,
+            crate::features::analytics::types::HourlyVisitors,
+            crate::features::analytics::types::CountryVisitors,
+            crate::features::analytics::types::PathVisitors,
+            crate::features::analytics::types::ReferrerVisitors,
+            crate::features::analytics::types::ActiveVisitor,
+            crate::features::analytics::types::VisitorStatsResponse,
             // i18n (wave 4 by agent E1)
             crate::features::i18n::types::LanguageDto,
             crate::features::i18n::types::LanguageAdminDto,
@@ -192,6 +206,7 @@ use utoipa::OpenApi;
         (name = "social", description = "Follows and friend requests"),
         (name = "notifications", description = "In-app notification inbox"),
         (name = "telemetry", description = "Telemetry ingestion endpoints"),
+        (name = "analytics", description = "Visitor analytics and admin dashboard"),
         (name = "i18n", description = "Languages and DB-backed translations"),
         (name = "chat", description = "Chat conversations and messages")
     )

@@ -681,6 +681,7 @@ dependencies = [
  "dotenvy",
  "futures",
  "google-oauth",
+ "hmac 0.12.1",
  "image",
  "jsonwebtoken",
  "serde",

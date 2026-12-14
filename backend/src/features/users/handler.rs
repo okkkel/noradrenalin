@@ -38,9 +38,12 @@ pub async fn me(
     Extension(state): Extension<Arc<AppState>>,
     Extension(user_id): Extension<Uuid>,
 ) -> Result<Json<UserProfile>, AppError> {
-    let profile = service::get_my_profile(&state.db, &user_id.to_string())
+    let mut profile = service::get_my_profile(&state.db, &user_id.to_string())
         .await?
         .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
+    // `is_admin` is owner-only; the shared profile projection deliberately
+    // leaves it `false` for public profiles.
+    profile.is_admin = crate::features::analytics::service::is_admin(&state.db, user_id).await?;
     Ok(Json(profile))
 }
 

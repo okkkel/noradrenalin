@@ -3,16 +3,20 @@ use axum::Router;
 use axum::routing::post;
 use tower_governor::GovernorLayer;
 use tower_governor::governor::GovernorConfigBuilder;
-use tower_governor::key_extractor::GlobalKeyExtractor;
+
+use crate::core::net::ClientIpKeyExtractor;
 
 /// Sub-Router for the /api/auth module
 pub fn router() -> Router {
     // Per-IP rate limiting for the auth endpoints (login/refresh) to
     // mitigate brute-force and credential-stuffing. 20 requests / minute.
+    // The extractor reads `CF-Connecting-IP`/`X-Forwarded-For`, so one client
+    // cannot exhaust the login budget for the whole site (the previous
+    // global key extractor made that possible).
     let governor_conf = GovernorConfigBuilder::default()
         .per_second(20)
         .burst_size(20)
-        .key_extractor(GlobalKeyExtractor)
+        .key_extractor(ClientIpKeyExtractor)
         .finish()
         .expect("valid governor config");
 

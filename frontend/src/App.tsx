@@ -8,6 +8,7 @@ import { TopBar } from './core/layout/TopBar';
 import { ToastHost } from './core/ui';
 import { ErrorBoundary } from './core/ui/ErrorBoundary';
 import { NavigationProvider } from './core/navigation/NavigationContext';
+import { VisitTracker } from './core/analytics/VisitTracker';
 import { routes } from './constants/routes';
 import { UnreadProvider } from './features/chat/UnreadProvider';
 import { PlaybackSettingsProvider } from './core/playback/PlaybackSettingsContext';
@@ -23,6 +24,7 @@ const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ de
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const VideoDetailPage = lazy(() => import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage })));
 const LivePage = lazy(() => import('./pages/LivePage').then((m) => ({ default: m.LivePage })));
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
 
 const titleKeys: Record<string, string> = {
   '/for-you': 'nav.for_you',
@@ -35,6 +37,7 @@ const titleKeys: Record<string, string> = {
   '/settings': 'settings.title',
   '/upload': 'nav.upload',
   '/profile': 'profile.title',
+  '/admin': 'admin.title',
 };
 
 /**
@@ -121,6 +124,7 @@ function AppShell() {
             <Route element={<LivePage />} path={routes.live} />
             <Route element={<NotificationsPage />} path={routes.notifications} />
             <Route element={<SettingsPage />} path={routes.settings} />
+            <Route element={<AdminPage />} path={routes.admin} />
             <Route element={<Navigate replace to={routes.home} />} path="*" />
           </Routes>
         </Suspense>
@@ -138,6 +142,7 @@ export function App() {
           <PlaybackSettingsProvider>
             <BrowserRouter>
               <NavigationProvider>
+                <VisitTracker />
                 <AppShell />
               </NavigationProvider>
             </BrowserRouter>

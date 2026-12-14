@@ -5,6 +5,7 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
 use crate::core::config::AppState;
+use crate::features::analytics::repository::{VISITOR_RETENTION_DAYS, prune_old_visits};
 use crate::features::content::repository::recompute_video_scores;
 use crate::features::processing::service::process_video_pipeline;
 use crate::features::telemetry::repository::prune_old_telemetry;
@@ -211,6 +212,14 @@ pub fn start_processing_worker(
                     }
                 }
                 Err(err) => warn!(error = %err, "Failed to prune old telemetry"),
+            }
+            match prune_old_visits(&scoring_state.db, VISITOR_RETENTION_DAYS).await {
+                Ok(pruned) => {
+                    if pruned > 0 {
+                        info!(pruned = %pruned, "Pruned old visitor analytics rows");
+                    }
+                }
+                Err(err) => warn!(error = %err, "Failed to prune old visitor analytics"),
             }
             cleanup_expired_sessions(&scoring_state).await;
         }

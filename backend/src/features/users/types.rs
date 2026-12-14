@@ -83,6 +83,10 @@ pub struct UserProfile {
     pub is_following: bool,
     /// Whether a password-based login exists for this user (admin_users row).
     pub has_password: bool,
+    /// True only in the owner's own `/api/users/me` response when the account
+    /// has the `admin` role. Public profiles always report `false`, so the
+    /// endpoint does not expose who the admins are.
+    pub is_admin: bool,
     /// Viewer-relative follow state (`none` | `following` | `requested` | `incoming`).
     pub follow_status: FollowStatus,
     /// Whether the viewer may see the account's content (bio/videos). Always
@@ -347,6 +351,7 @@ mod tests {
             likes_count: 42,
             is_following: true,
             has_password: true,
+            is_admin: true,
             follow_status: FollowStatus::Following,
             can_view_content: true,
         };

@@ -1,3 +1,4 @@
+use sqlx::Row as _;
 use uuid::Uuid;
 
 use crate::core::config::{AppState, Config};
@@ -185,6 +186,26 @@ pub async fn video_detail(
     let mut video = repository::get_video_detail(&state.db, video_id, viewer_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    // The repository query is intentionally not filtered (the feed DTO is also
+    // used for the owner's pending preview). Enforce the private/unlisted and
+    // processing rules here so a leaked UUID cannot expose someone else's
+    // private or not-yet-ready video. Public/unlisted ready videos stay
+    // reachable by deep link; private and in-flight ones are owner-only.
+    let meta = sqlx::query("SELECT creator_id, status, visibility FROM videos WHERE id = ?")
+        .bind(video_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Video not found".to_string()))?;
+
+    let creator_id: String = meta.try_get("creator_id")?;
+    if viewer_id != Some(creator_id.as_str()) {
+        let status: String = meta.try_get("status")?;
+        let visibility: String = meta.try_get("visibility")?;
+        if status != "ready" || !matches!(visibility.as_str(), "public" | "unlisted") {
+            return Err(AppError::NotFound("Video not found".to_string()));
+        }
+    }
 
     video.share_url = public_share_url(&state.config, video_id);
     Ok(video)

@@ -243,8 +243,8 @@ pub(crate) async fn seed_video(pool: &SqlitePool, creator_id: &str) -> String {
     let id = Uuid::new_v4().to_string();
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        "INSERT INTO videos (id, creator_id, title, hashtags, raw_file_key, created_at, updated_at)
-         VALUES (?, ?, 'Test video', '[]', 'uploads/raw.mp4', ?, ?)",
+        "INSERT INTO videos (id, creator_id, title, hashtags, raw_file_key, status, created_at, updated_at)
+         VALUES (?, ?, 'Test video', '[]', 'uploads/raw.mp4', 'ready', ?, ?)",
     )
     .bind(&id)
     .bind(creator_id)
@@ -1035,6 +1035,63 @@ async fn video_detail_gates_private_account_videos() {
         .await
         .expect("follower sees the video");
     assert_eq!(follower_detail.id, video);
+}
+
+/// Private/processing videos must not be readable by strangers even when the
+/// UUID leaks; unlisted ready videos stay reachable by deep link, and the
+/// owner can always preview their own content.
+#[tokio::test]
+async fn video_detail_hides_private_and_in_flight_videos_from_strangers() {
+    let (state, pool) = test_env().await;
+    let creator = seed_user(&pool, None).await;
+    let video = seed_video(&pool, &creator).await;
+    let stranger = seed_user(&pool, None).await;
+
+    sqlx::query("UPDATE videos SET visibility = 'private' WHERE id = ?")
+        .bind(&video)
+        .execute(&pool)
+        .await
+        .expect("mark private");
+
+    assert!(matches!(
+        service::video_detail(&state, &video, None).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        service::video_detail(&state, &video, Some(&stranger)).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(
+        service::video_detail(&state, &video, Some(&creator))
+            .await
+            .is_ok()
+    );
+
+    sqlx::query("UPDATE videos SET visibility = 'unlisted' WHERE id = ?")
+        .bind(&video)
+        .execute(&pool)
+        .await
+        .expect("mark unlisted");
+    assert!(
+        service::video_detail(&state, &video, Some(&stranger))
+            .await
+            .is_ok()
+    );
+
+    sqlx::query("UPDATE videos SET visibility = 'public', status = 'processing' WHERE id = ?")
+        .bind(&video)
+        .execute(&pool)
+        .await
+        .expect("mark processing");
+    assert!(matches!(
+        service::video_detail(&state, &video, Some(&stranger)).await,
+        Err(crate::core::error::AppError::NotFound(_))
+    ));
+    assert!(
+        service::video_detail(&state, &video, Some(&creator))
+            .await
+            .is_ok()
+    );
 }
 
 /// `is_active_viewer` accepts only real, unbanned, non-deleted accounts — the

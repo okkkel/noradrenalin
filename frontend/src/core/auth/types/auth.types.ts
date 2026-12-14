@@ -19,6 +19,8 @@ export interface UserProfile {
   followersCount: number;
   followingCount: number;
   bio: string | null;
+  /** Owner-only admin flag from `/api/users/me`; false/absent for others. */
+  isAdmin?: boolean;
 }
 
 export interface UserVideosResponse {

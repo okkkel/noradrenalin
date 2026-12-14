@@ -59,7 +59,8 @@ pub fn build_app_router() -> Router {
         )
         .nest("/api/uploads", crate::features::upload::jobs_router())
         .nest("/api/chat", crate::features::chat::router())
-        .nest("/api/i18n", crate::features::i18n::public_router());
+        .nest("/api/i18n", crate::features::i18n::public_router())
+        .nest("/api/visits", crate::features::analytics::public_router());
 
     // Everything below requires a valid access token.
     let protected_routes = Router::new()
@@ -73,6 +74,7 @@ pub fn build_app_router() -> Router {
         )
         .nest("/api/feed", crate::features::content::router())
         .nest("/api/i18n", crate::features::i18n::admin_router())
+        .nest("/api/admin", crate::features::analytics::admin_router())
         .nest(
             "/api/notifications",
             crate::features::notifications::router(),

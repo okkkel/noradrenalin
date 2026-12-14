@@ -478,9 +478,9 @@ pub async fn is_active_viewer(pool: &SqlitePool, user_id: &str) -> Result<bool, 
 /// `share_url` is set to a relative placeholder here; the service replaces it
 /// with an absolute URL when `public_app_url` is configured.
 ///
-/// The deep-link route is intentionally not filtered by `status`/`visibility`
-/// (frozen contract, see `CONTRACTS.md`): the frontend detail page decides how
-/// to present pending/private content, and video ids are unguessable UUIDs.
+/// The query itself is not filtered by `status`/`visibility` because the owner
+/// may preview their own pending video; `service::video_detail` enforces that
+/// non-owners only see `ready` videos with `public`/`unlisted` visibility.
 ///
 /// Top-5 private accounts: the query resolves to `None` (404) when the creator
 /// has `private_account = 1` and the viewer is neither the creator nor an

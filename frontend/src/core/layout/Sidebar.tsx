@@ -2,6 +2,8 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { NavBadge } from '../../features/chat/components/NavBadge';
 import { NotificationsBadge } from '../../features/notifications/components/NotificationsBadge';
+import { routes } from '../../constants/routes';
+import { useAuth } from '../auth/context/AuthContext';
 import { HexMark } from '../brand';
 import { useTranslation } from '../i18n';
 import { Icon } from '../ui';
@@ -46,6 +48,7 @@ export interface SidebarProps {
 export function Sidebar({ mobileOpen = false, onClose }: SidebarProps = {}) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { currentUser } = useAuth();
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
 
@@ -146,6 +149,29 @@ export function Sidebar({ mobileOpen = false, onClose }: SidebarProps = {}) {
               )}
             </NavLink>
           ))}
+          {currentUser?.isAdmin && (
+            <NavLink
+              className={({ isActive }) => navItemClass(isActive)}
+              onClick={onClose}
+              to={routes.admin}
+            >
+              {({ isActive }) => (
+                <>
+                  <span className="flex items-center gap-3">
+                    <Icon
+                      filled={isActive}
+                      name="monitoring"
+                      className={isActive ? 'text-primary' : undefined}
+                    />
+                    {t('nav.analytics')}
+                  </span>
+                  {isActive && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
+                  )}
+                </>
+              )}
+            </NavLink>
+          )}
         </nav>
         <div className="mx-1 my-1 h-px bg-border-subtle" />
         <NavLink

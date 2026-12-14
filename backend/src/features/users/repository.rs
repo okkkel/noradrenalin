@@ -123,6 +123,7 @@ impl ProfileRow {
             likes_count: self.likes_count,
             is_following: self.is_following,
             has_password: self.has_password,
+            is_admin: false,
             follow_status,
             can_view_content,
         }

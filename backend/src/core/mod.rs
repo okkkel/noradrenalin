@@ -4,6 +4,7 @@ pub mod error;
 pub mod middleware;
 #[cfg(feature = "moderation")]
 pub mod moderation;
+pub mod net;
 pub mod openapi;
 pub mod router;
 pub mod security;

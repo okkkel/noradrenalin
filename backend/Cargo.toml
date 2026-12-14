@@ -46,6 +46,7 @@ thiserror = "2.0.20"
 time = "0.3.55"
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 sha2 = "0.10.9"
+hmac = "0.12"
 chrono = { version = "0.4", features = ["serde"] }
 
 # Cloudflare R2 / AWS S3 Storage
