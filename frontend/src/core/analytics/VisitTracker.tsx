@@ -9,6 +9,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { getAccessToken } from '../api-client';
+import { useAuth } from '../auth/context/AuthContext';
 
 function externalReferrerHost(): string | undefined {
   if (!document.referrer) return undefined;
@@ -38,7 +39,19 @@ function sendVisit(kind: 'pageview' | 'heartbeat', path: string, referrer?: stri
 
 export function VisitTracker() {
   const location = useLocation();
+  const { isAuthenticated } = useAuth();
   const sentFirstPageView = useRef(false);
+  const wasAuthenticated = useRef(isAuthenticated);
+
+  // Auth restore happens after the first route render, so the initial pageview
+  // may lack the bearer token. Send one heartbeat as soon as the session is
+  // available; the backend attributes it to the logged-in user.
+  useEffect(() => {
+    if (isAuthenticated && !wasAuthenticated.current) {
+      sendVisit('heartbeat', location.pathname);
+    }
+    wasAuthenticated.current = isAuthenticated;
+  }, [isAuthenticated, location.pathname]);
 
   useEffect(() => {
     const referrer = sentFirstPageView.current ? undefined : externalReferrerHost();

@@ -95,6 +95,48 @@ async fn duplicate_beacon_within_five_seconds_is_ignored(pool: SqlitePool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn heartbeat_attributes_anonymous_page_view_to_user(pool: SqlitePool) {
+    let user = Uuid::new_v4();
+    seed_user(&pool, user, "Alice").await;
+    let user_id = user.to_string();
+
+    repository::insert_page_view(
+        &pool,
+        "visit-1",
+        "hash-a",
+        None,
+        "/for-you",
+        Some("DE"),
+        None,
+    )
+    .await
+    .expect("insert anonymous visit");
+
+    repository::touch_visitor(&pool, "hash-a", Some(&user_id))
+        .await
+        .expect("heartbeat with auth");
+
+    let stats = repository::load_stats(&pool, 7, 0)
+        .await
+        .expect("load stats");
+    assert_eq!(stats.totals.page_views, 1, "heartbeat does not add a view");
+    assert_eq!(stats.totals.logged_in_visitors, 1);
+    assert_eq!(stats.totals.logged_in_online, 1);
+    assert_eq!(stats.recent_users.len(), 1);
+    assert_eq!(stats.recent_users[0].id, user_id);
+    assert!(stats.recent_users[0].online);
+
+    // Anonymous heartbeats must not clear the attribution again.
+    repository::touch_visitor(&pool, "hash-a", None)
+        .await
+        .expect("anonymous heartbeat");
+    let stats = repository::load_stats(&pool, 7, 0)
+        .await
+        .expect("load stats");
+    assert_eq!(stats.totals.logged_in_visitors, 1);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn only_admins_pass_the_dashboard_gate(pool: SqlitePool) {
     let user = Uuid::new_v4();
     seed_user(&pool, user, "Alice").await;

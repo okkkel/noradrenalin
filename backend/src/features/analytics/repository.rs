@@ -56,11 +56,20 @@ pub async fn insert_page_view(
 
 /// Refreshes the presence timestamp of the visitor's most recent page view.
 /// Heartbeats never create rows, so page-view counts stay honest.
-pub async fn touch_visitor(pool: &SqlitePool, visitor_hash: &str) -> Result<u64, sqlx::Error> {
+///
+/// A heartbeat can also attribute the row to a logged-in user: the first page
+/// view after a reload often fires before the SPA has restored its access
+/// token, so without this the user would only show up after navigating again.
+pub async fn touch_visitor(
+    pool: &SqlitePool,
+    visitor_hash: &str,
+    user_id: Option<&str>,
+) -> Result<u64, sqlx::Error> {
     let result = sqlx::query(
         r#"
         UPDATE site_visits
-        SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+            user_id = COALESCE(?, user_id)
         WHERE id = (
             SELECT id FROM site_visits
             WHERE visitor_hash = ?
@@ -69,6 +78,7 @@ pub async fn touch_visitor(pool: &SqlitePool, visitor_hash: &str) -> Result<u64,
         )
         "#,
     )
+    .bind(user_id)
     .bind(visitor_hash)
     .execute(pool)
     .await?;

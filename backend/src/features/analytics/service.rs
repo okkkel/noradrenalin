@@ -69,7 +69,8 @@ pub async fn record(
             .await?;
         }
         VisitKind::Heartbeat => {
-            repository::touch_visitor(&state.db, &visitor_hash).await?;
+            let user_id = authenticated_user(state, headers).await;
+            repository::touch_visitor(&state.db, &visitor_hash, user_id.as_deref()).await?;
         }
     }
 
@@ -102,12 +103,14 @@ async fn authenticated_user(state: &AppState, headers: &HeaderMap) -> Option<Str
     let claims = security::validate_access_token(token, &state.config).ok()?;
     let user_id = Uuid::parse_str(&claims.sub).ok()?;
 
-    // A valid JWT can outlive a soft-deleted account; do not violate the FK.
-    let exists =
-        sqlx::query_scalar::<_, i64>("SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL")
-            .bind(user_id.to_string())
-            .fetch_optional(&state.db)
-            .await;
+    // A valid JWT can outlive a soft-deleted or banned account; do not violate
+    // the FK and do not report banned users as present.
+    let exists = sqlx::query_scalar::<_, i64>(
+        "SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL AND is_banned = 0",
+    )
+    .bind(user_id.to_string())
+    .fetch_optional(&state.db)
+    .await;
 
     match exists {
         Ok(Some(_)) => Some(user_id.to_string()),
